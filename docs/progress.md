@@ -45,7 +45,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T24 Sale API: price, discount, tax, rounding, stock, journal
 - [x] T25 POS screen with barcode input
 - [x] T26 Receipt printing, 58 and 80 mm
-- [ ] T27 Cash shifts and sale void
+- [x] T27 Cash shifts and sale void
 - [ ] T28 Settlements and bank reconciliation
 - [ ] T29 Sales returns and refunds
 - [ ] T30 Credit sales, receipts, credit limit, bad debt
@@ -78,7 +78,6 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T06, decided 2026-12-31**: someone who loses their authenticator uses a one-time recovery code (8 are shown at setup) through `POST /totp/recover`, then must set up a new authenticator. The old one stays valid until the new one is confirmed.
 - **T07**: every API route sets `config.access` to `public`, `session`, `platform` or a permission from `packages/shared/src/permissions.ts`. The app does not start if one is missing. Reuse `can()` to hide buttons in the web app.
 - **T07**: every change to a tenant record calls `writeAudit` in its transaction. Nothing uses it yet; T09 is the first. The spec has no endpoint or screen for reading the log.
-- **T07, for T27**: "own shift" depends on the record, so the shift and sales routes must check it in addition to `sell`.
 - **T08**: `packages/db/test/tenant-tables.test.ts` finds every table by itself and tries to cross tenants on it. A table is exempt only if listed in `PLATFORM_TABLES`; review any addition there like a policy change.
 - **T08, for T34**: pg-boss creates its own schema, which this test will report. Decide then how to exempt it.
 - **T09**: endpoints added beyond the spec: `/password-reset/confirm`, `/invitations/lookup`, `/invitations/accept` and `/invitations/{id}/cancel`. Status 503 means an email could not be sent.
@@ -117,7 +116,6 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **PPN, for the tax adviser**: the base is rounded before the tax is worked out, and per line. Confirm this matches the tax invoice.
 - **T15**: signup also creates a main warehouse and a first register, and migration `0013` adds them to existing companies.
 - **T15**: an item's kind is fixed once created. Unit and category are optional; a tax code is required. SKUs differ by more than case, and barcodes are unique, also among inactive items.
-- **T15, for T27**: a register can move to another warehouse. Refuse that while it has an open shift.
 - **T16**: customers and suppliers have a code that is unique per company, ignoring case. Cashiers cannot read them, as the permission table says. T30 must decide how a cashier picks the customer of a credit sale.
 - **T16, for T30**: a credit limit of null means no limit, and 0 means no credit. Payment terms count days from the invoice date; 0 means due at once.
 - **T16, for T20 to T30**: pass `customerId` or `supplierId` to `post`, and the receivable or payable lines carry it. Reversals copy it. It is optional in the engine, so each document must have its own test that it is set.
@@ -185,14 +183,12 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T24**: an item with a deactivated tax code cannot be sold.
 - **T24**: PPN registration dates cannot change in a way that alters the tax status of a day with posted sales of taxed items, or with bills whose input tax was claimed.
 - **T24**: a cashier sees only their own sales. Sales never show costs. `sale_lines.unit_cost` is rounded; returns (T29) must use the value of the stock movement.
-- **T24, for T27**: add `shift_id`. Voiding a sale can use `reverse` and `reverseStock` with the type `sale`, and the reversal columns exist.
 - **T24, for T28, T30 and T33**: `settlement_id`, then `customer_id` and `due_date`, then `is_opening` still have to be added.
 - **T25, API changed**: `GET /items?code=` finds the item with exactly this barcode or SKU. A scan uses it, and a barcode goes before a SKU. Part of a code or name only shows choices, so an unknown barcode never adds another item.
 - **T25**: the Sell screen is in `apps/web/src/pos.tsx`. Scans are queued and looked up in order. Enter in another field goes back to scanning and never completes a sale, because scanners end with Enter.
 - **T25**: when a sale gets no answer, the screen keeps it in the browser tab and only offers to send the same sale with the same key again, also after a reload. So it cannot be sold twice. Closing the tab loses it.
 - **T25**: the screen does not show the quantity left, because cashiers cannot see stock. The server refuses what is not there and says how much is left.
 - **T25**: the screen works with one cash method per sale. The register is remembered on the device.
-- **T25, for T27**: show the open shift instead of the register.
 - **T26**: receipts are in `apps/web/src/receipt.tsx`. They print from the browser on 58 or 80 mm paper, remembered on the device. The page is as long as the receipt. The printer settings of the computer must use the same paper, without headers and footers.
 - **T26**: lines show the price as the customer saw it. Tax that is added to prices is a line of its own; tax inside prices is named below the total.
 - **T26**: cash received and change are printed only right after the sale, because they are not stored. A reprint shows the amounts paid.
@@ -200,6 +196,16 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T26**: the sample receipts were approved on 2026-12-31.
 - **T26, open**: a receipt has no company address, phone or tax number, because the spec has no fields for them. The text and the way numbers are written are English.
 - **T26**: added the Sales screen, a list that is searched by number or note. A cashier sees only their own sales. `/sales` now also returns `postedAt`.
-- **T26, for T27 and T29**: a reversed sale has no receipt button. Decide whether voids and returns print one.
+- **T26, for T29**: a reversed sale has no receipt. Decide whether returns print one.
+- **T27, spec changed**: `cash_shifts` has `method_id`, the cash payment method of the drawer. Cash sales of the shift must use it, so the expected cash belongs to one account and a difference is posted there. Added `POST /shifts/{id}/close`; a shift is opened with `POST /shifts`.
+- **T27**: selling needs the seller's own open shift. `POST /sales` takes `shiftId`, which decides the register. One open shift for each person and each register. A shift may pass midnight; a difference is dated the day of closing.
+- **T27, confirmed**: a manager or the owner can close the shift of someone else, so a register is not blocked when a cashier has left. The audit log shows who did.
+- **T27**: the expected cash is the opening cash plus the cash of sales that were not voided. It is hidden until the count is saved. The opening cash is only a count and posts nothing.
+- **T27, open**: cash taken out of the drawer during a shift, with a money entry or a cash transfer, is not in the expected cash, so it shows as short. Take it out between shifts, or decide on a way to record it.
+- **T27**: a void is a sale without lines, numbered `VOID`, that reverses the entry and puts the goods back at the cost they left with. Exclude rows with `reverses_id` and the status `reversed` in sums (T31).
+- **T27, for T28**: refuse voiding a sale once a payment of it is settled.
+- **T27, for T29 and T30**: cash refunds and cash receipts in a shift must change `expectedCash` in `modules/sales/shifts.ts`.
+- **T27**: a register cannot move or be deactivated, nor its cash method be deactivated, while a shift is open there.
+- **T27**: lock order for sales: company, shift, sale, register, items, payment methods, stock, number, period.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

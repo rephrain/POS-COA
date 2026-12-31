@@ -1,4 +1,5 @@
 import {
+  cashShifts,
   items,
   paymentMethods,
   registers,
@@ -24,7 +25,7 @@ import {
   roundMoney,
   saleSchema,
 } from '@pos/shared';
-import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { z } from 'zod';
@@ -36,10 +37,11 @@ import { AppError } from '../../errors.ts';
 import { runOnce } from '../../idempotency.ts';
 import { toPage } from '../../list.ts';
 import { nextNumber } from '../../numbering.ts';
-import { post } from '../accounting/posting/engine.ts';
+import { post, reverse } from '../accounting/posting/engine.ts';
 import { assertUsable } from '../catalog/references.ts';
-import { moveStock } from '../inventory/stock.ts';
-import { holdTenantSettings } from '../tenancy/settings.ts';
+import { moveStock, reverseStock } from '../inventory/stock.ts';
+import { holdTenantSettings, loadTenantSettings } from '../tenancy/settings.ts';
+import { holdOpenShift } from './shifts.ts';
 
 type Sale = typeof sales.$inferSelect;
 type Fields = z.infer<typeof createSaleSchema>;
@@ -86,12 +88,23 @@ async function withDetails(tx: Transaction, rows: Sale[]) {
     .from(registers)
     .where(inArray(registers.id, rows.map(({ registerId }) => registerId)));
   const names = new Map(used.map(({ id, name }) => [id, name]));
+  const open = await tx
+    .select({ id: cashShifts.id })
+    .from(cashShifts)
+    .where(
+      and(
+        inArray(cashShifts.id, rows.flatMap(({ shiftId }) => shiftId ?? [])),
+        isNull(cashShifts.closedAt),
+      ),
+    );
+  const openShifts = new Set<string | null>(open.map(({ id }) => id));
   const linesOf = Map.groupBy(lines, ({ parentId }) => parentId);
   const paymentsOf = Map.groupBy(payments, ({ parentId }) => parentId);
   return rows.map((sale) => ({
     ...sale,
     postedAt: sale.postedAt?.toISOString() ?? null,
     registerName: names.get(sale.registerId) ?? '',
+    shiftOpen: openShifts.has(sale.shiftId),
     lines: linesOf.get(sale.id) ?? [],
     payments: paymentsOf.get(sale.id) ?? [],
   }));
@@ -159,12 +172,16 @@ async function priceLines(tx: Transaction, auth: Auth, input: Fields['lines'], s
   });
 }
 
-/** Checks the payments cover the sale exactly, and works out the cash rounding. */
+/**
+ * Checks the payments cover the sale exactly, and works out the cash rounding. Cash goes into the
+ * drawer of the shift, so that its count can be checked.
+ */
 async function settle(
   tx: Transaction,
   exact: Decimal,
   payments: Fields['payments'],
   { decimals, cashRoundingStep }: Settings,
+  drawerMethodId: string,
 ) {
   const ids = [...new Set(payments.map(({ methodId }) => methodId))].sort();
   for (const id of ids) await assertUsable(tx, paymentMethods, id, 'payment method');
@@ -177,6 +194,11 @@ async function settle(
     assertDecimals(payment.amount, decimals);
     const method = methods.get(payment.methodId);
     if (!method) throw new Error('The payment method was not checked');
+    if (method.kind === 'cash' && method.id !== drawerMethodId) {
+      throw new AppError('business_rule', `${method.name} is not the cash drawer of this shift`, {
+        code: 'other_drawer',
+      });
+    }
     return { ...payment, method, amount: new Decimal(payment.amount) };
   });
   const cash = paid.filter(({ method }) => method.kind === 'cash');
@@ -203,8 +225,14 @@ async function settle(
 async function sell(tx: Transaction, auth: Auth, input: Fields): Promise<Sale> {
   const settings = await holdTenantSettings(tx, auth.tenantId);
   const { today } = settings;
-  await assertUsable(tx, registers, input.registerId, 'register');
-  const [register] = await tx.select().from(registers).where(eq(registers.id, input.registerId));
+  const shift = await holdOpenShift(tx, input.shiftId);
+  if (shift.userId !== auth.userId) {
+    throw new AppError('business_rule', 'This is the shift of someone else. Open your own', {
+      code: 'no_shift',
+    });
+  }
+  await assertUsable(tx, registers, shift.registerId, 'register');
+  const [register] = await tx.select().from(registers).where(eq(registers.id, shift.registerId));
   if (!register) throw new Error('The register was not checked');
 
   const lines = await priceLines(tx, auth, input.lines, settings);
@@ -212,7 +240,7 @@ async function sell(tx: Transaction, auth: Auth, input: Fields): Promise<Sale> {
   const discount = sum(lines.map(({ priced }) => priced.discount));
   const tax = sum(lines.map(({ priced }) => priced.tax));
   const exact = sum(lines.map(({ priced }) => priced.due));
-  const { rounding, total, paid } = await settle(tx, exact, input.payments, settings);
+  const { rounding, total, paid } = await settle(tx, exact, input.payments, settings, shift.methodId);
 
   const owned = { tenantId: auth.tenantId, createdBy: auth.userId };
   const [draft] = await tx
@@ -221,6 +249,7 @@ async function sell(tx: Transaction, auth: Auth, input: Fields): Promise<Sale> {
       ...owned,
       docDate: today,
       registerId: register.id,
+      shiftId: shift.id,
       note: input.note,
       subtotal: subtotal.toFixed(4),
       discount: discount.toFixed(4),
@@ -316,6 +345,54 @@ async function sell(tx: Transaction, auth: Auth, input: Fields): Promise<Sale> {
   return posted;
 }
 
+/** Undoes a sale while its shift is open. Returns the void, a sale without lines of its own. */
+async function voidSale(tx: Transaction, auth: Auth, id: string): Promise<Sale> {
+  const target = eq(sales.id, id);
+  const [found] = await tx.select({ shiftId: sales.shiftId }).from(sales).where(target);
+  if (!found) throw new AppError('not_found', 'Sale not found');
+  if (!found.shiftId) {
+    throw new AppError('business_rule', 'This sale was not made in a shift', { code: 'no_shift' });
+  }
+  // The shift before the sale, so its cash cannot be counted meanwhile.
+  await holdOpenShift(tx, found.shiftId);
+  const [original] = await tx.select().from(sales).where(target).for('no key update');
+  if (original?.status !== 'posted' || original.reversesId) {
+    throw new AppError('business_rule', 'This sale was already voided', { code: 'not_reversible' });
+  }
+  const { today } = await loadTenantSettings(tx, auth.tenantId);
+  const lines = await tx.select({ id: saleLines.id }).from(saleLines).where(eq(saleLines.parentId, id));
+  await reverseStock(tx, auth, 'sale', lines.map((line) => line.id));
+  const number = await nextNumber(tx, auth, 'VOID', Number(today.slice(0, 4)));
+  const note = `Void of ${original.number ?? ''}`;
+  await reverse(tx, auth, 'sale', id, { date: today, memo: `${number}: ${note}` });
+  const { id: reversesId, version, ...copied } = original;
+  const [reversal] = await tx
+    .insert(sales)
+    .values({
+      ...copied,
+      createdAt: sql`now()`,
+      createdBy: auth.userId,
+      docDate: today,
+      note,
+      number,
+      postedAt: sql`now()`,
+      reversesId,
+    })
+    .returning();
+  if (!reversal) throw new Error('The void was not created');
+  await tx
+    .update(sales)
+    .set({ status: 'reversed', reversedById: reversal.id, version: version + 1 })
+    .where(target);
+  await writeAudit(tx, auth, {
+    action: 'void',
+    entity: 'sales',
+    entityId: id,
+    after: { reversedBy: number },
+  });
+  return reversal;
+}
+
 export function registerSalesDocuments(root: FastifyInstance, db: Database): void {
   const app = root.withTypeProvider<ZodTypeProvider>();
   const path = `${API_PREFIX}/sales`;
@@ -396,6 +473,25 @@ export function registerSalesDocuments(root: FastifyInstance, db: Database): voi
       const { body } = await runOnce(db, request, async (tx) => ({
         status: 201,
         body: await one(tx, await sell(tx, auth, request.body)),
+      }));
+      return reply.status(201).send(body);
+    },
+  );
+  app.post(
+    `${path}/:id/void`,
+    {
+      config: { access: 'approve_reversals' },
+      schema: {
+        params: idParams,
+        headers: idempotencyHeadersSchema,
+        response: { 201: saleSchema },
+      },
+    },
+    async (request, reply) => {
+      const auth = requireAuth(request);
+      const { body } = await runOnce(db, request, async (tx) => ({
+        status: 201,
+        body: await one(tx, await voidSale(tx, auth, request.params.id)),
       }));
       return reply.status(201).send(body);
     },

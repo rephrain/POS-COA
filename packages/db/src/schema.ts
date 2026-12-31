@@ -269,9 +269,24 @@ export const purchaseReturnLines = pgTable('purchase_return_lines', {
   netAmount: numeric('net_amount', { precision: 19, scale: 4 }).notNull(),
   taxAmount: numeric('tax_amount', { precision: 19, scale: 4 }).notNull(),
 });
+export const cashShifts = pgTable('cash_shifts', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  version: integer().notNull().default(1),
+  registerId: uuid('register_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  methodId: uuid('method_id').notNull(),
+  openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+  openingCash: numeric('opening_cash', { precision: 19, scale: 4 }).notNull(),
+  countedCash: numeric('counted_cash', { precision: 19, scale: 4 }),
+  expectedCash: numeric('expected_cash', { precision: 19, scale: 4 }),
+});
 export const sales = pgTable('sales', {
   ...stockDocument,
   registerId: uuid('register_id').notNull(),
+  shiftId: uuid('shift_id'),
   subtotal: numeric({ precision: 19, scale: 4 }).notNull(),
   discount: numeric({ precision: 19, scale: 4 }).notNull(),
   tax: numeric({ precision: 19, scale: 4 }).notNull(),

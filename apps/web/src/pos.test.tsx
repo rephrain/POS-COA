@@ -25,6 +25,16 @@ const teh = item('899', 'Teh', '5000');
 const gula = item('GULA', 'Gula', '22000', { taxCodeId: with10.id });
 const lama = item('LAMA', 'Lama', '1', { active: false });
 
+const shift = {
+  id: uuid(), registerId: register.id, registerName: 'Kasir 1', userId: uuid(), userEmail: 'a@example.com',
+  methodId: cash.id, openedAt: '2026-12-31T01:00:00.000Z', closedAt: null as string | null, openingCash: '100000.0000',
+  countedCash: null as string | null, expectedCash: null as string | null, version: 1,
+};
+const other = { ...shift, id: uuid(), registerName: 'Kasir 2', userEmail: 'b@example.com' };
+let shifts: (typeof shift)[];
+/** What was sent to open and close shifts. */
+let moves: object[];
+
 interface Sent { key: string | null; body: { lines: object[]; payments: object[] } }
 let items: ReturnType<typeof item>[];
 let step: string;
@@ -36,7 +46,7 @@ let slow: Promise<void> | null;
 const sold = (total = '1.0000') =>
   Response.json({
     id: uuid(), number: 'INV-2026-000001', status: 'posted', postedAt: '2026-12-31T03:05:00.000Z', docDate: '2026-12-31', note: null,
-    reversesId: null, reversedById: null, version: 1, registerId: register.id, registerName: 'Kasir 1',
+    reversesId: null, reversedById: null, version: 1, registerId: register.id, registerName: 'Kasir 1', shiftOpen: true,
     subtotal: '1', discount: '0', tax: '0', rounding: '0', total, lines: [], payments: [],
   }, { status: 201 });
 
@@ -48,6 +58,16 @@ const respond = async (url: string, init: RequestInit): Promise<Response> => {
     sales.push({ key: new Headers(init.headers).get('idempotency-key'), body });
     return answer(body);
   }
+  if (path === '/shifts' && init.method === 'POST') {
+    moves.push(JSON.parse(init.body as string) as object);
+    shifts = [other, shift];
+    return Response.json(shift, { status: 201 });
+  }
+  if (path === `/shifts/${shift.id}/close`) {
+    moves.push(JSON.parse(init.body as string) as object);
+    shifts = [other];
+    return Response.json({ ...shift, closedAt: '2026-12-31T09:00:00.000Z', countedCash: '98000', expectedCash: '100000' });
+  }
   if (path === '/items') {
     const [code, q] = [searchParams.get('code'), searchParams.get('q')?.toLowerCase()];
     if (code === '899' && slow) await slow;
@@ -56,6 +76,7 @@ const respond = async (url: string, init: RequestInit): Promise<Response> => {
   }
   const answers: Record<string, () => Response> = {
     '/session': () => Response.json(session),
+    '/shifts': () => list(...shifts),
     '/registers': () => list(register),
     '/payment-methods': () => list(qr, cash),
     '/tax-codes': () => list(tax10, with10),
@@ -80,6 +101,8 @@ beforeEach(() => {
   items = [teh, kopi, gula, lama];
   step = '0';
   sales = [];
+  shifts = [other, shift];
+  moves = [];
   slow = null;
   answer = () => sold();
 });
@@ -141,7 +164,7 @@ test('scans, takes cash, shows the change, and starts the next sale', async () =
   expect(document.querySelector('.to-print')?.textContent).toContain('Cash received50,000Change500');
   expect(document.activeElement).toBe(field(SCANNER));
   expect(sales.map(({ body }) => body)).toEqual([{
-    registerId: register.id,
+    shiftId: shift.id,
     note: null,
     lines: [
       { itemId: kopi.id, qty: '2', price: '20000', discount: '0' },
@@ -286,4 +309,59 @@ test('after a refusal the cart shows the new price and can be sold', async () =>
   await screen.findByRole('status');
   expect(sales.map(({ body }) => body.lines)).toMatchObject([[{ price: '22000' }], [{ price: '23000' }]]);
   expect(sales[0]?.key).not.toBe(sales[1]?.key);
+});
+
+test('a shift is opened before selling, and closed by counting without knowing the answer', async () => {
+  // Someone else has a shift, which this user cannot sell in.
+  shifts = [other];
+  await openAs('manager');
+  expect(screen.queryByLabelText(SCANNER)).toBeNull();
+  type('Cash in the drawer now', '100000');
+  click('Open shift');
+  await screen.findByLabelText(SCANNER);
+  await waitFor(() => { expect(document.activeElement).toBe(field(SCANNER)); });
+
+  // Not while something is being sold.
+  scan('gula');
+  await screen.findByText('Gula');
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Close shift' }).disabled).toBe(true);
+  click('Remove Gula');
+  click('Close shift');
+  expect(field(SCANNER).matches(':disabled')).toBe(true);
+  expect(document.body.textContent).not.toContain('100,000');
+  type('Cash counted in the drawer', '98000');
+  click('Close this shift');
+  expect((await screen.findByRole('status')).textContent).toBe(
+    'Shift closed. Counted 98,000, expected 100,000: 2,000 short',
+  );
+  await screen.findByLabelText('Cash in the drawer now');
+  expect(moves).toEqual([
+    { registerId: register.id, methodId: cash.id, openingCash: '100000' },
+    { countedCash: '98000', version: 1 },
+  ]);
+});
+
+test('a sale without an answer can be sent again after the shift was closed', async () => {
+  answer = () => { throw new TypeError('Failed to fetch'); };
+  await openAs('cashier');
+  scan('gula');
+  await screen.findByText('Gula');
+  shifts = [];
+  await complete();
+  await screen.findByRole('button', { name: 'Send again' });
+  expect(screen.queryByRole('button', { name: 'Open shift' })).toBeNull();
+  answer = () => sold('22000.0000');
+  click('Send again');
+  expect((await screen.findByRole('status')).textContent).toContain('Sold INV-2026-000001');
+  expect(new Set(sales.map(({ key }) => key)).size).toBe(1);
+  await screen.findByRole('button', { name: 'Open shift' });
+});
+
+test('a manager sees all shifts and closes one that was left open', async () => {
+  await openAs('manager');
+  fireEvent.click(screen.getByRole('link', { name: 'Shifts' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Close the shift of a@example.com' }));
+  type('Cash counted in the drawer', '98000');
+  click('Close this shift');
+  expect(await screen.findByText(/^Shift closed\. Counted 98,000/)).toBeTruthy();
 });

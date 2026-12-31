@@ -24,7 +24,7 @@ units, categories	name
 items	sku, barcode, name, kind (stock, service, non_stock), unit_id, category_id, price, tax_code_id, reorder_point, reorder_qty, preferred_supplier_id
 customers, suppliers	code, name, phone, email, tax_number, payment_terms_days, credit_limit (customers)
 warehouses, registers	name; registers have warehouse_id
-cash_shifts	register_id, user_id, opened_at, closed_at, opening_cash, counted_cash, expected_cash
+cash_shifts	register_id, user_id, method_id (the cash drawer), opened_at, closed_at, opening_cash, counted_cash, expected_cash
 sales	customer_id, register_id, shift_id, subtotal, discount, tax, rounding, total, due_date, is_opening
 sale_lines	item_id, qty, price, discount, tax_code_id, net_amount, tax_base, tax_rate, tax_amount, unit_cost
 sale_payments	sale_id, method_id, amount, reference, settlement_id
@@ -59,7 +59,7 @@ API
 Module	Endpoints
 Identity	/signup, /login, /logout, /password-reset, /totp, /users, /invitations
 Catalog	/items, /units, /categories, /customers, /suppliers, /warehouses, /registers, /imports
-Sales	/shifts, /sales, /sales/{id}/void, /sales-returns, /customer-receipts, /settlements
+Sales	/shifts, /shifts/{id}/close, /sales, /sales/{id}/void, /sales-returns, /customer-receipts, /settlements
 Purchasing	/purchase-orders, /goods-receipts, /supplier-bills, /supplier-bills/unbilled, /supplier-payments, /supplier-payments/open, /purchase-returns, /purchase-returns/returnable
 Inventory	/stock, /stock-counts, /transfers, /opening-stock
 Accounting	/accounts, /tax-codes, /tax-registration, /go-live, /company-settings, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /tax-settlements

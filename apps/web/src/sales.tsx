@@ -1,16 +1,18 @@
-import { companySettingsSchema, listResponseSchema, saleSchema } from '@pos/shared';
+import { can, companySettingsSchema, listResponseSchema, saleSchema } from '@pos/shared';
 import { useMemo, useState } from 'react';
 import { Messages, text } from './accounting-setup.tsx';
 import { api } from './api.ts';
 import { showAmount, showDate } from './entries.tsx';
 import { PrintReceipt } from './receipt.tsx';
 import { loadFirst, useRecords } from './records.ts';
+import { useSession } from './session.tsx';
 
 const saleList = listResponseSchema(saleSchema);
 const PAGE = 50;
 
 /** Past sales, to look up and print again. A cashier gets only their own. */
 export function Sales() {
+  const { tenant } = useSession();
   const [q, setQ] = useState('');
   const [count, setCount] = useState(PAGE);
   const [opened, setOpened] = useState<string | null>(null);
@@ -24,7 +26,7 @@ export function Sales() {
     },
     [q, count],
   );
-  const { busy, error, notice, data } = useRecords(load);
+  const { busy, error, notice, data, change } = useRecords(load);
   return (
     <>
       <h1>Sales</h1>
@@ -49,9 +51,9 @@ export function Sales() {
         {data?.items.map((sale) => (
           <li key={sale.id}>
             <span className="grow">
-              <strong>{sale.number}</strong> {sale.lines.map(({ name }) => name).join(', ')}
+              <strong>{sale.number}</strong> {sale.reversesId ? sale.note : sale.lines.map(({ name }) => name).join(', ')}
             </span>
-            <small>{showDate(sale.docDate)}, {sale.registerName}</small>
+            <small>{showDate(sale.docDate)}, {sale.registerName}{sale.status === 'reversed' && ', voided'}</small>
             <span>{showAmount(sale.total)}</span>
             {sale.status === 'posted' && !sale.reversesId && (
               <button
@@ -61,6 +63,26 @@ export function Sales() {
                 onClick={() => { setOpened(opened === sale.id ? null : sale.id); }}
               >
                 {opened === sale.id ? 'Close' : 'Receipt'}
+              </button>
+            )}
+            {sale.status === 'posted' && !sale.reversesId && sale.shiftOpen && can(tenant.role, 'approve_reversals') && (
+              <button
+                type="button"
+                disabled={busy}
+                aria-label={`Void ${sale.number ?? ''}`}
+                onClick={() => {
+                  const question = `Void ${sale.number ?? ''} and give back ${showAmount(sale.total)}? This cannot be undone.`;
+                  if (!window.confirm(question)) return;
+                  change(async () => {
+                    const { number } = await api(`/sales/${sale.id}/void`, saleSchema, {
+                      method: 'POST',
+                      idempotencyKey: `void-${sale.id}`,
+                    });
+                    return `Voided ${sale.number ?? ''} with ${number ?? ''}`;
+                  }, () => { setOpened(null); });
+                }}
+              >
+                Void
               </button>
             )}
             {opened === sale.id && (

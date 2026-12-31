@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   auditLog,
+  cashShifts,
   items,
   paymentMethods,
   periods,
@@ -10,7 +11,7 @@ import {
   withTenant,
 } from '@pos/db';
 import { createTenant, createTestDatabase } from '@pos/db/testing';
-import { Decimal, type Role, type Sale } from '@pos/shared';
+import { Decimal, type Role, type Sale, type Shift } from '@pos/shared';
 import { sql } from 'drizzle-orm';
 import * as fc from 'fast-check';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
@@ -24,6 +25,8 @@ let app: Awaited<ReturnType<typeof createApp>>;
 let auth: Auth;
 let shop: string;
 let till: string;
+/** The open shift of the owner at that register. */
+let shift: string;
 let cash: string;
 let card: string;
 /** Tax codes: 10% added, 10% included, PPN on 11/12 added, PPN on 11/12 included, none. */
@@ -52,6 +55,7 @@ async function newCompany(): Promise<void> {
   auth = { ...(await createTenant(database.db)), role: 'owner' };
   const owned = { tenantId: auth.tenantId, createdBy: auth.userId };
   [shop, till, cash, card] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  shift = randomUUID();
   codes = {
     plus10: randomUUID(),
     with10: randomUUID(),
@@ -84,6 +88,11 @@ async function newCompany(): Promise<void> {
     ]),
   );
   await query(`UPDATE tenants SET tax_registered_from = '2000-01-01' WHERE id = '${auth.tenantId}'`);
+  await inTenant((tx) =>
+    tx.insert(cashShifts).values({
+      ...owned, id: shift, registerId: till, userId: auth.userId, methodId: cash, openingCash: '0',
+    }),
+  );
 }
 beforeEach(newCompany);
 
@@ -130,7 +139,7 @@ async function addItem({ price, code = 'plus10', kind = 'stock', stock }: Goods)
 type Line = [itemId: string, qty: string, price: string, discount?: string];
 type Paid = [methodId: string, amount: string];
 const body = (lines: Line[], payments: Paid[]) => ({
-  registerId: till,
+  shiftId: shift,
   lines: lines.map(([itemId, qty, price, discount = '0']) => ({ itemId, qty, price, discount })),
   payments: payments.map(([methodId, amount]) => ({ methodId, amount })),
 });
@@ -348,14 +357,14 @@ test('a cashier sees only their own sales, and nobody sees costs there', async (
 test('another company cannot see the sale or use its records', async () => {
   const kopi = await addItem({ price: '1000', code: 'none', kind: 'service' });
   const { id } = await sell([[kopi, '1', '1000']], [[cash, '1000']]);
-  const theirs = { kopi, till, cash };
+  const theirs = { kopi, shift, cash };
   await newCompany();
   expect((await send('GET', 'sales')).json<{ items: Sale[] }>().items).toEqual([]);
   expect((await send('GET', `sales/${id}`)).statusCode).toBe(404);
   const own = await addItem({ price: '1000', code: 'none', kind: 'service' });
   expect((await trySale([[theirs.kopi, '1', '1000']], [[cash, '1000']])).statusCode).toBe(422);
   expect((await trySale([[own, '1', '1000']], [[theirs.cash, '1000']])).statusCode).toBe(422);
-  const elsewhere = { ...body([[own, '1', '1000']], [[cash, '1000']]), registerId: theirs.till };
+  const elsewhere = { ...body([[own, '1', '1000']], [[cash, '1000']]), shiftId: theirs.shift };
   expect((await send('POST', 'sales', elsewhere)).statusCode).toBe(422);
 });
 
@@ -539,3 +548,295 @@ test('the owner sets the cash rounding, and every role can read it', async () =>
   await newCompany();
   expect(await get()).toMatchObject({ cashRoundingStep: '0.0000' });
 });
+
+// --- Shifts and voids
+
+const openShift = (openingCash: string, registerId = till, methodId = cash) =>
+  send('POST', 'shifts', { registerId, methodId, openingCash });
+const closeShift = (id: string, countedCash: string, version = 1, key?: string) =>
+  send('POST', `shifts/${id}/close`, { countedCash, version }, key);
+const voidSale = ({ id }: { id: string }, key?: string) => send('POST', `sales/${id}/void`, undefined, key);
+const listShifts = async (filter = '') =>
+  (await send('GET', `shifts${filter}`)).json<{ items: Shift[] }>().items;
+/** Someone else who works for the same company. */
+async function colleague(role: Role): Promise<Auth> {
+  const { userId } = await createTenant(database.db);
+  await query(`INSERT INTO memberships (tenant_id, created_by, user_id, role)
+    VALUES ('${auth.tenantId}', '${auth.userId}', '${userId}', '${role}')`);
+  return { ...auth, userId, role };
+}
+/** Closes the shift of the setup without a difference, and opens one with this much cash. */
+async function restart(openingCash: string): Promise<void> {
+  expect(result(await closeShift(shift, '0'))).toEqual([200, undefined]);
+  const opened = await openShift(openingCash);
+  expect(opened.statusCode, opened.body).toBe(201);
+  shift = opened.json<Shift>().id;
+}
+
+test.each([
+  // 100,000 at the start and 21,900 of cash sales. The card sale and the voided sale do not count.
+  ['short', '119900', '-2000', { CASH: '19900', CASH_DIFF: '2000' }],
+  ['over', '122900', '1000', { CASH: '22900', CASH_DIFF: '-1000' }],
+  ['exact', '121900', '0', { CASH: '21900' }],
+])('a shift that is %s', async (_name, counted, difference, money) => {
+  await setStep('100');
+  await restart('100000');
+  const item = await addItem({ price: '19950', kind: 'service' });
+  await sell([[item, '1', '19950']], [[cash, '21900']]);
+  await sell([[item, '1', '19950']], [[card, '21945']]);
+  const mistake = await sell([[item, '1', '19950']], [[cash, '21900']]);
+  expect((await voidSale(mistake)).statusCode).toBe(201);
+
+  // The cashier counts without seeing what is expected.
+  expect(await listShifts('?open=true')).toMatchObject([
+    { id: shift, registerName: 'Kasir 1', openingCash: '100000.0000', expectedCash: null, countedCash: null },
+  ]);
+  const closed = (await closeShift(shift, counted)).json<Shift>();
+  expect([closed.expectedCash, closed.countedCash]).toEqual(['121900.0000', `${counted}.0000`]);
+  expect(await ledger()).toEqual({
+    ...money, CLEARING: '21945', ROUNDING: '45', SALES: '-39900', TAX_OUT: '-3990',
+  });
+  const entries = await query<{ memo: string }>(
+    "SELECT memo FROM journal_entries WHERE source_type = 'shift_difference'",
+  );
+  expect(entries).toHaveLength(difference === '0' ? 0 : 1);
+  if (entries[0]) expect(entries[0].memo).toMatch(/^Cash count of Kasir 1, .+@/);
+  expect(await listShifts('?open=true')).toEqual([]);
+});
+
+test('a void puts back the money, the tax and the goods at the cost they left with', async () => {
+  await setStep('100');
+  const kopi = await addItem({ price: '19950', stock: ['4', '48000'] });
+  const before = { stock: await stock(), ledger: await ledger() };
+  const sale = await sell([[kopi, '3', '19950', '100']], [[card, '20000'], [cash, '45700']]);
+  expect(sale.shiftOpen).toBe(true);
+  // New stock changes the average cost, which must not change what comes back.
+  await inTenant((tx) =>
+    moveStock(tx, auth, 'test', [
+      { sourceLineId: randomUUID(), itemId: kopi, warehouseId: shop, quantity: '1', value: '99000' },
+    ]),
+  );
+  const response = await voidSale(sale);
+  expect(response.statusCode, response.body).toBe(201);
+  expect(response.json()).toMatchObject({
+    status: 'posted', reversesId: sale.id, note: `Void of ${sale.number ?? ''}`, total: sale.total, lines: [], payments: [],
+  });
+  expect(response.json<Sale>().number).toMatch(/^VOID-\d{4}-000001$/);
+  expect(before).toEqual({ stock: '4 @ 48000', ledger: {} });
+  expect(await ledger()).toEqual({});
+  expect(await stock()).toBe('5 @ 147000');
+  expect((await send('GET', `sales/${sale.id}`)).json()).toMatchObject({
+    status: 'reversed', reversedById: response.json<Sale>().id,
+  });
+  const logged = await inTenant((tx) => tx.select().from(auditLog));
+  expect(logged.at(-1)).toMatchObject({ action: 'void', entity: 'sales', entityId: sale.id });
+});
+
+test('a sale is voided once, by a manager, while its shift is open', async () => {
+  const kopi = await addItem({ price: '1000', code: 'none', stock: ['5', '500'] });
+  const [first, second] = [
+    await sell([[kopi, '1', '1000']], [[cash, '1000']]),
+    await sell([[kopi, '1', '1000']], [[cash, '1000']]),
+  ];
+  for (const role of ['cashier', 'accountant'] as const) {
+    expect((await as(role, () => voidSale(first))).statusCode).toBe(403);
+  }
+  const key = randomUUID();
+  const sent = await Promise.all([voidSale(first, key), voidSale(first, key), voidSale(first), voidSale(first)]);
+  expect(sent.map(({ statusCode }) => statusCode)).toEqual(expect.arrayContaining([201, 422]));
+  expect(new Set(sent.filter(({ statusCode }) => statusCode === 201).map((r) => r.json<Sale>().id)).size).toBe(1);
+  expect(await count("sales WHERE number LIKE 'VOID%'")).toBe(1);
+  expect(await stock()).toBe('4 @ 400');
+  const [reversal] = await query<{ id: string }>("SELECT id FROM sales WHERE number LIKE 'VOID%'");
+  expect(result(await voidSale({ id: reversal?.id ?? '' }))).toEqual([422, 'not_reversible']);
+
+  // A manager on another device, in the shift of someone else.
+  const owner = auth;
+  auth = await colleague('manager');
+  expect((await voidSale(second)).statusCode).toBe(201);
+  auth = owner;
+  const third = await sell([[kopi, '1', '1000']], [[cash, '1000']]);
+  await closeShift(shift, '1000');
+  expect(result(await voidSale(third))).toEqual([422, 'shift_closed']);
+  expect((await send('GET', `sales/${third.id}`)).json()).toMatchObject({ status: 'posted', shiftOpen: false });
+  expect((await voidSale({ id: randomUUID() })).statusCode).toBe(404);
+});
+
+test('selling needs the seller’s own open shift, and its own cash drawer', async () => {
+  const item = await addItem({ price: '1000', code: 'none', kind: 'service' });
+  const trying = async (method = cash) => result(await trySale([[item, '1', '1000']], [[method, '1000']]));
+  const [safe] = await query<{ id: string }>(`
+    INSERT INTO payment_methods (tenant_id, created_by, name, kind, account_id)
+    SELECT tenant_id, created_by, 'Brankas', 'cash', account_id FROM payment_methods WHERE id = '${cash}'
+    RETURNING id`);
+  expect(await trying(safe?.id)).toEqual([422, 'other_drawer']);
+  const owner = auth;
+  auth = await colleague('cashier');
+  expect(await trying()).toEqual([422, 'no_shift']);
+  auth = owner;
+  await closeShift(shift, '0');
+  expect(await trying()).toEqual([422, 'shift_closed']);
+  shift = randomUUID();
+  expect(await trying()).toEqual([422, 'no_shift']);
+  expect(await count('sales')).toBe(0);
+});
+
+test('one open shift for each person and each register, also at the same moment', async () => {
+  const owned = { tenantId: auth.tenantId, createdBy: auth.userId };
+  const second = randomUUID();
+  await inTenant((tx) =>
+    tx.insert(registers).values({ ...owned, id: second, name: 'Kasir 2', warehouseId: shop }),
+  );
+  const mine = await openShift('0', second);
+  expect(result(mine)).toEqual([409, 'shift_open']);
+  expect(mine.json<{ message: string }>().message).toContain('at Kasir 1');
+  auth = await colleague('cashier');
+  const theirs = await openShift('0');
+  expect(result(theirs)).toEqual([409, 'shift_open']);
+  expect(theirs.json<{ message: string }>().message).toMatch(/^Kasir 1 has an open shift of .+@/);
+  const sent = await Promise.all([1, 2, 3].map(() => openShift('0', second)));
+  expect(sent.map(({ statusCode }) => statusCode).sort()).toEqual([201, 409, 409]);
+  expect(result(await openShift('0', second, card))[0]).toBe(422);
+  expect(await as('accountant', async () => (await openShift('0')).statusCode)).toBe(403);
+});
+
+test('a cashier closes and sees only their own shift, and a manager any', async () => {
+  const owner = auth;
+  const cashier = await colleague('cashier');
+  auth = cashier;
+  expect(await listShifts()).toEqual([]);
+  expect((await closeShift(shift, '0')).statusCode).toBe(404);
+  auth = await colleague('manager');
+  expect(await listShifts()).toMatchObject([{ id: shift, userId: owner.userId }]);
+  expect(result(await closeShift(shift, '0', 2))).toEqual([409, 'stale_version']);
+  expect((await closeShift(shift, '-1')).statusCode).toBe(400);
+  expect((await closeShift(shift, '0.5')).statusCode).toBe(400);
+  const key = randomUUID();
+  expect((await closeShift(shift, '500', 1, key)).statusCode).toBe(200);
+  expect((await closeShift(shift, '500', 1, key)).statusCode).toBe(200);
+  expect(result(await closeShift(shift, '500'))).toEqual([422, 'shift_closed']);
+  expect(await ledger()).toEqual({ CASH: '500', CASH_DIFF: '-500' });
+  auth = cashier;
+  expect((await openShift('0')).statusCode).toBe(201);
+  expect(await listShifts()).toMatchObject([{ userId: cashier.userId }]);
+});
+
+test('what an open shift uses stays as it is', async () => {
+  const owned = { tenantId: auth.tenantId, createdBy: auth.userId };
+  const store = randomUUID();
+  await inTenant((tx) => tx.insert(warehouses).values({ ...owned, id: store, name: 'Gudang' }));
+  const register = async (change: object) =>
+    result(await app.inject({
+      method: 'PATCH', url: `/api/v1/registers/${till}`,
+      body: { name: 'Kasir 1', warehouseId: shop, active: true, version: 1, ...change },
+    }));
+  const method = async (change: object) =>
+    result(await app.inject({
+      method: 'PATCH', url: `/api/v1/payment-methods/${cash}`,
+      body: { name: 'Laci', active: true, version: 1, ...change },
+    }));
+  expect(await register({ warehouseId: store })).toEqual([422, 'shift_open']);
+  expect(await register({ active: false })).toEqual([422, 'shift_open']);
+  expect(await method({ active: false })).toEqual([422, 'shift_open']);
+  expect(await register({ name: 'Depan' })).toEqual([200, undefined]);
+  await closeShift(shift, '0');
+  expect(await register({ warehouseId: store, version: 2 })).toEqual([200, undefined]);
+  expect(await method({ active: false })).toEqual([200, undefined]);
+});
+
+test('another company cannot see, use or close the shift', async () => {
+  const theirs = { shift, till, cash };
+  await newCompany();
+  expect((await listShifts()).map(({ id }) => id)).toEqual([shift]);
+  expect((await closeShift(theirs.shift, '0')).statusCode).toBe(404);
+  await closeShift(shift, '0');
+  expect((await openShift('0', theirs.till)).statusCode).toBe(422);
+  expect((await openShift('0', till, theirs.cash)).statusCode).toBe(422);
+});
+
+test('a closed shift cannot change, and no shift can be deleted', async () => {
+  await expect(query('DELETE FROM cash_shifts')).rejects.toThrow();
+  await expect(query('UPDATE cash_shifts SET opening_cash = 5')).rejects.toThrow();
+  await closeShift(shift, '0');
+  await expect(query('UPDATE cash_shifts SET counted_cash = 5')).rejects.toThrow();
+  await expect(
+    query('UPDATE cash_shifts SET closed_at = NULL, counted_cash = NULL, expected_cash = NULL'),
+  ).rejects.toThrow();
+});
+
+test('closing while selling and voiding: the count includes exactly what was saved', async () => {
+  const item = await addItem({ price: '1000', code: 'none', stock: ['50', '5000'] });
+  for (let round = 0; round < 4; round += 1) {
+    const early = await sell([[item, '1', '1000']], [[cash, '1000']]);
+    const [closing] = await Promise.all([
+      closeShift(shift, '0'),
+      ...[1, 2, 3].map(() => trySale([[item, '1', '1000']], [[cash, '1000']])),
+      voidSale(early),
+    ]);
+    const { expectedCash } = closing.json<Shift>();
+    const [saved] = await query<{ cash: string }>(`
+      SELECT coalesce(sum(total), 0)::numeric(19,4)::text AS cash FROM sales
+      WHERE shift_id = '${shift}' AND status = 'posted' AND reverses_id IS NULL`);
+    expect(expectedCash).toBe(saved?.cash);
+    // Everything in the drawer was counted as missing, so the books have no cash either.
+    expect((await ledger()).CASH).toBeUndefined();
+    shift = (await openShift('0')).json<Shift>().id;
+  }
+});
+
+test('random trading days: the cash in the books is what was counted, and voids leave no trace', async () => {
+  const step = fc.record({
+    kind: fc.constantFrom('sell', 'sell', 'sell', 'void', 'close'),
+    price: fc.integer({ min: 1, max: 50_000 }),
+    cardShare: fc.constantFrom(0, 0, 50, 100),
+    off: fc.integer({ min: -3000, max: 3000 }),
+  });
+  await fc.assert(
+    fc.property(fc.array(step, { minLength: 4, maxLength: 12 }), async (steps) => {
+      await newCompany();
+      await setStep('100');
+      const goods = await addItem({ price: '1', stock: ['100', '123457'] });
+      let [opening, drawer, books, open] = [0, 0, 0, [] as Sale[]];
+      const closeNow = async (off: number) => {
+        const counted = Math.max(drawer + off, 0);
+        const closed = (await closeShift(shift, String(counted))).json<Shift>();
+        expect(Number(closed.expectedCash)).toBe(drawer);
+        books += counted - opening;
+        [opening, drawer, open] = [counted, counted, []];
+        shift = (await openShift(String(counted))).json<Shift>().id;
+      };
+      for (const { kind, price, cardShare, off } of steps) {
+        if (kind === 'sell') {
+          const exact = price + Math.floor((price * 10 + 50) / 100);
+          const byCard = Math.floor((exact * cardShare) / 100);
+          const rest = exact - byCard;
+          const byCash = Math.floor((rest + 50) / 100) * 100;
+          const payments: Paid[] = [];
+          if (byCard > 0) payments.push([card, String(byCard)]);
+          if (rest > 0) payments.push([cash, String(byCash)]);
+          open.push(await sell([[goods, '1', String(price)]], payments));
+          if (rest > 0) drawer += byCash;
+        } else if (kind === 'void') {
+          const last = open.pop();
+          if (!last) continue;
+          expect((await voidSale(last)).statusCode).toBe(201);
+          drawer -= Number(last.payments.find(({ methodId }) => methodId === cash)?.amount ?? 0);
+        } else await closeNow(off);
+      }
+      await closeNow(0);
+      const [check] = await query<Record<string, string>>(`
+        SELECT coalesce(sum(subtotal), 0)::int::text AS sales, coalesce(sum(tax), 0)::int::text AS tax,
+          count(*)::text AS sold FROM sales WHERE status = 'posted' AND reverses_id IS NULL`);
+      const balances = await ledger();
+      const book = (role: string) => Number(balances[role] ?? 0);
+      expect(book('CASH')).toBe(books);
+      expect(String(0 - book('SALES'))).toBe(check?.sales);
+      expect(String(0 - book('TAX_OUT'))).toBe(check?.tax);
+      const [left] = await query<{ q: string; v: string }>(
+        'SELECT quantity::int::text AS q, total_value::int::text AS v FROM stock_balances');
+      expect(left?.q).toBe(String(100 - Number(check?.sold)));
+      expect(Number(left?.v)).toBe(123457 + book('INVENTORY'));
+    }),
+    { numRuns: 15 },
+  );
+}, 60_000);

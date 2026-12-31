@@ -13,7 +13,7 @@ const line = (name: string, change: Partial<Line>): Line => ({
 const sale = (change: Partial<Sale>): Sale => ({
   id: uuid(), number: 'INV-2026-000001', status: 'posted', docDate: '2026-12-31', note: null,
   postedAt: '2026-12-31T03:05:00.000Z', reversesId: null, reversedById: null, version: 1,
-  registerId: uuid(), registerName: 'Kasir 1', subtotal: '0.0000', discount: '0.0000', tax: '0.0000',
+  registerId: uuid(), registerName: 'Kasir 1', shiftOpen: false, subtotal: '0.0000', discount: '0.0000', tax: '0.0000',
   rounding: '0.0000', total: '0.0000', lines: [], payments: [], ...change,
 });
 const paid = (methodName: string, amount: string, reference: string | null = null) =>
@@ -127,12 +127,37 @@ test('prints one copy on the chosen paper, and remembers it', async () => {
 });
 
 test('sales are found by number, and a reversed sale has no receipt', async () => {
-  const reversed = sale({ number: 'INV-2026-000003', status: 'reversed', reversedById: uuid() });
-  const reversal = sale({ number: 'INV-2026-000004', reversesId: reversed.id });
-  openWith('cashier', reversal, reversed);
+  const reversed = sale({ number: 'INV-2026-000003', status: 'reversed', shiftOpen: true, reversedById: uuid() });
+  const reversal = sale({ number: 'VOID-2026-000001', note: 'Void of INV-2026-000003', shiftOpen: true, reversesId: reversed.id });
+  openWith('manager', reversal, reversed);
   await screen.findByText('INV-2026-000003');
-  expect(screen.queryByRole('button', { name: /^Receipt/ })).toBeNull();
+  expect(screen.getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
+    'VOID-2026-000001 Void of INV-2026-000003Dec 31, 2026, Kasir 10',
+    'INV-2026-000003 Dec 31, 2026, Kasir 1, voided0',
+  ]);
+  expect(screen.queryByRole('button', { name: /^(Receipt|Void)/ })).toBeNull();
   fireEvent.change(screen.getByLabelText('Find by number or note'), { target: { value: ' 0003 ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Find' }));
   await vi.waitFor(() => { expect(asked).toContain('/api/v1/sales?q=0003&limit=50'); });
+});
+
+test('only a manager voids a sale, and only while its shift is open', async () => {
+  const open = sale({ shiftOpen: true, total: '22000', lines: [line('Gula', {})] });
+  const closed = sale({ number: 'INV-2026-000002' });
+  openWith('cashier', open, closed);
+  await screen.findByText('INV-2026-000001');
+  expect(screen.queryByRole('button', { name: /^Void/ })).toBeNull();
+  cleanup();
+
+  openWith('manager', open, closed);
+  const button = await screen.findByRole('button', { name: 'Void INV-2026-000001' });
+  expect(screen.queryByRole('button', { name: 'Void INV-2026-000002' })).toBeNull();
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal('confirm', confirm);
+  fireEvent.click(button);
+  expect(confirm).toHaveBeenCalledWith('Void INV-2026-000001 and give back 22,000? This cannot be undone.');
+  expect(asked.some((url) => url.endsWith('/void'))).toBe(false);
+  confirm.mockReturnValue(true);
+  fireEvent.click(button);
+  await vi.waitFor(() => { expect(asked).toContain(`/api/v1/sales/${open.id}/void`); });
 });

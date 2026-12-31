@@ -22,7 +22,8 @@ export const updateCompanySettingsSchema = z.object({
 });
 
 export const createSaleSchema = z.object({
-  registerId: z.uuid(),
+  /** The seller's own open shift. It decides the register. */
+  shiftId: z.uuid(),
   note: noteSchema.default(null),
   lines: z
     .array(
@@ -61,6 +62,8 @@ export const saleSchema = stockDocumentSchema.extend({
   postedAt: z.string().nullable(),
   registerId: z.uuid(),
   registerName: z.string(),
+  /** While its shift is open, a sale can be voided. */
+  shiftOpen: z.boolean(),
   /** Before discount and tax. */
   subtotal: z.string(),
   /** Before tax. */

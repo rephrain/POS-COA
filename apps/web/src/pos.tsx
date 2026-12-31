@@ -14,20 +14,23 @@ import {
   registerSchema,
   roundMoney,
   saleSchema,
+  shiftSchema,
   taxCodeSchema,
   taxRegistrationSchema,
   type Item,
   type PaymentMethod,
   type PricedLine,
   type Sale,
+  type Shift,
 } from '@pos/shared';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { z } from 'zod';
 import { api, ApiRequestError } from './api.ts';
 import { showAmount, toAmount } from './entries.tsx';
 import { PrintReceipt } from './receipt.tsx';
 import { loadAll, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
+import { CloseShift, closeShift, describeCount, loadMyShift, OpenShift } from './shifts.tsx';
 import { showCost } from './stock-documents.tsx';
 
 const itemList = listResponseSchema(itemSchema);
@@ -36,8 +39,9 @@ const methodList = listResponseSchema(paymentMethodSchema);
 const taxCodeList = listResponseSchema(taxCodeSchema);
 const MATCHES = 10;
 
-async function loadSetup() {
-  const [registers, methods, taxCodes, settings, registration] = await Promise.all([
+async function loadSetup(email: string) {
+  const [shift, registers, methods, taxCodes, settings, registration] = await Promise.all([
+    loadMyShift(email),
     loadAll('/registers', registerList),
     loadAll('/payment-methods', methodList),
     loadAll('/tax-codes', taxCodeList),
@@ -45,10 +49,16 @@ async function loadSetup() {
     api('/tax-registration', taxRegistrationSchema),
   ]);
   const active = methods.filter((method) => method.active);
+  const isCash = ({ kind }: PaymentMethod) => kind === 'cash';
   return {
+    shift,
     registers: registers.filter((register) => register.active),
-    // Cash first, because it is what most customers pay with.
-    methods: [...active].sort((a, b) => Number(b.kind === 'cash') - Number(a.kind === 'cash')),
+    cashMethods: active.filter(isCash),
+    // The drawer of the shift first, because most customers pay cash. No other drawer can be used.
+    methods: [
+      ...active.filter(({ id }) => id === shift?.methodId),
+      ...active.filter((method) => !isCash(method)),
+    ],
     taxCodes: new Map(taxCodes.map((code) => [code.id, code])),
     settings,
     registration,
@@ -213,7 +223,7 @@ const refresh = (lines: CartLine[]) =>
 
 export function Sell() {
   const { tenant, email } = useSession();
-  const { busy, error, data: setup, change: request } = useRecords(loadSetup);
+  const { busy, error, data: setup, change: request } = useRecords(useMemo(() => () => loadSetup(email), [email]));
   const mayChangePrice = can(tenant.role, 'manage_operations');
   const place = `pos-sale ${tenant.id} ${email}`;
   const registerPlace = `pos-register ${tenant.id}`;
@@ -221,8 +231,9 @@ export function Sell() {
   const [sent, setSent] = useState(() => readSent(place));
   const [lines, setLines] = useState<CartLine[]>(sent?.lines ?? []);
   const [payments, setPayments] = useState<Payment[]>(sent?.payments ?? [newPayment()]);
-  const [chosen, setChosen] = useState(() => localStorage.getItem(registerPlace) ?? '');
   const [sold, setSold] = useState<{ sale: Sale; cash: Sent['cash'] } | null>(null);
+  const [closing, setClosing] = useState(false);
+  const [closed, setClosed] = useState<Shift | null>(null);
 
   const scanner = useRef<HTMLInputElement>(null);
   const queue = useRef(Promise.resolve());
@@ -232,9 +243,10 @@ export function Sell() {
 
   const locked = busy || sent !== null;
   const ready = setup !== null;
+  const shiftId = setup?.shift?.id;
   useEffect(() => {
-    if (ready && !locked) scanner.current?.focus();
-  }, [ready, locked]);
+    if (shiftId && !locked) scanner.current?.focus();
+  }, [shiftId, locked]);
   // A tax code that was added after this screen was opened.
   const outdated = ready && lines.some(({ item }) => !setup.taxCodes.has(item.taxCodeId));
   useEffect(() => {
@@ -318,13 +330,64 @@ export function Sell() {
   };
 
   if (!setup) return <><h1>Sell</h1>{error && <p role="alert">{error}</p>}</>;
-  const register = setup.registers.find(({ id }) => id === chosen) ?? setup.registers[0];
+  const top = (
+    <>
+      {sold && (
+        <div className="sold">
+          <div role="status">
+            Sold {sold.sale.number} for {showAmount(sold.sale.total)}.
+            {sold.cash && <strong>Change: {showAmount(sold.cash.change)}</strong>}
+          </div>
+          <PrintReceipt
+            sale={sold.sale}
+            settings={setup.settings}
+            cash={sold.cash ?? undefined}
+            onPrinted={() => { scanner.current?.focus(); }}
+          />
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {sent && !busy && (
+        <div role="alert" className="row">
+          <span>
+            It is not known yet whether this sale was saved. Do not enter it again. Sending it
+            again never sells it twice.
+          </span>
+          <button type="button" onClick={() => { send(sent, true); }}>Send again</button>
+        </div>
+      )}
+    </>
+  );
+  const { shift } = setup;
   const [firstMethod] = setup.methods;
-  if (!register || !firstMethod) {
+  if (!shift || !firstMethod) {
     return (
       <>
         <h1>Sell</h1>
-        <p role="alert">Selling needs an active register and an active payment method.</p>
+        {closed && <p role="status">Shift closed. {describeCount(closed)}</p>}
+        {top}
+        {/* A sale without an answer comes first, because it may belong to the last shift. */}
+        {!sent && (
+          <OpenShift
+            registers={setup.registers}
+            methods={setup.cashMethods}
+            usual={localStorage.getItem(registerPlace)}
+            busy={busy}
+            onOpen={(body) => {
+              request(async () => {
+                await api('/shifts', shiftSchema, {
+                  method: 'POST',
+                  body,
+                  idempotencyKey: crypto.randomUUID(),
+                });
+                localStorage.setItem(registerPlace, body.registerId);
+                setClosed(null);
+                setSold(null);
+                return '';
+              });
+            }}
+          />
+        )}
       </>
     );
   }
@@ -355,7 +418,7 @@ export function Sell() {
 
   const sell = () => {
     const body = createSaleSchema.parse({
-      registerId: register.id,
+      shiftId: shift.id,
       lines: lines.map(({ item, quantity, price, discount }) => ({
         itemId: item.id,
         qty: toAmount(quantity),
@@ -379,46 +442,34 @@ export function Sell() {
   return (
     <>
       <h1>Sell</h1>
-      {setup.registers.length > 1 ? (
-        <label>
-          Register
-          <select
-            value={register.id}
-            disabled={locked}
-            onChange={({ target }) => {
-              localStorage.setItem(registerPlace, target.value);
-              setChosen(target.value);
-            }}
+      <div className="row">
+        <span>{shift.registerName}</span>
+        {!closing && (
+          <button
+            type="button"
+            disabled={locked || lines.length > 0 || searching > 0}
+            onClick={() => { setClosing(true); }}
           >
-            {setup.registers.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-          </select>
-        </label>
-      ) : <p>{register.name}</p>}
-      {sold && (
-        <div className="sold">
-          <div role="status">
-            Sold {sold.sale.number} for {showAmount(sold.sale.total)}.
-            {sold.cash && <strong>Change: {showAmount(sold.cash.change)}</strong>}
-          </div>
-          <PrintReceipt
-            sale={sold.sale}
-            settings={setup.settings}
-            cash={sold.cash ?? undefined}
-            onPrinted={() => { scanner.current?.focus(); }}
-          />
-        </div>
+            Close shift
+          </button>
+        )}
+      </div>
+      {closing && (
+        <CloseShift
+          busy={locked}
+          onCancel={() => { setClosing(false); }}
+          onClose={(countedCash) => {
+            request(async () => {
+              setClosed(await closeShift(shift, countedCash));
+              setClosing(false);
+              setSold(null);
+              return '';
+            });
+          }}
+        />
       )}
-      {error && <p role="alert">{error}</p>}
-      {sent && !busy && (
-        <div role="alert" className="row">
-          <span>
-            It is not known yet whether this sale was saved. Do not enter it again. Sending it
-            again never sells it twice.
-          </span>
-          <button type="button" onClick={() => { send(sent, true); }}>Send again</button>
-        </div>
-      )}
-      <fieldset className="pos" disabled={locked} onKeyDown={onEnter}>
+      {top}
+      <fieldset className="pos" disabled={locked || closing} onKeyDown={onEnter}>
         <section aria-label="Items">
           <div className="row">
             <label className="grow">
