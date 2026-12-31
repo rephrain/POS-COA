@@ -14,6 +14,7 @@ import { idParams, requireAuth } from '../../access.ts';
 import { writeAudit } from '../../audit.ts';
 import { AppError, assertVersion, onDuplicate } from '../../errors.ts';
 import { toPage } from '../../list.ts';
+import { assertNoOpenShift } from '../sales/shifts.ts';
 import { assertUsable } from './references.ts';
 
 const DUPLICATE = 'Another register has this name';
@@ -98,6 +99,10 @@ export function registerRegisters(root: FastifyInstance, db: Database): void {
           throw new AppError('business_rule', 'An inactive register cannot move', {
             code: 'invalid_reference',
           });
+        }
+        // Its sales take stock from this warehouse.
+        if (!active || warehouseId !== before.warehouseId) {
+          await assertNoOpenShift(tx, { registerId: before.id });
         }
         const [after] = await onDuplicate(
           DUPLICATE,

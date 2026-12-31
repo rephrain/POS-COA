@@ -16,6 +16,7 @@ import { idParams, requireAuth } from '../../access.ts';
 import { writeAudit } from '../../audit.ts';
 import { AppError, assertVersion, onDuplicate } from '../../errors.ts';
 import { toPage } from '../../list.ts';
+import { assertNoOpenShift } from '../sales/shifts.ts';
 
 const DUPLICATE = 'Another payment method has this name';
 
@@ -125,6 +126,7 @@ export function registerPaymentMethods(root: FastifyInstance, db: Database): voi
         const [before] = await tx.select().from(paymentMethods).where(target).for('no key update');
         if (!before) throw new AppError('not_found', 'Payment method not found');
         assertVersion(before, version);
+        if (!active) await assertNoOpenShift(tx, { methodId: before.id });
         const [after] = await onDuplicate(
           DUPLICATE,
           tx

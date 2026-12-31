@@ -9,6 +9,8 @@ export const PERMISSIONS = {
   sell: ['owner', 'manager', 'cashier'],
   /** Approve returns and void sales. */
   approve_reversals: ['owner', 'manager'],
+  /** Record what customers pay on their invoices. */
+  receive_payments: ['owner', 'accountant', 'manager'],
   view_items: ['owner', 'accountant', 'manager', 'cashier'],
   /** View partners, purchasing and stock. */
   view_operations: ['owner', 'accountant', 'manager'],

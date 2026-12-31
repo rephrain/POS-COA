@@ -39,7 +39,7 @@ import { AppError } from '../../errors.ts';
 import { checkEvent, post } from '../accounting/posting/engine.ts';
 import { assertUsable } from '../catalog/references.ts';
 import { moveStock, reverseStock } from '../inventory/stock.ts';
-import { loadTenantSettings } from '../tenancy/settings.ts';
+import { holdTenantSettings, loadTenantSettings } from '../tenancy/settings.ts';
 import { memo, registerPayable, supplierNames, type PayableKind } from './documents.ts';
 import { assertUnsettled, lockSupplier, openAmount } from './payables.ts';
 
@@ -557,7 +557,7 @@ const SUPPLIER_BILL: PayableKind<Bill, Fields, BillLine> = {
   withDetails,
   post: async (tx, auth, bill, issueNumber) => {
     assertMayPay(auth, bill);
-    const { taxRegistration } = await loadTenantSettings(tx, auth.tenantId);
+    const { taxRegistration } = await holdTenantSettings(tx, auth.tenantId);
     if (bill.taxCreditable && !isTaxRegistered(taxRegistration, bill.docDate)) {
       throw new AppError(
         'business_rule',

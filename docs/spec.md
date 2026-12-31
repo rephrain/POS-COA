@@ -24,12 +24,12 @@ units, categories	name
 items	sku, barcode, name, kind (stock, service, non_stock), unit_id, category_id, price, tax_code_id, reorder_point, reorder_qty, preferred_supplier_id
 customers, suppliers	code, name, phone, email, tax_number, payment_terms_days, credit_limit (customers)
 warehouses, registers	name; registers have warehouse_id
-cash_shifts	register_id, user_id, opened_at, closed_at, opening_cash, counted_cash, expected_cash
+cash_shifts	register_id, user_id, method_id (the cash drawer), opened_at, closed_at, opening_cash, counted_cash, expected_cash
 sales	customer_id, register_id, shift_id, subtotal, discount, tax, rounding, total, due_date, is_opening
 sale_lines	item_id, qty, price, discount, tax_code_id, net_amount, tax_base, tax_rate, tax_amount, unit_cost
 sale_payments	sale_id, method_id, amount, reference, settlement_id
-customer_receipts, receipt_allocations	customer_id, method_id, amount; sale_id, amount
-sales_returns, sales_return_lines	sale_id, refund_method_id; sale_line_id, qty, restock
+customer_receipts, receipt_allocations	customer_id, method_id, shift_id (the drawer, for cash), amount; sale_id, amount
+sales_returns, sales_return_lines, sales_return_refunds	sale_id, shift_id, refund_method_id (used first), subtotal, tax, rounding, total, applied_amount (lowers the unpaid invoice first); sale_line_id, qty, restock, net_amount, tax_amount, cost; method_id, amount, settlement_id
 purchase_orders, po_lines	supplier_id; item_id, qty, price
 goods_receipts, receipt_lines	po_id, supplier_id, warehouse_id; po_line_id, item_id, qty, cost
 supplier_bills, bill_lines	supplier_id, supplier_ref, due_date, tax_creditable, method_id and warehouse_id (paid at once), total, is_opening; receipt_line_id (goods received before), item_id, account_id (services), qty, price, tax_code_id, net_amount, tax_base, tax_rate, tax_amount
@@ -40,7 +40,7 @@ stock_balances	item_id, warehouse_id, quantity, total_value
 stock_counts, transfers and their lines	warehouse_id or from/to, is_opening (counts); item_id, expected_qty, counted_qty or qty, unit_cost (opening)
 money_entries	kind (expense, cash transfer, capital, drawings, opening balance, supplier refund, bad debt), from_account_id, to_account_id, amount, supplier_id, sale_id, note
 settlements	method_id, bank_account_id, gross, fee, net
-bank_reconciliations, reconciliation_lines	account_id, statement_date, statement_balance; journal_line_id
+bank_reconciliations, reconciliation_lines	account_id, statement_date, statement_balance, undone_at; journal_line_id
 tax_settlements	from_date, to_date, output, input, paid, bank_account_id
 journal_entries	entry_date, period_id, source_type, source_id, rule_version, is_closing, memo
 journal_lines	entry_id, account_id, debit, credit, customer_id, supplier_id
@@ -58,11 +58,11 @@ API
 • Zod schemas in packages/shared define requests and responses and generate OpenAPI.
 Module	Endpoints
 Identity	/signup, /login, /logout, /password-reset, /totp, /users, /invitations
-Catalog	/items, /units, /categories, /customers, /suppliers, /warehouses, /registers, /imports
-Sales	/shifts, /sales, /sales/{id}/void, /sales-returns, /customer-receipts, /settlements
+Catalog	/items, /units, /categories, /customers, /customers/choices, /suppliers, /warehouses, /registers, /imports
+Sales	/shifts, /shifts/{id}/close, /sales, /sales/{id}/void, /sales-returns, /sales-returns/returnable, /invoices, /customer-receipts, /settlements, /settlements/unsettled
 Purchasing	/purchase-orders, /goods-receipts, /supplier-bills, /supplier-bills/unbilled, /supplier-payments, /supplier-payments/open, /purchase-returns, /purchase-returns/returnable
 Inventory	/stock, /stock-counts, /transfers, /opening-stock
-Accounting	/accounts, /tax-codes, /tax-registration, /go-live, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /tax-settlements
+Accounting	/accounts, /tax-codes, /tax-registration, /go-live, /company-settings, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /bank-reconciliations/unreconciled, /bank-reconciliations/{id}/undo, /tax-settlements
 Reports	/reports/{name} with format=json or csv
 Platform	/platform/tenants with suspend, export and delete actions
 Documents are posted with POST /{resource}/{id}/post and reversed with /reverse. A POS sale posts in one request.
@@ -85,4 +85,4 @@ Items, partners, purchasing, stock	Yes	View	Yes	View items
 Journals, money entries, periods, tax, bank	Yes	Yes	No	No
 Financial reports	Yes	Yes	No	No
 Users and company settings	Yes	No	No	No
-Supplier payments need Owner or Accountant. Platform administrators manage tenants and cannot read tenant business data through the app.
+Supplier payments need Owner or Accountant. Customer receipts need Owner, Accountant or Manager. Anyone who sells can sell on credit, up to the credit limit, and look up customers by code and name only. Platform administrators manage tenants and cannot read tenant business data through the app.

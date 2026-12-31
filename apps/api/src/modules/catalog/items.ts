@@ -11,9 +11,9 @@ import {
 import {
   API_PREFIX,
   createItemSchema,
+  itemQuerySchema,
   itemSchema,
   listResponseSchema,
-  pageQuerySchema,
   updateItemSchema,
   type ItemKind,
 } from '@pos/shared';
@@ -84,10 +84,10 @@ export function registerItems(root: FastifyInstance, db: Database): void {
     `${API_PREFIX}/items`,
     {
       config: { access: 'view_items' },
-      schema: { querystring: pageQuerySchema, response: { 200: listResponseSchema(itemSchema) } },
+      schema: { querystring: itemQuerySchema, response: { 200: listResponseSchema(itemSchema) } },
     },
     async (request) => {
-      const { cursor, limit, q } = request.query;
+      const { cursor, limit, q, code } = request.query;
       const sku = sql`lower(${items.sku})`;
       const text = sql`lower(concat_ws(' ', ${items.sku}, ${items.barcode}, ${items.name}))`;
       const rows = await withTenant(db, requireAuth(request).tenantId, (tx) =>
@@ -98,6 +98,8 @@ export function registerItems(root: FastifyInstance, db: Database): void {
             and(
               cursor ? gt(sku, sql`lower(${cursor})`) : undefined,
               q ? sql`position(lower(${q}) in ${text}) > 0` : undefined,
+              // Barcodes keep their case, SKUs do not.
+              code ? sql`(${items.barcode} = ${code} OR ${sku} = lower(${code}))` : undefined,
             ),
           )
           .orderBy(asc(sku))

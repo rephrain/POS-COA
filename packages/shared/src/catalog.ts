@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { editSchema, nameSchema } from './accounting.ts';
+import { pageQuerySchema } from './api.ts';
 import { nonNegativeDecimalString, positiveDecimalString } from './decimal.ts';
 
 /** A unit, category or warehouse. */
@@ -44,6 +45,10 @@ const itemFields = {
   reorderQty: positiveDecimalString.nullable(),
   preferredSupplierId: z.uuid().nullable(),
 };
+/** `code` finds the item with exactly this barcode or SKU, as a scan needs. */
+export const itemQuerySchema = pageQuerySchema.extend({
+  code: z.string().trim().min(1).max(100).optional(),
+});
 export const createItemSchema = z.object({ ...itemFields, kind: itemKindSchema });
 /** The kind is fixed once created. */
 export const updateItemSchema = z.object({ ...itemFields, ...editSchema });

@@ -166,7 +166,7 @@ test.each([
   'DELETE FROM journal_entries',
   'UPDATE journal_lines SET debit = 1',
   'DELETE FROM journal_lines',
-  'TRUNCATE journal_lines, journal_entries',
+  'TRUNCATE journal_lines, journal_entries CASCADE',
 ])('a posted entry survives: %s', async (statement) => {
   await post();
   expect(await refusal(asApp((tx) => tx.execute(statement)))).toContain('permission denied');

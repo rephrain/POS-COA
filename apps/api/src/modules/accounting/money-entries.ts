@@ -11,7 +11,7 @@ import {
   versionSchema,
   type MoneyKind,
 } from '@pos/shared';
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, getTableColumns, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { z } from 'zod';
@@ -24,6 +24,7 @@ import { runOnce } from '../../idempotency.ts';
 import { toPage } from '../../list.ts';
 import { nextNumber } from '../../numbering.ts';
 import { assertCredit, lockSupplier } from '../purchasing/payables.ts';
+import { assertOpen, holdInvoice } from '../sales/receivables.ts';
 import { loadTenantSettings, openingDate, requireGoLive } from '../tenancy/settings.ts';
 import { checkEvent, post, reverse } from './posting/engine.ts';
 import type { PostingEvents } from './posting/rules.ts';
@@ -38,6 +39,7 @@ const NUMBER_PREFIX: Record<MoneyKind, string> = {
   drawings: 'DRW',
   opening_balance: 'OPM',
   supplier_refund: 'RFS',
+  bad_debt: 'BDT',
 };
 
 /** The event to post. Each kind of money entry has a posting rule of the same name. */
@@ -55,6 +57,8 @@ function toEvent(entry: Fields): PostingEvents[MoneyKind] {
     case 'capital':
     case 'supplier_refund':
       return { accountId: chosen(toAccountId), amount };
+    case 'bad_debt':
+      return { amount };
     case 'drawings':
       return { accountId: chosen(fromAccountId), amount };
     case 'opening_balance': {
@@ -69,6 +73,7 @@ async function checkDraft(tx: Transaction, auth: Auth, entry: Fields): Promise<F
   assertDecimals(entry.amount, (await loadTenantSettings(tx, auth.tenantId)).decimals);
   await checkEvent(tx, auth, entry.kind, toEvent(entry));
   if (entry.supplierId) await assertCredit(tx, entry.supplierId, entry.amount);
+  if (entry.saleId) await assertOpen(tx, entry.saleId, entry.amount, entry.docDate);
   return entry.kind === 'opening_balance'
     ? { ...entry, docDate: await requireGoLive(tx, auth.tenantId) }
     : entry;
@@ -91,14 +96,15 @@ function assertDraft({ status }: Entry): void {
   }
 }
 
-const memo = (number: string, note: string | null) => (note ? `${number}: ${note}` : number);
-const fieldsOf = ({ kind, docDate, amount, fromAccountId, toAccountId, supplierId, note }: Entry) => ({
+const memo = (number: string, note: string) => (note ? `${number}: ${note}` : number);
+const fieldsOf = ({ kind, docDate, amount, fromAccountId, toAccountId, supplierId, saleId, note }: Entry) => ({
   kind,
   docDate,
   amount,
   fromAccountId,
   toAccountId,
   supplierId,
+  saleId,
   note,
 });
 
@@ -118,9 +124,10 @@ export function registerMoneyEntries(root: FastifyInstance, db: Database): void 
     async (request) => {
       const { cursor, limit, from, to, q } = request.query;
       const { docDate, id, number, note } = moneyEntries;
+      const saleNumber = sql<string | null>`(SELECT s.number FROM sales s WHERE s.id = money_entries.sale_id)`;
       const rows = await withTenant(db, requireAuth(request).tenantId, (tx) =>
         tx
-          .select()
+          .select({ ...getTableColumns(moneyEntries), saleNumber })
           .from(moneyEntries)
           .where(
             and(
@@ -130,7 +137,7 @@ export function registerMoneyEntries(root: FastifyInstance, db: Database): void 
               from ? gte(docDate, from) : undefined,
               to ? lte(docDate, to) : undefined,
               q
-                ? sql`position(lower(${q}) in lower(concat_ws(' ', ${number}, ${note}))) > 0`
+                ? sql`position(lower(${q}) in lower(concat_ws(' ', ${number}, ${note}, ${saleNumber}))) > 0`
                 : undefined,
             ),
           )
@@ -224,13 +231,16 @@ export function registerMoneyEntries(root: FastifyInstance, db: Database): void 
         const { id, kind } = entry;
         const isOpening = kind === 'opening_balance';
         if (entry.supplierId) await assertCredit(tx, entry.supplierId, entry.amount);
+        // Again, because a payment since the draft leaves less to write off.
+        const invoice = entry.saleId && (await assertOpen(tx, entry.saleId, entry.amount, entry.docDate));
         const date = isOpening ? await openingDate(tx, auth.tenantId) : entry.docDate;
         const number = await nextNumber(tx, auth, NUMBER_PREFIX[kind], Number(date.slice(0, 4)));
         await post(tx, auth, kind, toEvent(entry), {
           id,
           date,
-          memo: memo(number, entry.note),
+          memo: memo(number, [invoice && invoice.number, entry.note].filter(Boolean).join(', ')),
           ...(entry.supplierId && { supplierId: entry.supplierId }),
+          ...(invoice && { customerId: invoice.customerId }),
         });
         const [posted] = await onDuplicate(
           'This account already has an opening balance',
@@ -288,6 +298,7 @@ export function registerMoneyEntries(root: FastifyInstance, db: Database): void 
             ? docDate
             : (request.body.date ?? (today > docDate ? today : docDate));
         if (original.supplierId) await lockSupplier(tx, original.supplierId);
+        if (original.saleId) await holdInvoice(tx, original.saleId);
         const number = await nextNumber(tx, auth, NUMBER_PREFIX[kind], Number(date.slice(0, 4)));
         const note = `Reversal of ${original.number ?? ''}`;
         await reverse(tx, auth, kind, id, { date, memo: memo(number, note) });

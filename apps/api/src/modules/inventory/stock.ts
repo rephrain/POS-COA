@@ -10,6 +10,8 @@ import { loadTenantSettings } from '../tenancy/settings.ts';
 export interface StockLine {
   /** The document line that causes the movement. */
   sourceLineId: string;
+  /** If it differs from that of the call, for a line that moves stock twice in one warehouse. */
+  sourceType?: string;
   itemId: string;
   warehouseId: string;
   /** Positive for stock coming in, negative for stock going out, and zero to change only the value. */
@@ -130,7 +132,7 @@ export async function moveStock(
       warehouseId,
       qty: quantity.toFixed(4),
       value: value.toFixed(4),
-      sourceType,
+      sourceType: line.sourceType ?? sourceType,
       sourceLineId,
     };
   });
@@ -225,7 +227,7 @@ async function lastCost(tx: Transaction, itemId: string, name: string): Promise<
 export async function reverseStock(
   tx: Transaction,
   auth: Auth,
-  sourceType: string,
+  sourceTypes: string | string[],
   sourceLineIds: string[],
   options: { openingDate?: string | undefined } = {},
 ): Promise<boolean> {
@@ -234,7 +236,7 @@ export async function reverseStock(
     .from(stockMovements)
     .where(
       and(
-        eq(stockMovements.sourceType, sourceType),
+        inArray(stockMovements.sourceType, [sourceTypes].flat()),
         inArray(stockMovements.sourceLineId, sourceLineIds),
       ),
     )
@@ -242,8 +244,9 @@ export async function reverseStock(
   await moveStock(
     tx,
     auth,
-    `${sourceType}_reversal`,
-    movements.map(({ sourceLineId, itemId, warehouseId, qty, value }) => ({
+    'reversal',
+    movements.map(({ sourceType, sourceLineId, itemId, warehouseId, qty, value }) => ({
+      sourceType: `${sourceType}_reversal`,
       sourceLineId,
       itemId,
       warehouseId,
@@ -253,6 +256,24 @@ export async function reverseStock(
     options,
   );
   return movements.length > 0;
+}
+
+/** The value that each document line moved, negative for stock that went out. */
+export async function movedValues(
+  tx: Transaction,
+  sourceType: string,
+  sourceLineIds: string[],
+): Promise<Map<string, Decimal>> {
+  const rows = await tx
+    .select({ id: stockMovements.sourceLineId, value: stockMovements.value })
+    .from(stockMovements)
+    .where(
+      and(
+        eq(stockMovements.sourceType, sourceType),
+        inArray(stockMovements.sourceLineId, sourceLineIds),
+      ),
+    );
+  return new Map(rows.map(({ id, value }) => [id, new Decimal(value)]));
 }
 
 /** How much a warehouse has of each item. Items without stock are left out. */

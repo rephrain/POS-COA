@@ -42,13 +42,13 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 ## Phase 5: Sales
 
-- [ ] T24 Sale API: price, discount, tax, rounding, stock, journal
-- [ ] T25 POS screen with barcode input
-- [ ] T26 Receipt printing, 58 and 80 mm
-- [ ] T27 Cash shifts and sale void
-- [ ] T28 Settlements and bank reconciliation
-- [ ] T29 Sales returns and refunds
-- [ ] T30 Credit sales, receipts, credit limit, bad debt
+- [x] T24 Sale API: price, discount, tax, rounding, stock, journal
+- [x] T25 POS screen with barcode input
+- [x] T26 Receipt printing, 58 and 80 mm
+- [x] T27 Cash shifts and sale void
+- [x] T28 Settlements and bank reconciliation
+- [x] T29 Sales returns and refunds
+- [x] T30 Credit sales, receipts, credit limit, bad debt
 
 ## Phase 6: Reports and automation
 
@@ -78,7 +78,6 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T06, decided 2026-12-31**: someone who loses their authenticator uses a one-time recovery code (8 are shown at setup) through `POST /totp/recover`, then must set up a new authenticator. The old one stays valid until the new one is confirmed.
 - **T07**: every API route sets `config.access` to `public`, `session`, `platform` or a permission from `packages/shared/src/permissions.ts`. The app does not start if one is missing. Reuse `can()` to hide buttons in the web app.
 - **T07**: every change to a tenant record calls `writeAudit` in its transaction. Nothing uses it yet; T09 is the first. The spec has no endpoint or screen for reading the log.
-- **T07, for T27**: "own shift" depends on the record, so the shift and sales routes must check it in addition to `sell`.
 - **T08**: `packages/db/test/tenant-tables.test.ts` finds every table by itself and tries to cross tenants on it. A table is exempt only if listed in `PLATFORM_TABLES`; review any addition there like a policy change.
 - **T08, for T34**: pg-boss creates its own schema, which this test will report. Decide then how to exempt it.
 - **T09**: endpoints added beyond the spec: `/password-reset/confirm`, `/invitations/lookup`, `/invitations/accept` and `/invitations/{id}/cancel`. Status 503 means an email could not be sent.
@@ -96,11 +95,9 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T11, for T35**: triggers stop even the table owner from deleting journals. Deleting a tenant needs a reviewed way around them.
 - **T13**: signup first sends a link to the email address (valid 1 day), then creates the company from it. Otherwise someone could register another person's address and receive their later invitations. Endpoints added: `/signup/lookup` and `/signup/complete`.
 - **T13**: `provisionTenant` creates everything in one transaction. T15 adds the warehouse and register there. Number sequences start by themselves with the first document.
-- **T13, open**: the spec has a company settings screen, but no task or endpoint for it. It is needed for the cash rounding step (T24). The go-live date is on the Opening balances screen (T19).
 - **T14**: periods are calendar months. A new one must be next to an existing one, so there are no gaps. A closed period can be opened again; T33 must decide whether that still holds after the year-end close.
 - **T14, for T34**: a new company starts with only the current month. Until T34 opens periods automatically, someone must open each new month on the Periods screen, or posting stops.
 - **T14**: a manual journal posts in one request, because the spec has no table that could hold a draft. Money entries are drafted, edited, posted and reversed like other documents.
-- **T14**: `money_entries` has no `supplier_id`, `sale_id` or the kinds supplier refund and bad debt yet. T22 and T30 add them with a migration, together with the foreign keys.
 - **T14, for later documents**: use `protect_document()` on every document table. A posted row can then only become `reversed`. A reversal is a new, posted row with its own number and `reverses_id`; its journal entry belongs to the original.
 - **T14**: amounts with more decimals than the company uses are refused even if they are zeros (`assertDecimals`). Otherwise "1.000", typed for a thousand rupiah, would become 1.
 - **T14**: only the document can reverse its journal. `/journals/{id}/reverse` accepts manual journals only.
@@ -109,27 +106,22 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **Accountant review, open, not approved yet**: these change the spec, so each needs a decision before its task.
   - Left out of T19: clearing and locking Opening Balance Equity; stock taken by the owner or given away; freight-in.
   - Before T21: tax that cannot be credited goes into cost; tax invoice number and status; the claim deadline.
-  - Before T27 to T30: drawer differences per cashier; matching each payout to Clearing; recovery of written-off debts.
+  - Before T27 to T30: drawer differences per cashier; matching each payout to Clearing.
   - Before T31: PPV within cost of sales; net sales below discounts; reporting standard, with a bad-debt allowance and inventory write-downs if SAK EP.
   - Before T33: no reopening after the tax return is filed; settle only the input tax claimed.
   - No task yet: second approval above an amount, limits on manual posting to 3200 and 3900, equity accounts for a PT, regional restaurant tax.
 - **PPN settings, approved 2026-12-31** (migration `0012`, before T15): tax codes have a taxable base as a fraction, and the company has PPN registration dates. The dates are on the Tax codes screen, because there is no company settings screen yet. Owners change them; everyone can read them.
 - **PPN, for T21 and T24**: use `calculateTax` with `isTaxRegistered(taxRegistration, docDate)` for every line, and store its net, base, rate and tax. It charges no tax when the company is not registered; tax on a purchase is then still billed and goes into cost.
-- **PPN, for T24**: registration dates can change freely now. Once taxed sales exist, refuse a change that would alter the tax status of posted documents.
 - **PPN, for the tax adviser**: the base is rounded before the tax is worked out, and per line. Confirm this matches the tax invoice.
 - **T15**: signup also creates a main warehouse and a first register, and migration `0013` adds them to existing companies.
 - **T15**: an item's kind is fixed once created. Unit and category are optional; a tax code is required. SKUs differ by more than case, and barcodes are unique, also among inactive items.
-- **T15, for T24**: an item can still have a tax code that was deactivated. Decide whether selling it is refused or only warned about.
-- **T15, for T25**: the barcode of one item can equal the SKU of another. A scan should look for a barcode first.
-- **T15, for T27**: a register can move to another warehouse. Refuse that while it has an open shift.
-- **T16**: customers and suppliers have a code that is unique per company, ignoring case. Cashiers cannot read them, as the permission table says. T30 must decide how a cashier picks the customer of a credit sale.
-- **T16, for T30**: a credit limit of null means no limit, and 0 means no credit. Payment terms count days from the invoice date; 0 means due at once.
+- **T16**: customers and suppliers have a code that is unique per company, ignoring case. Cashiers cannot read them, as the permission table says.
 - **T16, for T20 to T30**: pass `customerId` or `supplierId` to `post`, and the receivable or payable lines carry it. Reversals copy it. It is optional in the engine, so each document must have its own test that it is set.
 - **T17**: only `moveStock` in `modules/inventory/stock.ts` writes stock, and lint enforces it through `@pos/db/stock`. Documents call it in their own transaction and post the values it returns, so stock and journal get the same amounts.
 - **T17, for T19 to T29**: call `moveStock` or `reverseStock` once per transaction, with every line. A second call can deadlock.
 - **T17**: leave out the value for stock going out at average cost. Give it for stock coming in, for undoing a movement at its own cost, and with quantity 0 for a price difference. If undoing would leave value without stock, or less than nothing, it is refused (`stock_value`).
 - **T17**: a warehouse with stock cannot be deactivated, and an inactive one takes no movements. An item with stock can still be deactivated; its stock stays in the list.
-- **T17**: added `GET /stock/{item}/movements` for the stock card. Cashiers cannot see stock, because it shows costs. T25 must decide whether the POS shows the quantity left.
+- **T17**: added `GET /stock/{item}/movements` for the stock card. Cashiers cannot see stock, because it shows costs.
 - **T18**: there is no separate adjustment document, because the spec has none. Stock is adjusted with a count of only the items that are wrong, with the reason in the note.
 - **T18**: a count line keeps the stock at the moment it was saved, and posting applies the difference, so sales in between are not undone. When a draft is edited, only changed numbers are compared with the stock again.
 - **T18**: stock found takes the current average cost. If none is left, it takes the unit cost of the item's last movement in any warehouse. An item that was never received is refused (`no_cost`).
@@ -169,7 +161,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T22**: goods go back at their current average cost, from the warehouse that received them. A difference with the credit goes to PPV. The credit per unit cannot be more than the price on the bill.
 - **T22**: a return is dated the day it is posted, like all stock. A payment can have any date in an open period, but not before its bills.
 - **T22**: tax goes back in proportion. Returning everything in parts credits exactly what was billed.
-- **T22**: a refund is a money entry of the kind `supplier_refund`, and never more than the credit. Bad debt (T30) still has to be added there.
+- **T22**: a refund is a money entry of the kind `supplier_refund`, and never more than the credit.
 - **T22**: undo in the opposite order: a bill cannot be reversed while a payment or return settles it, nor a return whose credit was used.
 - **T22, open**: money paid to a supplier before there is a bill (an advance) is refused, as the architecture leaves it out of version 1.
 - **T22, for T33**: opening bills must be included in `loadBills`, which they are once they are posted `supplier_bills`.
@@ -180,5 +172,63 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T23**: posting or reversing a purchase paid at once needs the right to change purchasing and to pay suppliers, which only the owner has. A manager can prepare the draft.
 - **T23, open**: goods paid at once cannot be returned with a purchase return, because it points to a receipt. The whole purchase can be reversed while the goods are there.
 - **T23, for T31**: input tax and purchases of both kinds are in `bill_lines`.
+- **T24, spec changed**: added `GET` and `PUT /company-settings`, with a screen for the cash rounding step. Every role reads it, the owner changes it. The other company settings are only shown.
+- **T24**: `POST /sales` creates and posts a sale in one request, dated today, with a number like INV-2026-000001. There are no saved drafts. Stock leaves the warehouse of the register.
+- **T24**: `priceLine` and `cashDue` in `packages/shared/src/sales.ts` work out a line and the cash rounding. The POS screen (T25) must use them too, or its total can differ from the server.
+- **T24**: `price` and `discount` of a line are what the customer sees, so with tax if the price contains tax. `subtotal`, `discount` and `net_amount` of the sale are before tax, as posted. The discount is for the whole line.
+- **T24**: only the part paid in cash is rounded, half up to the step. Payments are without change given back, and must match the total exactly less the part on credit.
+- **T24, to confirm**: a cashier sells at the price of the item. Only an owner or manager can change a price or give a discount. The permission table does not mention it.
+- **T24**: an item with a deactivated tax code cannot be sold.
+- **T24**: PPN registration dates cannot change in a way that alters the tax status of a day with posted sales of taxed items, or with bills whose input tax was claimed.
+- **T24**: a cashier sees only their own sales. Sales never show costs. `sale_lines.unit_cost` is rounded; returns (T29) must use the value of the stock movement.
+- **T25, API changed**: `GET /items?code=` finds the item with exactly this barcode or SKU. A scan uses it, and a barcode goes before a SKU. Part of a code or name only shows choices, so an unknown barcode never adds another item.
+- **T25**: the Sell screen is in `apps/web/src/pos.tsx`. Scans are queued and looked up in order. Enter in another field goes back to scanning and never completes a sale, because scanners end with Enter.
+- **T25**: when a sale gets no answer, the screen keeps it in the browser tab and only offers to send the same sale with the same key again, also after a reload. So it cannot be sold twice. Closing the tab loses it.
+- **T25**: the screen does not show the quantity left, because cashiers cannot see stock. The server refuses what is not there and says how much is left.
+- **T25**: the screen works with one cash method per sale. The register is remembered on the device.
+- **T26**: receipts are in `apps/web/src/receipt.tsx`. They print from the browser on 58 or 80 mm paper, remembered on the device. The page is as long as the receipt. The printer settings of the computer must use the same paper, without headers and footers.
+- **T26**: lines show the price as the customer saw it. Tax that is added to prices is a line of its own; tax inside prices is named below the total.
+- **T26**: cash received and change are printed only right after the sale, because they are not stored. A reprint shows the amounts paid.
+- **T26**: a receipt uses the current names of the company, items and payment methods, so a reprint after a rename shows the new name. Amounts never change.
+- **T26**: the sample receipts were approved on 2026-12-31.
+- **T26, open**: a receipt has no company address, phone or tax number, because the spec has no fields for them. The text and the way numbers are written are English.
+- **T26**: added the Sales screen, a list that is searched by number or note. A cashier sees only their own sales. `/sales` now also returns `postedAt`.
+- **T27, spec changed**: `cash_shifts` has `method_id`, the cash payment method of the drawer. Cash sales of the shift must use it, so the expected cash belongs to one account and a difference is posted there. Added `POST /shifts/{id}/close`; a shift is opened with `POST /shifts`.
+- **T27**: selling needs the seller's own open shift. `POST /sales` takes `shiftId`, which decides the register. One open shift for each person and each register. A shift may pass midnight; a difference is dated the day of closing.
+- **T27, confirmed**: a manager or the owner can close the shift of someone else, so a register is not blocked when a cashier has left. The audit log shows who did.
+- **T27**: the expected cash is the opening cash plus the cash of sales that were not voided. It is hidden until the count is saved. The opening cash is only a count and posts nothing.
+- **T27, open**: cash taken out of the drawer during a shift, with a money entry or a cash transfer, is not in the expected cash, so it shows as short. Take it out between shifts, or decide on a way to record it.
+- **T27**: a void is a sale without lines, numbered `VOID`, that reverses the entry and puts the goods back at the cost they left with. Exclude rows with `reverses_id` and the status `reversed` in sums (T31).
+- **T27**: a register cannot move or be deactivated, nor its cash method be deactivated, while a shift is open there.
+- **T27**: lock order for sales: company, shift, sale, register, items, payment methods, stock, number, period.
+- **T28, spec changed**: added `GET /settlements/unsettled` (payments that wait for a payout), `GET /bank-reconciliations/unreconciled` (entries on no statement yet) and `POST /bank-reconciliations/{id}/undo`, with `undone_at`.
+- **T28**: `POST /settlements` creates and posts at once. The gross amount is the sum of the chosen payments of one method, the fee is what did not arrive. So Clearing always equals the payments without a settlement. Reversing a settlement lets go of its payments.
+- **T28**: a sale with a settled payment cannot be voided. Lock order: sale, payments, number, period.
+- **T28**: a reconciliation posts nothing. It is saved only when earlier statements plus the ticked entries equal the statement balance exactly. Missing bank fees or interest are entered first as a money entry or journal. Only the last statement of an account can be undone.
+- **T28**: `modules/accounting/posting/queries.ts` reads the bank lines, because only the posting engine may use the journal tables.
+- **T28, open**: money that reached Clearing in another way, such as an opening balance, a journal or a cash transfer, has no payment to choose. Move it to the bank with a cash transfer.
+- **T28, open**: a provider that keeps more than it pays out, such as with chargebacks, needs a journal.
+- **T28, for T34**: check that Clearing equals the unsettled payments less the unsettled refunds, for companies without other entries on it.
+- **T29, spec changed**: a return also stores its shift and amounts, and its lines store their price, tax and cost. The new table `sales_return_refunds` holds the money given back per payment method, because a sale can be paid in several ways. `refund_method_id` is the one used first. Added `GET /sales-returns/returnable` (what of a sale can still come back).
+- **T29**: a cashier drafts, an owner or manager approves with `/post`. Everything is worked out again then. Drafts hold nothing back, so two drafts of the same goods can exist, but only one can be approved.
+- **T29**: price, tax, cost and cash rounding are worked out for all returned units of a sale together, less what came back before. So returning everything in parts gives back exactly what was paid and what the goods cost.
+- **T29**: never more is refunded by a method than was paid with it. Cash comes from the drawer of the shift of the return, whichever drawer took it, and lowers the expected cash of that shift.
+- **T29**: goods come back into the warehouse of the register of that shift, at the cost they left with. Damaged goods leave again at the average cost, as `sales_return_damaged`.
+- **T29**: a return is reversed like a void: only while its shift is open, and before its refund is settled. A sale with a return cannot be voided.
+- **T29**: a card refund is listed with a negative amount in `/settlements/unsettled`. A payout must stay above zero, so refunds alone wait for a later payout.
+- **T29**: lock order: return, shift, sale, refunds, stock, number, period.
+- **T29, open**: a cashier can only return sales of their own, because they see no others. An owner or manager handles the rest.
+- **T29, open**: a return prints no receipt.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.
+- **T30, spec changed**: `customer_receipts` stores the shift whose drawer took the cash, and `sales_returns` the part that lowered the invoice (`applied_amount`). Added `GET /invoices` (sales on credit and what is open) and `GET /customers/choices` (code and name only, for cashiers). New permission `receive_payments` for owner, accountant and manager.
+- **T30**: `test('the full golden scenario')` in `apps/api/test/receivables.test.ts` runs all 11 steps through the API and closes the shift. T31 can build its reports on it.
+- **T30**: Accounts Receivable always equals the open invoices. `modules/sales/receivables.ts` works that out from posted documents; nothing stores a balance. Everything that changes it holds the customer row first. T31 can use it for the receivables report.
+- **T30**: a sale names a customer only when part of it is on credit. The part on credit is not rounded. Due date: sale date plus the payment terms, where 0 days means due at once. A credit limit of null means no limit, and 0 means no credit.
+- **T30**: a receipt is posted by one request and always equals its allocations, because customer deposits are out of scope. It is cash or bank only: `/settlements` knows only card payments of sales.
+- **T30**: cash into a drawer with an open shift must name that shift and is dated today. It counts in the expected cash. A reversal names the drawer that gives the money back, which can be a later shift.
+- **T30**: a return lowers the invoice first, then refunds by the methods it was paid with, also later. Undo in the opposite order: a receipt cannot be reversed after its invoice was refunded, nor a sale voided once collected or written off.
+- **T30**: a bad debt is a money entry. An invoice with a write-off takes no returns until that is reversed. If the customer pays after all, reverse the write-off, then record the payment.
+- **T30**: lock order: shift, sale, customer, then items and stock as before.
+- **T30, open**: ask the accountant whether a debt that is paid after its year was closed may be recovered by reversing the write-off, and how output tax on bad debts is treated. Bad debt now posts the whole open amount, including tax.
+- **T30, for T33**: `sales.is_opening` still has to be added.

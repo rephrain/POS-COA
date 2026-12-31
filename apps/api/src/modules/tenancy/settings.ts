@@ -21,8 +21,7 @@ export async function loadTenantSettings(tx: Transaction, tenantId: string) {
 
 /** The date of opening balances. Holds it, so it cannot change until they are saved. */
 export async function requireGoLive(tx: Transaction, tenantId: string): Promise<string> {
-  await tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, tenantId)).for('share');
-  const { goLiveDate } = await loadTenantSettings(tx, tenantId);
+  const { goLiveDate } = await holdTenantSettings(tx, tenantId);
   if (!goLiveDate) {
     throw new AppError('business_rule', 'Set the go-live date first, on the Opening balances screen', {
       code: 'no_go_live',
@@ -40,4 +39,10 @@ export async function openingDate(tx: Transaction, tenantId: string): Promise<st
     });
   }
   return date;
+}
+
+/** As `loadTenantSettings`, but held, so the owner cannot change them until the work is saved. */
+export async function holdTenantSettings(tx: Transaction, tenantId: string) {
+  await tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, tenantId)).for('share');
+  return loadTenantSettings(tx, tenantId);
 }

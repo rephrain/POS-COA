@@ -149,6 +149,7 @@ export const moneyEntries = pgTable('money_entries', {
   toAccountId: uuid('to_account_id'),
   amount: numeric({ precision: 19, scale: 4 }).notNull(),
   supplierId: uuid('supplier_id'),
+  saleId: uuid('sale_id'),
   note: text(),
 });
 
@@ -268,4 +269,113 @@ export const purchaseReturnLines = pgTable('purchase_return_lines', {
   creditPrice: numeric('credit_price', { precision: 19, scale: 4 }).notNull(),
   netAmount: numeric('net_amount', { precision: 19, scale: 4 }).notNull(),
   taxAmount: numeric('tax_amount', { precision: 19, scale: 4 }).notNull(),
+});
+export const cashShifts = pgTable('cash_shifts', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  version: integer().notNull().default(1),
+  registerId: uuid('register_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  methodId: uuid('method_id').notNull(),
+  openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+  openingCash: numeric('opening_cash', { precision: 19, scale: 4 }).notNull(),
+  countedCash: numeric('counted_cash', { precision: 19, scale: 4 }),
+  expectedCash: numeric('expected_cash', { precision: 19, scale: 4 }),
+});
+export const sales = pgTable('sales', {
+  ...stockDocument,
+  registerId: uuid('register_id').notNull(),
+  shiftId: uuid('shift_id'),
+  customerId: uuid('customer_id'),
+  dueDate: date('due_date'),
+  subtotal: numeric({ precision: 19, scale: 4 }).notNull(),
+  discount: numeric({ precision: 19, scale: 4 }).notNull(),
+  tax: numeric({ precision: 19, scale: 4 }).notNull(),
+  rounding: numeric({ precision: 19, scale: 4 }).notNull(),
+  total: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const saleLines = pgTable('sale_lines', {
+  ...documentLine,
+  itemId: uuid('item_id').notNull(),
+  qty: numeric({ precision: 19, scale: 4 }).notNull(),
+  price: numeric({ precision: 19, scale: 4 }).notNull(),
+  discount: numeric({ precision: 19, scale: 4 }).notNull(),
+  taxCodeId: uuid('tax_code_id').notNull(),
+  netAmount: numeric('net_amount', { precision: 19, scale: 4 }).notNull(),
+  taxBase: numeric('tax_base', { precision: 19, scale: 4 }).notNull(),
+  taxRate: numeric('tax_rate', { precision: 7, scale: 4 }).notNull(),
+  taxAmount: numeric('tax_amount', { precision: 19, scale: 4 }).notNull(),
+  unitCost: numeric('unit_cost', { precision: 19, scale: 4 }),
+});
+export const salePayments = pgTable('sale_payments', {
+  ...documentLine,
+  methodId: uuid('method_id').notNull(),
+  amount: numeric({ precision: 19, scale: 4 }).notNull(),
+  reference: text(),
+  settlementId: uuid('settlement_id'),
+});
+export const settlements = pgTable('settlements', {
+  ...stockDocument,
+  methodId: uuid('method_id').notNull(),
+  bankAccountId: uuid('bank_account_id').notNull(),
+  gross: numeric({ precision: 19, scale: 4 }).notNull(),
+  fee: numeric({ precision: 19, scale: 4 }).notNull(),
+  net: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const salesReturns = pgTable('sales_returns', {
+  ...stockDocument,
+  saleId: uuid('sale_id').notNull(),
+  shiftId: uuid('shift_id').notNull(),
+  refundMethodId: uuid('refund_method_id'),
+  appliedAmount: numeric('applied_amount', { precision: 19, scale: 4 }).notNull().default('0'),
+  subtotal: numeric({ precision: 19, scale: 4 }).notNull(),
+  tax: numeric({ precision: 19, scale: 4 }).notNull(),
+  rounding: numeric({ precision: 19, scale: 4 }).notNull(),
+  total: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const customerReceipts = pgTable('customer_receipts', {
+  ...stockDocument,
+  customerId: uuid('customer_id').notNull(),
+  methodId: uuid('method_id').notNull(),
+  shiftId: uuid('shift_id'),
+  amount: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const receiptAllocations = pgTable('receipt_allocations', {
+  ...documentLine,
+  saleId: uuid('sale_id').notNull(),
+  amount: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const salesReturnLines = pgTable('sales_return_lines', {
+  ...documentLine,
+  saleLineId: uuid('sale_line_id').notNull(),
+  qty: numeric({ precision: 19, scale: 4 }).notNull(),
+  restock: boolean().notNull(),
+  netAmount: numeric('net_amount', { precision: 19, scale: 4 }).notNull(),
+  taxAmount: numeric('tax_amount', { precision: 19, scale: 4 }).notNull(),
+  cost: numeric({ precision: 19, scale: 4 }),
+});
+export const salesReturnRefunds = pgTable('sales_return_refunds', {
+  ...documentLine,
+  methodId: uuid('method_id').notNull(),
+  amount: numeric({ precision: 19, scale: 4 }).notNull(),
+  settlementId: uuid('settlement_id'),
+});
+export const bankReconciliations = pgTable('bank_reconciliations', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  accountId: uuid('account_id').notNull(),
+  statementDate: date('statement_date').notNull(),
+  statementBalance: numeric('statement_balance', { precision: 19, scale: 4 }).notNull(),
+  undoneAt: timestamp('undone_at', { withTimezone: true }),
+});
+export const reconciliationLines = pgTable('reconciliation_lines', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  parentId: uuid('parent_id').notNull(),
+  journalLineId: uuid('journal_line_id').notNull(),
+  undone: boolean().notNull().default(false),
 });
