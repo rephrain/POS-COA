@@ -6,7 +6,11 @@ import { AppError } from '../../errors.ts';
 
 type Purpose = (typeof userTokens.$inferSelect)['purpose'];
 
-const LIFETIME = { password_reset: '1 hour', invitation: '7 days' } satisfies Record<Purpose, string>;
+const LIFETIME = {
+  password_reset: '1 hour',
+  invitation: '7 days',
+  signup: '1 day',
+} satisfies Record<Purpose, string>;
 
 /** A new random token and the hash to store. The token itself is never stored. */
 export function newToken() {
@@ -23,7 +27,7 @@ export async function issueToken(
   tx: Transaction,
   userId: string,
   target:
-    | { purpose: 'password_reset' }
+    | { purpose: 'password_reset' | 'signup' }
     | {
         purpose: 'invitation';
         tenantId: string;
@@ -40,7 +44,7 @@ export async function issueToken(
         eq(userTokens.userId, userId),
         eq(userTokens.purpose, purpose),
         isNull(userTokens.revokedAt),
-        purpose === 'invitation' ? eq(userTokens.tenantId, target.tenantId) : undefined,
+        target.purpose === 'invitation' ? eq(userTokens.tenantId, target.tenantId) : undefined,
       ),
     );
   const { token, tokenHash } = newToken();

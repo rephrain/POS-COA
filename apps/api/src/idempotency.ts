@@ -3,6 +3,7 @@ import { idempotencyKeys, withTenant, type Database, type Transaction } from '@p
 import { IDEMPOTENCY_HEADER } from '@pos/shared';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
+import { requireAuth } from './access.ts';
 import { AppError } from './errors.ts';
 
 interface Result<T> {
@@ -29,8 +30,7 @@ export async function runOnce<T>(
   request: FastifyRequest,
   work: (tx: Transaction) => Promise<Result<T>>,
 ): Promise<Result<T>> {
-  const { auth } = request;
-  if (!auth) throw new AppError('unauthenticated', 'Sign in to continue');
+  const auth = requireAuth(request);
 
   const key = request.headers[IDEMPOTENCY_HEADER];
   if (typeof key !== 'string' || key === '') {

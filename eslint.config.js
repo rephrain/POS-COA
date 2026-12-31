@@ -16,9 +16,16 @@ export default defineConfig(
     },
   },
   {
-    // Platform tables have no RLS, so only these two modules may reach them.
+    // Platform tables have no RLS, and only the posting engine may write journals.
     files: ['apps/api/src/**/*.ts'],
-    ignores: ['apps/api/src/modules/{identity,tenancy}/**'],
+    rules: { 'no-restricted-imports': ['error', '@pos/db/platform', '@pos/db/journal'] },
+  },
+  {
+    files: ['apps/api/src/modules/{identity,tenancy}/**/*.ts'],
+    rules: { 'no-restricted-imports': ['error', '@pos/db/journal'] },
+  },
+  {
+    files: ['apps/api/src/modules/accounting/posting/**/*.ts'],
     rules: { 'no-restricted-imports': ['error', '@pos/db/platform'] },
   },
   { files: ['apps/web/**/*.{ts,tsx}'], ...reactHooks.configs.flat.recommended },

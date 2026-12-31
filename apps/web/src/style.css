@@ -111,12 +111,12 @@ code {
   align-items: end;
   gap: 1rem;
 }
-.people {
+.records {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.people li {
+.records li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -124,8 +124,47 @@ code {
   padding: 0.75rem 0;
   border-bottom: 1px solid var(--line);
 }
-.people .email {
+.records .grow {
   flex: 1 1 14rem;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.records form {
+  display: contents;
+}
+.records input[name='code'] {
+  width: 7rem;
+}
+.records small {
+  flex: 0 0 auto;
+}
+label.check {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+label.check input {
+  min-height: 0;
+}
+.lines {
+  width: 100%;
+  border-collapse: collapse;
+}
+.lines th {
+  text-align: start;
+}
+.lines th,
+.lines td {
+  padding: 0.25rem 1rem 0.25rem 0;
+}
+.lines :is(th, td):not(:first-child) {
+  width: 9rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.lines :is(input, select) {
+  width: 100%;
+}
+.lines input {
+  text-align: end;
 }

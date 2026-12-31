@@ -13,6 +13,7 @@ import {
 } from 'fastify-type-provider-zod';
 import { registerAccess } from './access.ts';
 import { AppError } from './errors.ts';
+import { registerAccounting } from './modules/accounting/routes.ts';
 import { registerIdentity, type IdentityOptions } from './modules/identity/routes.ts';
 import type { Session } from './modules/identity/sessions.ts';
 
@@ -108,6 +109,7 @@ export async function buildApp({
     },
   );
 
+  registerAccounting(app, db);
   await registerIdentity(app, { db, secretKey, secureCookies, mailer, publicUrl });
 
   return app;

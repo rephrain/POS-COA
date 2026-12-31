@@ -1,5 +1,9 @@
 import { argon2, randomBytes, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import type { Transaction } from '@pos/db';
+import { users } from '@pos/db/platform';
+import { eq } from 'drizzle-orm';
+import { AppError } from '../../errors.ts';
 
 const argon2Async = promisify(argon2);
 // OWASP minimum for argon2id: 19 MiB, 2 passes, 1 lane.
@@ -28,4 +32,22 @@ export async function verifyPassword(password: string, hash: string | null | und
   const cost = { memory: Number(memory), passes: Number(passes), parallelism: Number(parallelism) };
   const actual = await derive(password, Buffer.from(nonce, 'base64'), cost);
   return timingSafeEqual(actual, Buffer.from(tag, 'base64')) && hash != null;
+}
+
+/**
+ * Finishes the account of someone who opened a link in an email. A new person must choose a
+ * password. The password of an existing account must never change this way.
+ */
+export async function activateUser(
+  tx: Transaction,
+  user: typeof users.$inferSelect,
+  password: string | undefined,
+): Promise<void> {
+  if (user.status !== 'invited') {
+    if (password) throw new AppError('validation', 'You already have a password. Sign in with it');
+    return;
+  }
+  if (!password) throw new AppError('validation', 'Choose a password');
+  const passwordHash = await hashPassword(password);
+  await tx.update(users).set({ passwordHash, status: 'active' }).where(eq(users.id, user.id));
 }

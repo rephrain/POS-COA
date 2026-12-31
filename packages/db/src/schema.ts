@@ -1,5 +1,12 @@
+import type {
+  AccountRole,
+  AccountType,
+  DocumentStatus,
+  MoneyKind,
+  PaymentKind,
+} from '@pos/shared';
 import { sql } from 'drizzle-orm';
-import { jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, date, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 // The SQL migrations are the source of truth. These definitions only type the queries.
 export const idempotencyKeys = pgTable('idempotency_keys', {
@@ -23,4 +30,79 @@ export const auditLog = pgTable('audit_log', {
   entityId: uuid('entity_id').notNull(),
   before: jsonb().$type<Record<string, unknown>>(),
   after: jsonb().$type<Record<string, unknown>>(),
+});
+
+const masterData = {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').notNull(),
+  active: boolean().notNull().default(true),
+  version: integer().notNull().default(1),
+  name: text().notNull(),
+};
+
+export const accounts = pgTable('accounts', {
+  ...masterData,
+  code: text().notNull(),
+  type: text().$type<AccountType>().notNull(),
+  parentId: uuid('parent_id'),
+  isSystem: boolean('is_system').notNull().default(false),
+  isControl: boolean('is_control').notNull().default(false),
+});
+
+export const accountRoles = pgTable('account_roles', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').notNull(),
+  role: text().$type<AccountRole>().notNull(),
+  accountId: uuid('account_id').notNull(),
+});
+
+export const taxCodes = pgTable('tax_codes', {
+  ...masterData,
+  rate: numeric({ precision: 7, scale: 4 }).notNull(),
+  inclusive: boolean().notNull(),
+});
+
+export const paymentMethods = pgTable('payment_methods', {
+  ...masterData,
+  kind: text().$type<PaymentKind>().notNull(),
+  accountId: uuid('account_id').notNull(),
+});
+
+export const periods = pgTable('periods', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').notNull(),
+  version: integer().notNull().default(1),
+  startsOn: date('starts_on').notNull(),
+  endsOn: date('ends_on').notNull(),
+  status: text({ enum: ['open', 'closed'] }).notNull().default('open'),
+});
+
+/** The columns every document has. */
+const document = {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').notNull(),
+  version: integer().notNull().default(1),
+  number: text(),
+  status: text().$type<DocumentStatus>().notNull().default('draft'),
+  docDate: date('doc_date').notNull(),
+  postedAt: timestamp('posted_at', { withTimezone: true }),
+  reversesId: uuid('reverses_id'),
+  reversedById: uuid('reversed_by_id'),
+};
+
+export const moneyEntries = pgTable('money_entries', {
+  ...document,
+  kind: text().$type<MoneyKind>().notNull(),
+  fromAccountId: uuid('from_account_id'),
+  toAccountId: uuid('to_account_id'),
+  amount: numeric({ precision: 19, scale: 4 }).notNull(),
+  note: text(),
 });

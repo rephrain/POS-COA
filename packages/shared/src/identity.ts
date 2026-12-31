@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { listQuerySchema } from './api.ts';
 
 export const roleSchema = z.enum(['owner', 'accountant', 'manager', 'cashier']);
 
@@ -57,9 +56,6 @@ export const acceptInvitationSchema = z.object({
   password: newPasswordSchema.optional(),
 });
 
-/** People are listed by email, so date filters do not apply. */
-export const peopleQuerySchema = listQuerySchema.omit({ from: true, to: true });
-
 export const invitationSchema = z.object({
   id: z.uuid(),
   email: z.string(),
@@ -79,4 +75,22 @@ export const updateMemberSchema = z.object({
   role: roleSchema,
   active: z.boolean(),
   version: z.number().int(),
+});
+
+export const requestSignupSchema = z.object({ email: emailSchema });
+export const lookUpSignupSchema = z.object({ token: linkTokenSchema });
+export const signupDetailsSchema = z.object({ email: z.string(), needsPassword: z.boolean() });
+
+/** Time zone and currency are fixed once a company has records, so they are asked at signup. */
+export const companySchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  timezone: z.string().min(1).max(100),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  /** Decimals used in amounts, such as 0 for rupiah. */
+  decimals: z.number().int().min(0).max(4),
+});
+export const completeSignupSchema = z.object({
+  token: linkTokenSchema,
+  password: newPasswordSchema.optional(),
+  company: companySchema,
 });

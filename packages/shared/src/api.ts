@@ -26,8 +26,14 @@ export const listQuerySchema = z.object({
   q: z.string().trim().min(1).optional(),
 });
 
+/** For lists ordered by code or name, where date filters do not apply. */
+export const pageQuerySchema = listQuerySchema.omit({ from: true, to: true });
+
 export function listResponseSchema<T extends z.ZodType>(item: T) {
   return z.object({ items: z.array(item), nextCursor: z.string().nullable() });
 }
 
 export const healthSchema = z.object({ status: z.literal('ok') });
+
+/** For lists ordered by date, newest first. The cursor is the ID of the last record. */
+export const datedQuerySchema = listQuerySchema.extend({ cursor: z.uuid().optional() });

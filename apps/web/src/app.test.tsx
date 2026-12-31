@@ -221,3 +221,347 @@ test('hides user management from other roles', async () => {
   await screen.findByRole('heading', { name: 'Shop A' });
   expect(screen.queryByRole('link', { name: 'Users' })).toBeNull();
 });
+
+const account = (code: string, extra: object = {}) => ({
+  id: crypto.randomUUID(),
+  code,
+  name: `Account ${code}`,
+  type: 'asset',
+  parentId: null,
+  role: null,
+  isSystem: false,
+  isControl: false,
+  active: true,
+  version: 1,
+  ...extra,
+});
+const bank = account('1110', { role: 'BANK', isSystem: true });
+const receivable = account('1200', { role: 'AR', isSystem: true, isControl: true });
+
+test('adds a sub-account with the type of its parent', async () => {
+  const child = account('1111', { parentId: bank.id });
+  const fetch = open(
+    '/accounts',
+    Response.json(ready),
+    list(bank, receivable),
+    Response.json(child, { status: 201 }),
+    list(bank, child, receivable),
+  );
+  await screen.findByLabelText('Name of Account 1110');
+  // Control accounts are not offered as a parent, and system accounts cannot be deactivated.
+  const options = [...screen.getByLabelText<HTMLSelectElement>('Part of').options];
+  expect(options.map(({ text }) => text)).toEqual(['No parent', '1110 Account 1110']);
+  expect(screen.queryByRole('button', { name: /Deactivate/ })).toBeNull();
+
+  type('Code', '1111');
+  type('Name', 'BCA');
+  type('Part of', bank.id);
+  expect(screen.queryByLabelText('Type')).toBeNull();
+  await click('Add account');
+  expect(await screen.findByText('Added 1111')).toBeTruthy();
+  expect(await screen.findByText('Asset, under 1110')).toBeTruthy();
+  const body = { code: '1111', name: 'BCA', type: 'asset', parentId: bank.id };
+  expect(fetch.mock.calls[2]?.[1].body).toBe(JSON.stringify(body));
+});
+
+test('keeps what was typed when adding an account is refused', async () => {
+  open(
+    '/accounts',
+    Response.json(ready),
+    list(bank),
+    failure(409, 'This account code is already used'),
+    list(bank),
+  );
+  await screen.findByLabelText('Name of Account 1110');
+  type('Code', '1110');
+  type('Name', 'BCA');
+  await click('Add account');
+  expect((await screen.findByRole('alert')).textContent).toBe('This account code is already used');
+  expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('BCA');
+});
+
+test('sends a tax rate as text and shows it without trailing zeros', async () => {
+  const tax = { id: crypto.randomUUID(), name: 'PPN', inclusive: true, active: true, version: 1 };
+  const fetch = open(
+    '/tax-codes',
+    Response.json(ready),
+    list(),
+    Response.json({ ...tax, rate: '11.5000' }, { status: 201 }),
+    list(
+      { ...tax, rate: '11.5000' },
+      { ...tax, id: crypto.randomUUID(), name: 'Zero', rate: '0.0000' },
+      { ...tax, id: crypto.randomUUID(), name: 'Ten', rate: '10.0000' },
+    ),
+  );
+  await screen.findByRole('heading', { name: 'Tax codes' });
+  type('Name', 'PPN');
+  type('Rate in %', '11,5');
+  fireEvent.click(screen.getByLabelText('Prices include this tax'));
+  await click('Add tax code');
+  expect(await screen.findByText('11.5%, included in prices')).toBeTruthy();
+  expect(screen.getByText('0%, included in prices')).toBeTruthy();
+  expect(screen.getByText('10%, included in prices')).toBeTruthy();
+  expect(fetch.mock.calls[2]?.[1].body).toBe('{"name":"PPN","rate":"11.5","inclusive":true}');
+});
+
+test('offers only accounts that fit the payment kind', async () => {
+  const child = account('1111', { parentId: bank.id });
+  const closed = account('1112', { parentId: bank.id, active: false });
+  const grandchild = account('1111.1', { parentId: child.id });
+  open(
+    '/payment-methods',
+    Response.json(ready),
+    list(),
+    list(bank, child, grandchild, closed, receivable),
+  );
+  await screen.findByRole('heading', { name: 'Payment methods' });
+  type('Kind', 'bank');
+  await screen.findByRole('option', { name: '1110 Account 1110' });
+  const options = [...screen.getByLabelText<HTMLSelectElement>('Account').options];
+  expect(options.map(({ value }) => value)).toEqual([bank.id, child.id, grandchild.id]);
+});
+
+test('creates a company from the link in the email', async () => {
+  const details = { email: 'a@example.com', needsPassword: true };
+  const fetch = open('/create-company#abc', Response.json(details), noContent());
+  await screen.findByRole('heading', { name: 'Create a company' });
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  expect(screen.getByLabelText<HTMLSelectElement>('Time zone').value).toBe(here);
+  type('Company name', 'Toko Maju');
+  type('Time zone', 'Asia/Jakarta');
+  const decimals = () => screen.getByLabelText<HTMLSelectElement>('Amounts look like').value;
+  expect(decimals()).toBe('0');
+  type('Currency', 'USD');
+  expect(decimals()).toBe('2');
+  type('Currency', 'IDR');
+  type('New password', 'a new long password');
+  await click('Create company');
+  expect(await screen.findByRole('heading', { name: 'Toko Maju is ready' })).toBeTruthy();
+  const company = { name: 'Toko Maju', timezone: 'Asia/Jakarta', currency: 'IDR', decimals: 0 };
+  const body = { token: 'abc', password: 'a new long password', company };
+  expect(fetch.mock.lastCall?.[1].body).toBe(JSON.stringify(body));
+});
+
+test('someone with an account creates a company without a password', async () => {
+  const details = { email: 'a@example.com', needsPassword: false };
+  open('/create-company#abc', Response.json(details));
+  await screen.findByLabelText('Company name');
+  expect(screen.queryByLabelText('New password')).toBeNull();
+});
+
+test('a signup link that no longer works offers a new one', async () => {
+  open('/create-company#abc', failure(422, 'x'));
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Send a new link' })).toBeTruthy();
+});
+
+const cash = account('1100', { role: 'CASH', isSystem: true });
+const opex = account('6100', { role: 'OPEX', type: 'expense', isSystem: true });
+const cogs = account('5100', { role: 'COGS', type: 'expense', isSystem: true });
+const rent = account('6300', { type: 'expense' });
+const moneyEntry = (extra: object = {}) => ({
+  id: crypto.randomUUID(),
+  number: null,
+  status: 'draft',
+  docDate: '2027-03-10',
+  kind: 'expense',
+  amount: '1250000.0000',
+  fromAccountId: cash.id,
+  toAccountId: rent.id,
+  note: 'March',
+  reversesId: null,
+  reversedById: null,
+  version: 1,
+  ...extra,
+});
+const optionsOf = (label: string) =>
+  [...screen.getByLabelText<HTMLSelectElement>(label).options].map(({ text }) => text).slice(1);
+const requests = (fetch: ReturnType<typeof open>) =>
+  fetch.mock.calls
+    .filter(([, init]) => init.method !== 'GET')
+    .map(([url, init]) => ({
+      url,
+      body: JSON.parse(init.body as string) as unknown,
+      key: new Headers(init.headers).get('idempotency-key'),
+    }));
+
+test('drafts an expense, then posts it with a key that a retry reuses', async () => {
+  const chart = () => list(cash, bank, receivable, cogs, opex, rent);
+  const draft = moneyEntry();
+  const done = { ...draft, status: 'posted', number: 'EXP-2027-000001', version: 2 };
+  const fetch = open(
+    '/money-entries',
+    Response.json(ready),
+    list(),
+    chart(),
+    Response.json(draft, { status: 201 }),
+    list(draft),
+    chart(),
+    failure(503, 'Try again'),
+    list(draft),
+    chart(),
+    Response.json(done),
+    list(done),
+    chart(),
+  );
+  await screen.findByLabelText('Amount');
+  expect(optionsOf('Paid from')).toEqual(['1100 Account 1100', '1110 Account 1110']);
+  expect(optionsOf('Expense account')).toEqual(['6100 Account 6100', '6300 Account 6300']);
+  type('Date', '2027-03-10');
+  type('Amount', '1250000');
+  type('Paid from', cash.id);
+  type('Expense account', rent.id);
+  type('Note', 'March');
+  await click('Save draft');
+  expect(await screen.findByText('Draft saved')).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('');
+
+  await click('Post draft of 1,250,000');
+  expect((await screen.findByRole('alert')).textContent).toBe('Try again');
+  await click('Post draft of 1,250,000');
+  expect(await screen.findByText('Posted EXP-2027-000001')).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Reverse EXP-2027-000001' })).toBeTruthy();
+
+  const [saved, first, retry] = requests(fetch);
+  expect(saved?.body).toEqual({
+    kind: 'expense',
+    docDate: '2027-03-10',
+    amount: '1250000',
+    fromAccountId: cash.id,
+    toAccountId: rent.id,
+    note: 'March',
+  });
+  expect(first).toEqual({
+    url: `/api/v1/money-entries/${draft.id}/post`,
+    body: { version: 1 },
+    key: expect.any(String) as string,
+  });
+  expect(retry).toEqual(first);
+});
+
+test('asks only for the accounts that a kind needs, and edits a draft in place', async () => {
+  const draft = moneyEntry();
+  const fetch = open(
+    '/money-entries',
+    Response.json(ready),
+    list(draft),
+    list(cash, bank, rent),
+    Response.json({ ...draft, version: 2 }),
+    list({ ...draft, version: 2 }),
+    list(cash, bank, rent),
+  );
+  await click('Edit draft of 1,250,000');
+  expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('1250000');
+  expect(screen.getByLabelText<HTMLSelectElement>('Expense account').value).toBe(rent.id);
+  type('Kind', 'drawings');
+  expect(screen.queryByLabelText('Expense account')).toBeNull();
+  type('Kind', 'capital');
+  expect(screen.queryByLabelText('Paid from')).toBeNull();
+  expect(optionsOf('Paid into')).toEqual(['1100 Account 1100', '1110 Account 1110']);
+  type('Paid into', bank.id);
+  await click('Save draft');
+  expect(await screen.findByText('Draft saved')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'New entry' })).toBeTruthy();
+  expect(requests(fetch)[0]?.body).toMatchObject({
+    kind: 'capital',
+    fromAccountId: null,
+    toAccountId: bank.id,
+    version: 1,
+  });
+});
+
+test('asks before reversing', async () => {
+  const done = moneyEntry({ status: 'posted', number: 'EXP-2027-000001', version: 2 });
+  const fetch = open('/money-entries', Response.json(ready), list(done), list(cash, rent));
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal('confirm', confirm);
+  await click('Reverse EXP-2027-000001');
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(requests(fetch)).toEqual([]);
+});
+
+test('posts a manual journal only when it balances', async () => {
+  const loan = account('2500', { type: 'liability' });
+  const lines = [
+    { accountId: bank.id, debit: '0.3000', credit: '0.0000' },
+    { accountId: loan.id, debit: '0.0000', credit: '0.3000' },
+  ];
+  const entry = {
+    id: crypto.randomUUID(),
+    date: '2027-03-10',
+    sourceType: 'manual_journal',
+    memo: 'Loan',
+    reversed: false,
+    lines,
+  };
+  const fetch = open(
+    '/journals',
+    Response.json(ready),
+    list(),
+    list(bank, receivable, loan),
+    Response.json(entry, { status: 201 }),
+    list(entry),
+    list(bank, receivable, loan),
+  );
+  await screen.findByLabelText('Memo');
+  // Control accounts are not offered.
+  expect(optionsOf('Account of line 1')).toEqual(['1110 Account 1110', '2500 Account 2500']);
+  const postButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Post journal' });
+  type('Date', '2027-03-10');
+  type('Account of line 1', bank.id);
+  type('Debit of line 1', '0,1');
+  await click('Add line');
+  type('Account of line 3', bank.id);
+  type('Debit of line 3', '0.2');
+  type('Account of line 2', loan.id);
+  type('Credit of line 2', '0.2');
+  expect(postButton().disabled).toBe(true);
+  // 0.1 + 0.2 equals 0.3 only with exact decimals.
+  type('Credit of line 2', '0.3');
+  expect(postButton().disabled).toBe(false);
+  await click('Post journal');
+  expect(await screen.findByText('Journal posted')).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Reverse Loan of Mar 10, 2027' })).toBeTruthy();
+  expect(requests(fetch)[0]).toMatchObject({
+    url: '/api/v1/journals',
+    key: expect.any(String) as string,
+    body: {
+      lines: [
+        { accountId: bank.id, debit: '0.1', credit: '0' },
+        { accountId: loan.id, debit: '0', credit: '0.3' },
+        { accountId: bank.id, debit: '0.2', credit: '0' },
+      ],
+    },
+  });
+});
+
+test('opens the next month and closes one', async () => {
+  const period = (month: string, extra: object = {}) => ({
+    id: crypto.randomUUID(),
+    startsOn: `${month}-01`,
+    endsOn: `${month}-28`,
+    status: 'open',
+    version: 1,
+    ...extra,
+  });
+  const [december, january] = [period('2026-12'), period('2027-01')];
+  const closed = { ...december, status: 'closed', version: 2 };
+  const fetch = open(
+    '/periods',
+    Response.json(ready),
+    list(december),
+    Response.json(january, { status: 201 }),
+    list(january, december),
+    Response.json(closed),
+    list(january, closed),
+  );
+  expect(await screen.findByRole('button', { name: 'Open November 2026' })).toBeTruthy();
+  await click('Open January 2027');
+  expect(await screen.findByText('Opened January 2027')).toBeTruthy();
+  await click('Close December 2026');
+  expect(await screen.findByRole('button', { name: 'Reopen December 2026' })).toBeTruthy();
+  expect(requests(fetch).map(({ body }) => body)).toEqual([
+    { month: '2027-01' },
+    { status: 'closed', version: 1 },
+  ]);
+});

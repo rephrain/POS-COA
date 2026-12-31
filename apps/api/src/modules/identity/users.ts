@@ -9,38 +9,28 @@ import {
   listResponseSchema,
   lookUpInvitationSchema,
   memberSchema,
-  peopleQuerySchema,
+  pageQuerySchema,
   updateMemberSchema,
 } from '@pos/shared';
 import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
-import { z } from 'zod';
+import type { z } from 'zod';
+import { idParams, requireAuth } from '../../access.ts';
 import { writeAudit } from '../../audit.ts';
-import { AppError } from '../../errors.ts';
-import { hashPassword } from './password.ts';
+import { AppError, assertVersion } from '../../errors.ts';
+import { toPage } from '../../list.ts';
+import { activateUser } from './password.ts';
 import { RateLimiter } from './rate-limit.ts';
 import type { IdentityOptions } from './routes.ts';
 import { findToken, issueToken, useToken } from './tokens.ts';
 
-const idParams = z.object({ id: z.uuid() });
-
-function requireAuth({ auth }: FastifyRequest) {
-  if (!auth) throw new AppError('unauthenticated', 'Sign in to continue');
-  return auth;
-}
-
 /** Filters and orders people by email, reading one extra row to know if there are more. */
-const page = ({ cursor, q }: z.infer<typeof peopleQuerySchema>) =>
+const page = ({ cursor, q }: z.infer<typeof pageQuerySchema>) =>
   and(
     cursor ? gt(users.email, cursor) : undefined,
     q ? sql`position(${q.toLowerCase()} in ${users.email}) > 0` : undefined,
   );
-
-function toList<T extends { email: string }>(rows: T[], limit: number) {
-  const items = rows.slice(0, limit);
-  return { items, nextCursor: rows.length > limit ? (items.at(-1)?.email ?? null) : null };
-}
 
 export function registerUsers(
   root: FastifyInstance,
@@ -63,7 +53,7 @@ export function registerUsers(
     {
       config: { access: 'administer' },
       schema: {
-        querystring: peopleQuerySchema,
+        querystring: pageQuerySchema,
         response: { 200: listResponseSchema(memberSchema) },
       },
     },
@@ -77,7 +67,7 @@ export function registerUsers(
         .where(and(eq(memberships.tenantId, tenantId), page(request.query)))
         .orderBy(asc(users.email))
         .limit(limit + 1);
-      return toList(rows, limit);
+      return toPage(rows, limit, ({ email }) => email);
     },
   );
 
@@ -103,11 +93,7 @@ export function registerUsers(
         );
         const [before] = await tx.select().from(memberships).where(target);
         if (!before) throw new AppError('not_found', 'User not found');
-        if (before.version !== version) {
-          throw new AppError('conflict', 'Someone else changed this user. Reload and try again', {
-            code: 'stale_version',
-          });
-        }
+        assertVersion(before, version);
         await tx
           .update(memberships)
           .set({ role, active, version: version + 1 })
@@ -165,7 +151,7 @@ export function registerUsers(
     {
       config: { access: 'administer' },
       schema: {
-        querystring: peopleQuerySchema,
+        querystring: pageQuerySchema,
         response: { 200: listResponseSchema(invitationSchema) },
       },
     },
@@ -187,7 +173,7 @@ export function registerUsers(
       const list = rows.flatMap(({ role, expiresAt, ...row }) =>
         role ? [{ ...row, role, expiresAt: expiresAt.toISOString() }] : [],
       );
-      return toList(list, limit);
+      return toPage(list, limit, ({ email }) => email);
     },
   );
 
@@ -313,17 +299,7 @@ export function registerUsers(
         if (user.status === 'disabled') {
           throw new AppError('forbidden', 'This account is disabled');
         }
-        if (user.status === 'invited') {
-          if (!password) throw new AppError('validation', 'Choose a password');
-          const passwordHash = await hashPassword(password);
-          await tx
-            .update(users)
-            .set({ passwordHash, status: 'active' })
-            .where(eq(users.id, user.id));
-        } else if (password) {
-          // An invitation must never change the password of an existing account.
-          throw new AppError('validation', 'You already have a password. Sign in with it');
-        }
+        await activateUser(tx, user, password);
         const [membership] = await tx
           .insert(memberships)
           .values({ tenantId, userId: user.id, role: used.role, createdBy: used.createdBy })
