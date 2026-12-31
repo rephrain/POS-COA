@@ -14,7 +14,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T05 Database roles, tenant tables, RLS helper
 - [x] T06 Login, sessions, TOTP, rate limit
 - [x] T07 Role permissions and audit log
-- [ ] T08 Automatic isolation test over all tenant tables
+- [x] T08 Automatic isolation test over all tenant tables
 - [ ] T09 Users, invitations, password reset, email
 
 ## Phase 2: Accounting core
@@ -79,6 +79,8 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T07**: every API route sets `config.access` to `public`, `session`, `platform` or a permission from `packages/shared/src/permissions.ts`. The app does not start if one is missing. Reuse `can()` to hide buttons in the web app.
 - **T07**: every change to a tenant record calls `writeAudit` in its transaction. Nothing uses it yet; T09 is the first. The spec has no endpoint or screen for reading the log.
 - **T07, for T27**: "own shift" depends on the record, so the shift and sales routes must check it in addition to `sell`.
+- **T08**: `packages/db/test/tenant-tables.test.ts` finds every table by itself and tries to cross tenants on it. A table is exempt only if listed in `PLATFORM_TABLES`; review any addition there like a policy change.
+- **T08, for T34**: pg-boss creates its own schema, which this test will report. Decide then how to exempt it.
 - **T13**: until signup exists, accounts can only be created directly in the database.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.
