@@ -1,4 +1,4 @@
-import { AppError } from '../../errors.ts';
+import { AppError } from './errors.ts';
 
 /**
  * Refuses an amount written with more decimals than the company uses, even if they are zeros.

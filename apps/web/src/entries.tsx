@@ -30,18 +30,18 @@ async function loadWithAccounts<T>(list: Promise<{ items: T[]; hasMore: boolean 
 const PAGE = 50;
 /** Exact, because the amount stays a string. */
 const amountFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 4 });
-const showAmount = (amount: string) => amountFormat.format(amount as Intl.StringNumericLiteral);
+export const showAmount = (amount: string) => amountFormat.format(amount as Intl.StringNumericLiteral);
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
 const showDate = (date: string) => dateFormat.format(new Date(date));
 /** 2027-03-10 for today, as date inputs need it. */
 const today = () => new Intl.DateTimeFormat('en-CA').format();
 
 // The server also refuses separators, which would otherwise turn 1.000 into 1.
-const AMOUNT_PATTERN = String.raw`\s*\d{1,15}([.,]\d{1,4})?\s*`;
-const AMOUNT_TITLE = 'Digits only, without thousands separators';
-const toAmount = (typed: string) => typed.trim().replace(',', '.');
+export const AMOUNT_PATTERN = String.raw`\s*\d{1,15}([.,]\d{1,4})?\s*`;
+export const AMOUNT_TITLE = 'Digits only, without thousands separators';
+export const toAmount = (typed: string) => typed.trim().replace(',', '.');
 /** Shows 1000.0000 as 1000, ready to edit. */
-const trimAmount = (amount: string) => new Decimal(amount).toFixed();
+export const trimAmount = (amount: string) => new Decimal(amount).toFixed();
 
 const accountLabel = ({ code, name }: Account) => `${code} ${name}`;
 

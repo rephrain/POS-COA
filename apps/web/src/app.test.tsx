@@ -615,3 +615,108 @@ test('opens the next month and closes one', async () => {
   expect(await screen.findByRole('button', { name: 'Close December 2026' })).toBeTruthy();
   expect(requests(fetch)[2]?.body).toEqual({ status: 'open', version: 2, reason: 'Late bill' });
 });
+
+const named = (name: string, extra: object = {}) => ({
+  id: crypto.randomUUID(),
+  name,
+  active: true,
+  version: 1,
+  ...extra,
+});
+const noTax = named('No tax', { rate: '0', inclusive: false, baseNumerator: 1, baseDenominator: 1 });
+const pcs = named('pcs');
+const coffee = named('Kopi', {
+  sku: 'KOPI',
+  barcode: '899',
+  kind: 'stock',
+  unitId: pcs.id,
+  categoryId: null,
+  price: '20000.0000',
+  taxCodeId: noTax.id,
+  reorderPoint: '5.0000',
+  reorderQty: null,
+});
+
+test('adds an item, then deactivates it', async () => {
+  const lists = (...items: object[]) => [list(...items), list(pcs), list(), list(noTax)];
+  const off = { ...coffee, active: false, version: 2 };
+  const fetch = open(
+    '/items',
+    Response.json(ready),
+    ...lists(),
+    Response.json(coffee, { status: 201 }),
+    ...lists(coffee),
+    Response.json(off),
+    ...lists(off),
+  );
+  await screen.findByText('There are no items yet.');
+  type('SKU', 'KOPI');
+  type('Barcode', '899');
+  // Scanners press Enter after the code. It must not submit the form.
+  expect(fireEvent.keyDown(screen.getByLabelText('Barcode'), { key: 'Enter' })).toBe(false);
+  type('Name', 'Kopi');
+  type('Price', '20000');
+  type('Unit', pcs.id);
+  type('Reorder at', '5');
+  await click('Add item');
+  expect(await screen.findByText('20,000 / pcs')).toBeTruthy();
+  await click('Deactivate Kopi');
+  expect(await screen.findByRole('button', { name: 'Activate Kopi' })).toBeTruthy();
+
+  const fields = {
+    sku: 'KOPI',
+    barcode: '899',
+    name: 'Kopi',
+    unitId: pcs.id,
+    categoryId: null,
+    price: '20000',
+    taxCodeId: noTax.id,
+  };
+  expect(requests(fetch).map(({ body }) => body)).toEqual([
+    { ...fields, reorderPoint: '5', reorderQty: null, kind: 'stock' },
+    { ...fields, reorderPoint: '5.0000', reorderQty: null, active: false, version: 1 },
+  ]);
+});
+
+test('a service has no reorder fields, and searching asks the server', async () => {
+  const lists = (...items: object[]) => [list(...items), list(), list(), list(noTax)];
+  const fetch = open('/items', Response.json(ready), ...lists(), ...lists(coffee));
+  await screen.findByLabelText('Reorder at');
+  type('Kind', 'service');
+  expect(screen.queryByLabelText('Reorder at')).toBeNull();
+  type('Find by name, SKU or barcode', 'kopi & teh');
+  await click('Find');
+  expect(await screen.findByText('20,000')).toBeTruthy();
+  expect(fetch.mock.calls[5]?.[0]).toBe('/api/v1/items?q=kopi%20%26%20teh&limit=50');
+});
+
+test('a cashier sees items but cannot change them', async () => {
+  const tenant = { ...shop, role: 'cashier' as const };
+  open('/items', Response.json({ ...ready, tenant }), list(coffee), list(pcs), list(), list(noTax));
+  expect(await screen.findByText('20,000 / pcs')).toBeTruthy();
+  expect(screen.queryByLabelText('SKU')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Edit Kopi' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Warehouses' })).toBeNull();
+});
+
+test('moves a register to another warehouse', async () => {
+  const [main, second, closed] = [named('Main'), named('Gudang 2'), named('Old', { active: false })];
+  const register = named('Register 1', { warehouseId: main.id });
+  const moved = { ...register, warehouseId: second.id, version: 2 };
+  const fetch = open(
+    '/warehouses',
+    Response.json(ready),
+    list(main, second, closed),
+    list(register),
+    Response.json(moved),
+    list(main, second, closed),
+    list(moved),
+  );
+  const select = await screen.findByLabelText<HTMLSelectElement>('Warehouse of Register 1');
+  expect([...select.options].map(({ text }) => text)).toEqual(['Main', 'Gudang 2']);
+  type('Warehouse of Register 1', second.id);
+  await click('Save Register 1');
+  expect(await screen.findByText('Saved Register 1')).toBeTruthy();
+  const body = { name: 'Register 1', warehouseId: second.id, active: true, version: 1 };
+  expect(requests(fetch)[0]?.body).toEqual(body);
+});

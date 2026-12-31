@@ -2,6 +2,7 @@ import type {
   AccountRole,
   AccountType,
   DocumentStatus,
+  ItemKind,
   MoneyKind,
   PaymentKind,
 } from '@pos/shared';
@@ -72,6 +73,31 @@ export const paymentMethods = pgTable('payment_methods', {
   ...masterData,
   kind: text().$type<PaymentKind>().notNull(),
   accountId: uuid('account_id').notNull(),
+});
+
+/** Units, categories and warehouses have only a name, so they share one type. */
+const namedTable = (name: string) => pgTable(name, masterData);
+export type NamedTable = ReturnType<typeof namedTable>;
+export const units = namedTable('units');
+export const categories = namedTable('categories');
+export const warehouses = namedTable('warehouses');
+
+export const registers = pgTable('registers', {
+  ...masterData,
+  warehouseId: uuid('warehouse_id').notNull(),
+});
+
+export const items = pgTable('items', {
+  ...masterData,
+  sku: text().notNull(),
+  barcode: text(),
+  kind: text().$type<ItemKind>().notNull(),
+  unitId: uuid('unit_id'),
+  categoryId: uuid('category_id'),
+  price: numeric({ precision: 19, scale: 4 }).notNull(),
+  taxCodeId: uuid('tax_code_id').notNull(),
+  reorderPoint: numeric('reorder_point', { precision: 19, scale: 4 }),
+  reorderQty: numeric('reorder_qty', { precision: 19, scale: 4 }),
 });
 
 export const periods = pgTable('periods', {

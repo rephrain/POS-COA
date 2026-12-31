@@ -16,6 +16,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { z } from 'zod';
 import { idParams, requireAuth } from '../../access.ts';
+import { assertDecimals } from '../../amounts.ts';
 import type { Auth } from '../../app.ts';
 import { writeAudit } from '../../audit.ts';
 import { AppError, assertVersion } from '../../errors.ts';
@@ -23,7 +24,6 @@ import { runOnce } from '../../idempotency.ts';
 import { toPage } from '../../list.ts';
 import { nextNumber } from '../../numbering.ts';
 import { loadTenantSettings } from '../tenancy/settings.ts';
-import { assertDecimals } from './amounts.ts';
 import { checkEvent, post, reverse } from './posting/engine.ts';
 import type { PostingEvents } from './posting/rules.ts';
 

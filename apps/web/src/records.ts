@@ -20,7 +20,10 @@ export async function loadFirst<T>(
   do {
     const query: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
     const limit = Math.min(count, MAX_PAGE);
-    const page: List<T> = await api(`${path}?limit=${limit}${query}`, schema);
+    const page: List<T> = await api(
+      `${path}${path.includes('?') ? '&' : '?'}limit=${limit}${query}`,
+      schema,
+    );
     items.push(...page.items);
     cursor = page.nextCursor;
   } while (cursor && items.length < count);

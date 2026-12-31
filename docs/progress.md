@@ -27,7 +27,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 ## Phase 3: Catalog and inventory
 
-- [ ] T15 Items, services, units, warehouses, registers; extend provisioning
+- [x] T15 Items, services, units, warehouses, registers; extend provisioning
 - [ ] T16 Customers and suppliers
 - [ ] T17 Stock ledger and average costing
 - [ ] T18 Counts, adjustments, transfers
@@ -119,5 +119,12 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **PPN, for T21 and T24**: use `calculateTax` with `isTaxRegistered(taxRegistration, docDate)` for every line, and store its net, base, rate and tax. It charges no tax when the company is not registered; tax on a purchase is then still billed and goes into cost.
 - **PPN, for T24**: registration dates can change freely now. Once taxed sales exist, refuse a change that would alter the tax status of posted documents.
 - **PPN, for the tax adviser**: the base is rounded before the tax is worked out, and per line. Confirm this matches the tax invoice.
+- **T15**: signup also creates a main warehouse and a first register, and migration `0013` adds them to existing companies.
+- **T15**: an item's kind is fixed once created. Unit and category are optional; a tax code is required. SKUs differ by more than case, and barcodes are unique, also among inactive items.
+- **T15, for T16**: `preferred_supplier_id` is not on `items` yet. Add it with the suppliers table and its foreign key.
+- **T15, for T17**: refuse to deactivate a warehouse that still has stock. Now only an active register blocks it.
+- **T15, for T24**: an item can still have a tax code that was deactivated. Decide whether selling it is refused or only warned about.
+- **T15, for T25**: the barcode of one item can equal the SKU of another. A scan should look for a barcode first.
+- **T15, for T27**: a register can move to another warehouse. Refuse that while it has an open shift.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.
