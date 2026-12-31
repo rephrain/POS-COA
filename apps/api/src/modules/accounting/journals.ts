@@ -18,10 +18,14 @@ import { writeAudit } from '../../audit.ts';
 import { AppError } from '../../errors.ts';
 import { runOnce } from '../../idempotency.ts';
 import { toPage } from '../../list.ts';
+import { nextNumber } from '../../numbering.ts';
 import { loadTenantSettings } from '../tenancy/settings.ts';
 import { assertDecimals } from './amounts.ts';
 import { post, reverse } from './posting/engine.ts';
 import { getJournal, getJournalSource, listJournals } from './posting/queries.ts';
+
+const newNumber = (tx: Transaction, auth: Auth, date: string) =>
+  nextNumber(tx, auth, 'JV', Number(date.slice(0, 4)));
 
 /** Records the action and returns the entry as the caller sees it. */
 async function finish(tx: Transaction, auth: Auth, action: string, id: string | null) {
@@ -31,7 +35,7 @@ async function finish(tx: Transaction, auth: Auth, action: string, id: string | 
     action,
     entity: 'journal_entries',
     entityId: journal.id,
-    after: { date: journal.date, memo: journal.memo },
+    after: { number: journal.number, date: journal.date, memo: journal.memo },
   });
   return { status: 201, body: journal };
 }
@@ -84,7 +88,8 @@ export function registerJournals(root: FastifyInstance, db: Database): void {
             code: 'unbalanced',
           });
         }
-        const source = { id: randomUUID(), date, ...(memo && { memo }) };
+        const number = await newNumber(tx, auth, date);
+        const source = { id: randomUUID(), date, number, ...(memo && { memo }) };
         return finish(tx, auth, 'post', await post(tx, auth, 'manual_journal', { lines }, source));
       });
       return reply.status(201).send(body);
@@ -115,8 +120,10 @@ export function registerJournals(root: FastifyInstance, db: Database): void {
         }
         const { today } = await loadTenantSettings(tx, auth.tenantId);
         const date = request.body.date ?? (today > source.date ? today : source.date);
-        const memo = `Reversal of the manual journal of ${source.date}`;
-        const id = await reverse(tx, auth, 'manual_journal', source.id, { date, memo });
+        // Entries from before manual journals had numbers are named by their date.
+        const memo = `Reversal of ${source.number ?? `the manual journal of ${source.date}`}`;
+        const number = await newNumber(tx, auth, date);
+        const id = await reverse(tx, auth, 'manual_journal', source.id, { date, memo, number });
         return finish(tx, auth, 'reverse', id);
       });
       return reply.status(201).send(body);

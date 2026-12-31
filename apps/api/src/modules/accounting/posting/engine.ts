@@ -25,6 +25,7 @@ interface Entry {
   sourceId: string;
   ruleVersion: number;
   isClosing?: boolean;
+  number?: string | undefined;
   memo?: string | undefined;
 }
 
@@ -67,7 +68,7 @@ export async function post<T extends EventType>(
   auth: Auth,
   type: T,
   event: PostingEvents[T],
-  source: { id: string; date?: string; memo?: string },
+  source: { id: string; date?: string; memo?: string; number?: string },
 ): Promise<string | null> {
   const { settings, lines } = await prepare(tx, auth, type, event);
   if (lines.length === 0) return null;
@@ -77,6 +78,7 @@ export async function post<T extends EventType>(
     sourceId: source.id,
     ruleVersion: RULE_VERSION,
     memo: source.memo,
+    number: source.number,
   });
 }
 
@@ -89,7 +91,7 @@ export async function reverse(
   auth: Auth,
   type: EventType,
   sourceId: string,
-  options: { date?: string; memo?: string } = {},
+  options: { date?: string; memo?: string; number?: string } = {},
 ): Promise<string | null> {
   const [original] = await tx
     .select()
@@ -126,6 +128,7 @@ export async function reverse(
         ruleVersion: original.ruleVersion,
         isClosing: original.isClosing,
         memo: options.memo,
+        number: options.number,
       },
     ),
   );

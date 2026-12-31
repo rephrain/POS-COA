@@ -24,7 +24,10 @@ export type Period = z.infer<typeof periodSchema>;
 export const createPeriodSchema = z.object({
   month: z.string().regex(/^2\d{3}-(0[1-9]|1[0-2])$/, 'Must be a month such as 2027-01'),
 });
-export const updatePeriodSchema = periodSchema.pick({ status: true, version: true });
+export const updatePeriodSchema = periodSchema
+  .pick({ status: true, version: true })
+  .extend({ reason: z.string().trim().min(1).max(500).optional() })
+  .refine(({ status, reason }) => status === 'closed' || reason, 'Give a reason to reopen');
 
 export const moneyKindSchema = z.enum(['expense', 'cash_transfer', 'capital', 'drawings']);
 export type MoneyKind = z.infer<typeof moneyKindSchema>;
@@ -96,6 +99,8 @@ export const createJournalSchema = z.object({
 });
 export const journalSchema = z.object({
   id: z.uuid(),
+  /** Only manual journals have one. The number of a document is in the memo. */
+  number: z.string().nullable(),
   date: z.string(),
   /** The event that posted it, such as `expense` or `manual_journal_reversal`. */
   sourceType: z.string(),

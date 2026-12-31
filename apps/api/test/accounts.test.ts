@@ -79,9 +79,17 @@ const CHART = `
 1200 asset AR control
 1300 asset INVENTORY control
 1400 asset TAX_IN control
+1410 asset -
+1420 asset -
+1500 asset -
+1590 asset -
 2100 liability AP control
 2110 liability GRNI control
+2120 liability -
+2130 liability -
 2200 liability TAX_OUT control
+2210 liability TAX_DUE control
+2300 liability -
 3100 equity CAPITAL
 3150 equity DRAWINGS
 3200 equity RETAINED
@@ -95,8 +103,12 @@ const CHART = `
 5300 expense SHRINKAGE
 6100 expense OPEX
 6200 expense BAD_DEBT
+6500 expense -
 6900 expense FEES
-6990 expense ROUNDING`;
+6980 expense CASH_DIFF
+6990 expense ROUNDING
+7100 expense -
+8100 expense -`;
 
 test('a new company gets the documented chart of accounts', async () => {
   const lines = (await listAccounts()).map(
@@ -104,8 +116,10 @@ test('a new company gets the documented chart of accounts', async () => {
       `${code} ${type} ${role ?? '-'}${isControl ? ' control' : ''}`,
   );
   expect(lines.join('\n')).toBe(CHART.trim());
-  expect([...chart.keys()].sort()).toEqual([...accountRoleSchema.options].sort());
-  expect([...chart.values()].every(({ isSystem, active }) => isSystem && active)).toBe(true);
+  const all = await listAccounts();
+  const roles = all.flatMap(({ role }) => role ?? []);
+  expect(roles.sort()).toEqual([...accountRoleSchema.options].sort());
+  expect(all.every(({ role, isSystem, active }) => active && isSystem === (role !== null))).toBe(true);
 });
 
 test('a new company gets a zero tax code and a payment method of each kind', async () => {
@@ -120,7 +134,8 @@ test('a new company gets a zero tax code and a payment method of each kind', asy
 });
 
 test('system accounts cannot be deactivated or deleted through the API', async () => {
-  for (const account of chart.values()) {
+  for (const role of accountRoleSchema.options) {
+    const account = system(role);
     const response = await edit(account, { active: false });
     expect(response.statusCode).toBe(422);
     expect(response.json()).toMatchObject({ code: 'system_account' });
@@ -186,7 +201,7 @@ test('sub-accounts take the type of their parent and are never system accounts',
   expect((await add('1113', null, { parentId: randomUUID() })).statusCode).toBe(422);
 });
 
-test.each(['AR', 'AP', 'INVENTORY', 'GRNI', 'TAX_IN', 'TAX_OUT'] as const)(
+test.each(['AR', 'AP', 'INVENTORY', 'GRNI', 'TAX_IN', 'TAX_OUT', 'TAX_DUE'] as const)(
   'the control account %s takes no sub-accounts',
   async (role) => {
     expect((await add('9999', system(role))).json()).toMatchObject({ code: 'invalid_parent' });
@@ -319,6 +334,8 @@ test('the account list is searched and paged by code', async () => {
   expect(search.json<{ items: Account[] }>().items.map(({ role }) => role)).toEqual([
     'TAX_IN',
     'TAX_OUT',
+    'TAX_DUE',
+    null, // Income Tax
   ]);
   const codes: string[] = [];
   let cursor: string | null = null;
@@ -330,6 +347,6 @@ test('the account list is searched and paged by code', async () => {
     codes.push(...page.items.map(({ code }) => code));
     cursor = page.nextCursor;
   } while (cursor);
-  expect(codes).toHaveLength(24);
+  expect(codes).toHaveLength(36);
   expect(codes).toEqual((await listAccounts()).map(({ code }) => code));
 });

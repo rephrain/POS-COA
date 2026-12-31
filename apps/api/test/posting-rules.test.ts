@@ -44,6 +44,7 @@ const BILL = {
   tax: '0',
   total: '0',
 };
+const OPENING = { stock: '0', money: [], inputTax: '0', outputTax: '0', taxDue: '0' };
 const PURCHASE = { payments: [], stock: '0', expenses: [], tax: '0' };
 
 // One test for each row of the posting table in docs/architecture.md, in the same order and with
@@ -124,6 +125,14 @@ row(
    Dr TAX_OUT 2000
    Cr AR 10000
    Cr cash 12000`,
+);
+row(
+  'Sales return of a card sale of 20,000 with a 2,000 discount',
+  'sales_return',
+  { ...RETURN, refunds: [{ accountId: 'card', amount: '19800' }], returned: '18000', tax: '1800' },
+  `Dr SALES_RETURN 18000
+   Dr TAX_OUT 1800
+   Cr card 19800`,
 );
 row(
   'Returned goods restocked at original cost',
@@ -256,6 +265,14 @@ row(
    Cr INVENTORY 22000`,
 );
 row(
+  'Purchase return of unbilled goods, average cost above the receipt cost',
+  'purchase_return',
+  { billed: false, credit: '20000', tax: '0', cost: '24000' },
+  `Dr GRNI 20000
+   Dr PPV 4000
+   Cr INVENTORY 24000`,
+);
+row(
   'Supplier refunds a credit',
   'supplier_refund',
   { accountId: 'bank', amount: '20000' },
@@ -274,19 +291,43 @@ row(
   'stock_count',
   { loss: '0', gain: '12000' },
   `Dr INVENTORY 12000
-   Cr OTHER_INCOME 12000`,
+   Cr SHRINKAGE 12000`,
 );
 row(
-  'Opening stock, cash and bank',
+  'Opening stock, cash, bank and tax carried forward',
   'opening_balance',
   {
+    ...OPENING,
     stock: '100000',
     money: [{ accountId: 'cash', amount: '20000' }, { accountId: 'bank', amount: '80000' }],
+    inputTax: '15000',
   },
   `Dr INVENTORY 100000
    Dr cash 20000
    Dr bank 80000
-   Cr OPENING 200000`,
+   Dr TAX_IN 15000
+   Cr OPENING 215000`,
+);
+row(
+  'Opening tax owed, more than the assets',
+  'opening_balance',
+  {
+    ...OPENING,
+    money: [{ accountId: 'cash', amount: '10000' }],
+    outputTax: '30000',
+    taxDue: '5000',
+  },
+  `Dr cash 10000
+   Cr TAX_OUT 30000
+   Cr TAX_DUE 5000
+   Dr OPENING 25000`,
+);
+row(
+  'Opening goods received, not yet billed',
+  'opening_receipt',
+  { amount: '40000' },
+  `Dr OPENING 40000
+   Cr GRNI 40000`,
 );
 row(
   'Opening customer invoice',
@@ -331,19 +372,26 @@ row(
    Cr cash 300000`,
 );
 row(
-  'Pay tax for a period',
+  'Settle tax for a period',
   'tax_settlement',
-  { bankAccountId: 'bank', output: '50000', input: '30000' },
+  { output: '50000', input: '30000' },
   `Dr TAX_OUT 50000
    Cr TAX_IN 30000
-   Cr bank 20000`,
+   Cr TAX_DUE 20000`,
 );
 row(
-  'Pay tax for a period, input tax above output tax carries forward',
+  'Settle tax for a period, input tax above output tax carries forward',
   'tax_settlement',
-  { bankAccountId: 'bank', output: '30000', input: '50000' },
+  { output: '30000', input: '50000' },
   `Dr TAX_OUT 30000
    Cr TAX_IN 30000`,
+);
+row(
+  'Pay the settled tax',
+  'tax_payment',
+  { bankAccountId: 'bank', amount: '20000' },
+  `Dr TAX_DUE 20000
+   Cr bank 20000`,
 );
 row(
   'Expense voucher',
@@ -356,7 +404,7 @@ row(
   'Cash shift short',
   'shift_difference',
   { accountId: 'cash', difference: '-2000' },
-  `Dr ROUNDING 2000
+  `Dr CASH_DIFF 2000
    Cr cash 2000`,
 );
 row(
@@ -364,7 +412,7 @@ row(
   'shift_difference',
   { accountId: 'cash', difference: '1000' },
   `Dr cash 1000
-   Cr ROUNDING 1000`,
+   Cr CASH_DIFF 1000`,
 );
 // The rounding rows of the table are part of the sale that is rounded: the difference moves
 // between Cash and Rounding.
@@ -461,6 +509,7 @@ test('an event without amounts has no lines', () => {
 test('large amounts with four decimals stay exact', () => {
   expect(
     lines('opening_balance', {
+      ...OPENING,
       stock: '999999999999999.9999',
       money: [{ accountId: 'cash', amount: '0.0001' }],
     }),

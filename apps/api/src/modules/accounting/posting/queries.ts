@@ -8,6 +8,7 @@ async function select(tx: Transaction, where: SQL | undefined, limit: number): P
   const entries = await tx
     .select({
       id: journalEntries.id,
+      number: journalEntries.number,
       date: journalEntries.entryDate,
       sourceType: journalEntries.sourceType,
       memo: journalEntries.memo,
@@ -41,7 +42,7 @@ export function listJournals(
   tx: Transaction,
   { cursor, limit, from, to, q }: z.infer<typeof datedQuerySchema>,
 ): Promise<Journal[]> {
-  const { entryDate, id, memo } = journalEntries;
+  const { entryDate, id, memo, number } = journalEntries;
   return select(
     tx,
     and(
@@ -50,7 +51,7 @@ export function listJournals(
         : undefined,
       from ? gte(entryDate, from) : undefined,
       to ? lte(entryDate, to) : undefined,
-      q ? sql`position(lower(${q}) in lower(${memo})) > 0` : undefined,
+      q ? sql`position(lower(${q}) in lower(concat_ws(' ', ${number}, ${memo}))) > 0` : undefined,
     ),
     limit + 1,
   );
@@ -64,6 +65,7 @@ export async function getJournalSource(tx: Transaction, id: string) {
   const [entry] = await tx
     .select({
       type: journalEntries.sourceType,
+      number: journalEntries.number,
       id: journalEntries.sourceId,
       date: journalEntries.entryDate,
     })

@@ -85,8 +85,8 @@ test('signing up creates a complete company in one step', async () => {
   expect(Object.fromEntries(added)).toEqual({
     tenants: 1,
     memberships: 1,
-    accounts: 24,
-    account_roles: 24,
+    accounts: 36,
+    account_roles: 26,
     tax_codes: 1,
     payment_methods: 3,
     periods: 1,

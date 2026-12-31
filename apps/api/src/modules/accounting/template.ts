@@ -25,6 +25,7 @@ const TEMPLATE: Record<AccountRole, [code: string, name: string, type: AccountTy
   AP: ['2100', 'Accounts Payable', 'liability'],
   GRNI: ['2110', 'Goods Received Not Invoiced', 'liability'],
   TAX_OUT: ['2200', 'Output Tax', 'liability'],
+  TAX_DUE: ['2210', 'Tax Payable', 'liability'],
   CAPITAL: ['3100', 'Owner Capital', 'equity'],
   DRAWINGS: ['3150', 'Owner Drawings', 'equity'],
   RETAINED: ['3200', 'Retained Earnings', 'equity'],
@@ -39,10 +40,33 @@ const TEMPLATE: Record<AccountRole, [code: string, name: string, type: AccountTy
   OPEX: ['6100', 'Operating Expenses', 'expense'],
   BAD_DEBT: ['6200', 'Bad Debt Expense', 'expense'],
   FEES: ['6900', 'Payment Fees', 'expense'],
-  ROUNDING: ['6990', 'Cash Over/Short and Rounding', 'expense'],
+  CASH_DIFF: ['6980', 'Cash Over/Short', 'expense'],
+  ROUNDING: ['6990', 'Cash Rounding', 'expense'],
 };
 
-const CONTROL = new Set<AccountRole>(['AR', 'AP', 'INVENTORY', 'GRNI', 'TAX_IN', 'TAX_OUT']);
+/** Ordinary accounts for manual journals. A company may deactivate those it does not need. */
+const EXTRA_ACCOUNTS: [code: string, name: string, type: AccountType][] = [
+  ['1410', 'Prepaid Expenses', 'asset'],
+  ['1420', 'Supplier Advances', 'asset'],
+  ['1500', 'Fixed Assets', 'asset'],
+  ['1590', 'Accumulated Depreciation', 'asset'],
+  ['2120', 'Customer Deposits', 'liability'],
+  ['2130', 'Accrued Expenses', 'liability'],
+  ['2300', 'Loans', 'liability'],
+  ['6500', 'Depreciation', 'expense'],
+  ['7100', 'Interest Expense', 'expense'],
+  ['8100', 'Income Tax', 'expense'],
+];
+
+const CONTROL = new Set<AccountRole>([
+  'AR',
+  'AP',
+  'INVENTORY',
+  'GRNI',
+  'TAX_IN',
+  'TAX_OUT',
+  'TAX_DUE',
+]);
 
 const PAYMENT_METHODS: [name: string, kind: PaymentKind][] = [
   ['Cash', 'cash'],
@@ -69,6 +93,10 @@ export async function createAccountingSetup(tx: Transaction, auth: Auth): Promis
     if (!id) throw new Error(`Account for ${role} was not created`);
     return id;
   };
+
+  await tx
+    .insert(accounts)
+    .values(EXTRA_ACCOUNTS.map(([code, name, type]) => ({ ...owned, code, name, type })));
 
   await tx
     .insert(accountRoles)

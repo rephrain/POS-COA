@@ -140,6 +140,64 @@ test('the golden scenario gives the expected trial balance', async () => {
   });
 });
 
+// Worked out by hand, as the accountant asked: opening balances, input tax and a month-end at the
+// real PPN burden of 11%. T33 runs it again through the real documents.
+test('a month with opening balances and tax gives the expected trial balance', async () => {
+  const sale = { receivable: '0', discount: '0', rounding: '0' };
+  await record('opening_balance', {
+    stock: '500000',
+    money: [{ accountId: cash, amount: '200000' }, { accountId: bank, amount: '1000000' }],
+    inputTax: '22000',
+    outputTax: '0',
+    taxDue: '0',
+  });
+  await record('goods_receipt', { cost: '1000000' });
+  await record('supplier_bill', {
+    received: '1000000',
+    onHandDifference: '0',
+    goneDifference: '0',
+    expenses: [],
+    tax: '110000',
+    total: '1110000',
+  });
+  await record('supplier_payment', { accountId: bank, amount: '600000' });
+  await record('sale', {
+    ...sale,
+    payments: [{ accountId: cash, amount: '1665000' }],
+    revenue: '1500000',
+    tax: '165000',
+    cost: '900000',
+  });
+  await record('sale', {
+    ...sale,
+    payments: [{ accountId: clearing, amount: '555000' }],
+    revenue: '500000',
+    tax: '55000',
+    cost: '300000',
+  });
+  const payout = { clearingAccountId: clearing, bankAccountId: bank };
+  await record('settlement', { ...payout, gross: '555000', fee: '3885' });
+  // Rent of 200,000 whose tax of 22,000 cannot be credited.
+  await record('expense', { accountId: bank, amount: '222000' });
+  await record('stock_count', { loss: '0', gain: '10000' });
+  await record('tax_settlement', { output: '220000', input: '132000' });
+  expect(await trialBalance()).toMatchObject({ TAX_DUE: '-88000' });
+  await record('tax_payment', { bankAccountId: bank, amount: '88000' });
+
+  expect(await trialBalance()).toEqual({
+    CASH: '1865000',
+    BANK: '641115',
+    INVENTORY: '310000',
+    AP: '-510000',
+    OPENING: '-1722000',
+    SALES: '-2000000',
+    COGS: '1200000',
+    SHRINKAGE: '-10000',
+    OPEX: '222000',
+    FEES: '3885',
+  });
+});
+
 test('reversing an event of any type brings every account back to where it was', async () => {
   const money = { accountId: cash, amount: '100' };
   const samples: { [T in EventType]: PostingEvents[T] } = {
@@ -178,13 +236,21 @@ test('reversing an event of any type brings every account back to where it was',
     purchase_return: { billed: true, credit: '100', tax: '10', cost: '90' },
     supplier_refund: money,
     stock_count: { loss: '10', gain: '5' },
-    opening_balance: { stock: '100', money: [money] },
+    opening_balance: {
+      stock: '100',
+      money: [money],
+      inputTax: '10',
+      outputTax: '20',
+      taxDue: '5',
+    },
+    opening_receipt: { amount: '100' },
     opening_invoice: { amount: '100' },
     opening_bill: { amount: '100' },
     cash_transfer: { fromAccountId: cash, toAccountId: bank, amount: '100' },
     capital: money,
     drawings: money,
-    tax_settlement: { bankAccountId: bank, output: '100', input: '60' },
+    tax_settlement: { output: '100', input: '60' },
+    tax_payment: { bankAccountId: bank, amount: '40' },
     expense: money,
     shift_difference: { accountId: cash, difference: '-5' },
     manual_journal: {

@@ -76,8 +76,11 @@ export function Periods() {
     });
   };
   const setStatus = ({ id, startsOn, version }: Period, status: Period['status']) => {
+    const reopening = status === 'open';
+    const reason = reopening ? window.prompt(`Why reopen ${showMonth(startsOn)}?`)?.trim() : '';
+    if (reopening && !reason) return;
     change(async () => {
-      const body = { status, version };
+      const body = { status, version, ...(reason && { reason }) };
       await api(`/periods/${id}`, periodSchema, { method: 'PATCH', body });
       return `${showMonth(startsOn)} is ${status}`;
     });
@@ -491,17 +494,17 @@ export function Journals() {
       )}
       <Messages notice={notice} error={error} />
       <ul className="records" aria-busy={!data}>
-        {data?.items.map(({ id, date, sourceType, memo, reversed, lines }) => (
+        {data?.items.map(({ id, number, date, sourceType, memo, reversed, lines }) => (
           <li key={id}>
             <span className="grow">
-              <strong>{capitalize(sourceType.replaceAll('_', ' '))}</strong> {memo}
+              <strong>{capitalize(sourceType.replaceAll('_', ' '))}</strong> {number} {memo}
             </span>
             <small>{showDate(date)}{reversed && ', reversed'}</small>
             {sourceType === 'manual_journal' && !reversed && (
               <button
                 type="button"
                 disabled={busy}
-                aria-label={`Reverse ${memo ?? 'journal'} of ${showDate(date)}`}
+                aria-label={`Reverse ${number ?? memo ?? 'journal'} of ${showDate(date)}`}
                 onClick={() => {
                   if (!confirmReversal()) return;
                   change(async () => {

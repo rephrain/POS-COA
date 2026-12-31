@@ -83,6 +83,7 @@ async function setPeriod(status: Period['status']) {
   const response = await send('PATCH', `/periods/${period?.id ?? ''}`, {
     status,
     version: period?.version,
+    ...(status === 'open' && { reason: 'Late invoice' }),
   });
   expect(response.statusCode).toBe(200);
 }
@@ -300,7 +301,12 @@ test('a manual journal posts at once and can be reversed once', async () => {
   const response = await send('POST', '/journals', journal());
   expect(response.statusCode).toBe(201);
   const entry = journalSchema.parse(response.json());
-  expect(entry).toMatchObject({ sourceType: 'manual_journal', memo: 'Loan', reversed: false });
+  expect(entry).toMatchObject({
+    number: 'JV-2027-000001',
+    sourceType: 'manual_journal',
+    memo: 'Loan',
+    reversed: false,
+  });
   expect(entry.lines).toEqual([
     { accountId: id('BANK'), debit: '500.0000', credit: '0.0000' },
     { accountId: id('RETAINED'), debit: '0.0000', credit: '500.0000' },
@@ -318,6 +324,8 @@ test('a manual journal posts at once and can be reversed once', async () => {
     ['manual_journal_reversal', false],
     ['manual_journal', true],
   ]);
+  // The refused attempt used no number.
+  expect(items[0]).toMatchObject({ number: 'JV-2027-000002', memo: 'Reversal of JV-2027-000001' });
   expect((await reverse(items[0]?.id ?? '')).json()).toMatchObject({ code: 'not_reversible' });
   expect((await reverse(randomUUID())).statusCode).toBe(404);
 });
@@ -344,7 +352,7 @@ test('the journal of a document can only be reversed through the document', asyn
 });
 
 // Typed by hand from the control accounts in docs/architecture.md.
-test.each(['AR', 'INVENTORY', 'TAX_IN', 'AP', 'GRNI', 'TAX_OUT'] as const)(
+test.each(['AR', 'INVENTORY', 'TAX_IN', 'AP', 'GRNI', 'TAX_OUT', 'TAX_DUE'] as const)(
   'a manual journal cannot touch the control account %s',
   async (role) => {
     for (const [own, other] of [[['500', '0'], ['0', '500']], [['0', '500'], ['500', '0']]] as const) {
@@ -441,11 +449,39 @@ test('months are opened next to existing ones, once', async () => {
   expect((await posted({ docDate: '2027-02-28' })).status).toBe('posted');
 });
 
+test('opening the same month many times at once never fails with a server error', async () => {
+  for (const month of ['2027-04', '2027-05', '2027-06', '2027-07', '2027-08']) {
+    const responses = await Promise.all(
+      Array.from({ length: 8 }, () => send('POST', '/periods', { month })),
+    );
+    const statuses = responses.map(({ statusCode }) => statusCode).sort();
+    expect(statuses).toEqual([201, ...Array.from({ length: 7 }, () => 409)]);
+  }
+});
+
 test('a stale period change is refused', async () => {
   const [period] = await listPeriods();
   await setPeriod('closed');
-  const response = await send('PATCH', `/periods/${period?.id ?? ''}`, { status: 'open', version: 1 });
+  const response = await send('PATCH', `/periods/${period?.id ?? ''}`, {
+    status: 'open',
+    version: 1,
+    reason: 'x',
+  });
   expect(response.json()).toMatchObject({ code: 'stale_version' });
+});
+
+test('reopening a period needs a reason, which is logged', async () => {
+  const [period] = await listPeriods();
+  await setPeriod('closed');
+  const reopen = (extra: object) =>
+    send('PATCH', `/periods/${period?.id ?? ''}`, { status: 'open', version: 2, ...extra });
+  expect((await reopen({})).statusCode).toBe(400);
+  expect((await reopen({ reason: '  ' })).statusCode).toBe(400);
+  expect((await reopen({ reason: 'Late invoice' })).statusCode).toBe(200);
+  const { rows } = await withTenant(database.db, auth.tenantId, (tx) =>
+    tx.execute<{ after: object }>(sql`SELECT after FROM audit_log ORDER BY id DESC LIMIT 1`),
+  );
+  expect(rows).toEqual([{ after: { status: 'open', reason: 'Late invoice' } }]);
 });
 
 // --- Both lists, and access

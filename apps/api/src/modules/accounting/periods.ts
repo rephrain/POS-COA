@@ -54,6 +54,10 @@ export function registerPeriods(root: FastifyInstance, db: Database): void {
       const auth = requireAuth(request);
       const startsOn = `${request.body.month}-01`;
       const created = await withTenant(db, auth.tenantId, async (tx) => {
+        // One at a time per company: overlap checks of simultaneous inserts can deadlock.
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`periods ${auth.tenantId}`}, 0))`,
+        );
         const [row] = await onDuplicate(
           'This month already has a period',
           tx
@@ -88,7 +92,7 @@ export function registerPeriods(root: FastifyInstance, db: Database): void {
     },
   );
 
-  // Closes a period or opens it again. Waits for entries that are being posted into it.
+  // Closes a period, or opens it again for a reason that is logged. Waits for entries that are being posted into it.
   app.patch(
     `${API_PREFIX}/periods/:id`,
     {
@@ -97,7 +101,7 @@ export function registerPeriods(root: FastifyInstance, db: Database): void {
     },
     async (request) => {
       const auth = requireAuth(request);
-      const { status, version } = request.body;
+      const { status, version, reason } = request.body;
       return withTenant(db, auth.tenantId, async (tx) => {
         const target = eq(periods.id, request.params.id);
         const [before] = await tx.select().from(periods).where(target).for('no key update');
@@ -114,7 +118,7 @@ export function registerPeriods(root: FastifyInstance, db: Database): void {
           entity: 'periods',
           entityId: before.id,
           before: { status: before.status },
-          after: { status },
+          after: { status, ...(reason && { reason }) },
         });
         return after;
       });
