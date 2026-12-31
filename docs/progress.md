@@ -20,7 +20,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 ## Phase 2: Accounting core
 
 - [x] T10 Accounts, system roles, tax codes, payment methods
-- [ ] T11 Journal tables, numbering, database guardrails
+- [x] T11 Journal tables, numbering, database guardrails
 - [ ] T12 Posting engine and reversals
 - [ ] T13 Signup and tenant provisioning
 - [ ] T14 Periods, manual journals, expenses, cash transfers, capital and drawings
@@ -89,6 +89,11 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T10**: control accounts take no sub-accounts, because entries there would break the match with detail records. An account keeps its type and parent. A tax code keeps its rate, and a payment method its kind and account, because past documents refer to them.
 - **T10, for T13**: signup calls `createAccountingSetup`. New companies start with a 0% tax code only.
 - **T10, for T35**: `account_roles` blocks deleting accounts, so deleting a tenant must remove its roles first.
+- **T11**: a source can have only one journal entry. The architecture also puts the rule version in that unique key; it was left out, because a source could then be posted twice after the rules change.
+- **T11, for T12**: a sale's revenue and cost lines go into one entry. Only the posting engine may insert into the journal tables; restrict their Drizzle definitions by lint, as for `@pos/db/platform`.
+- **T11, for T16**: add `customer_id` and `supplier_id` to `journal_lines` together with their foreign keys.
+- **T11, for T17**: use `forbid_change()` on stock movements.
+- **T11, for T35**: triggers stop even the table owner from deleting journals. Deleting a tenant needs a reviewed way around them.
 - **T13**: signup must handle an email that already has a user row with status `invited`.
 - **T13**: until signup exists, accounts can only be created directly in the database.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
