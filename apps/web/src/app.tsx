@@ -2,7 +2,13 @@ import { can } from '@pos/shared';
 import { useState } from 'react';
 import { Link, Outlet, Route, Routes } from 'react-router';
 import { Accounts, PaymentMethods, TaxCodes } from './accounting-setup.tsx';
-import { AcceptInvitation, ForgotPassword, ResetPassword } from './email-links.tsx';
+import {
+  AcceptInvitation,
+  CreateCompany,
+  ForgotPassword,
+  ResetPassword,
+  SignUp,
+} from './email-links.tsx';
 import { SessionGate, useSession } from './session.tsx';
 import { Users } from './users.tsx';
 
@@ -58,6 +64,8 @@ export function App() {
     <Routes>
       <Route path="forgot-password" element={<ForgotPassword />} />
       <Route path="reset-password" element={<ResetPassword />} />
+      <Route path="signup" element={<SignUp />} />
+      <Route path="create-company" element={<CreateCompany />} />
       <Route path="accept-invitation" element={<AcceptInvitation />} />
       <Route element={<SessionGate><Layout /></SessionGate>}>
         <Route index element={<Home />} />

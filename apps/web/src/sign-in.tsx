@@ -49,6 +49,7 @@ export function Login({ onDone }: Pick<Step, 'onDone'>) {
         <button disabled={busy}>Sign in</button>
       </form>
       <Link to="/forgot-password">Forgot your password?</Link>
+      <Link to="/signup">Create a company</Link>
     </Page>
   );
 }
@@ -203,7 +204,12 @@ export function ChooseCompany({
     });
   return (
     <Page title="Choose a company" error={error}>
-      {tenants.length === 0 && <p>Your account has no company. Ask an owner to invite you.</p>}
+      {tenants.length === 0 && (
+        <p>
+          Your account has no company. Ask an owner to invite you, or{' '}
+          <Link to="/signup">create a company</Link>.
+        </p>
+      )}
       {tenants.map(({ id, name }) => (
         <button key={id} type="button" disabled={busy} onClick={() => void choose(id)}>
           {name}

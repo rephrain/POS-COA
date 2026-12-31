@@ -320,3 +320,37 @@ test('offers only accounts that fit the payment kind', async () => {
   const options = [...screen.getByLabelText<HTMLSelectElement>('Account').options];
   expect(options.map(({ value }) => value)).toEqual([bank.id, child.id, grandchild.id]);
 });
+
+test('creates a company from the link in the email', async () => {
+  const details = { email: 'a@example.com', needsPassword: true };
+  const fetch = open('/create-company#abc', Response.json(details), noContent());
+  await screen.findByRole('heading', { name: 'Create a company' });
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  expect(screen.getByLabelText<HTMLSelectElement>('Time zone').value).toBe(here);
+  type('Company name', 'Toko Maju');
+  type('Time zone', 'Asia/Jakarta');
+  const decimals = () => screen.getByLabelText<HTMLSelectElement>('Amounts look like').value;
+  expect(decimals()).toBe('0');
+  type('Currency', 'USD');
+  expect(decimals()).toBe('2');
+  type('Currency', 'IDR');
+  type('New password', 'a new long password');
+  await click('Create company');
+  expect(await screen.findByRole('heading', { name: 'Toko Maju is ready' })).toBeTruthy();
+  const company = { name: 'Toko Maju', timezone: 'Asia/Jakarta', currency: 'IDR', decimals: 0 };
+  const body = { token: 'abc', password: 'a new long password', company };
+  expect(fetch.mock.lastCall?.[1].body).toBe(JSON.stringify(body));
+});
+
+test('someone with an account creates a company without a password', async () => {
+  const details = { email: 'a@example.com', needsPassword: false };
+  open('/create-company#abc', Response.json(details));
+  await screen.findByLabelText('Company name');
+  expect(screen.queryByLabelText('New password')).toBeNull();
+});
+
+test('a signup link that no longer works offers a new one', async () => {
+  open('/create-company#abc', failure(422, 'x'));
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Send a new link' })).toBeTruthy();
+});

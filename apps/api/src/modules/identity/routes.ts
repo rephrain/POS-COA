@@ -26,6 +26,7 @@ import {
   revokeUserSessions,
   type Session,
 } from './sessions.ts';
+import { registerSignup } from './signup.ts';
 import { registerUsers } from './users.ts';
 import { base32, matchTotp, newTotpSecret, openSecret, sealSecret, totpUri } from './totp.ts';
 
@@ -294,4 +295,5 @@ export async function registerIdentity(
 
   registerPasswordReset(root, options);
   registerUsers(root, options);
+  registerSignup(root, options);
 }

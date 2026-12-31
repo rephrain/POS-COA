@@ -76,7 +76,7 @@ export const userTokens = pgTable('user_tokens', {
   id: id(),
   createdAt: createdAt(),
   userId: uuid('user_id').notNull(),
-  purpose: text({ enum: ['password_reset', 'invitation'] }).notNull(),
+  purpose: text({ enum: ['password_reset', 'invitation', 'signup'] }).notNull(),
   tokenHash: bytea('token_hash').notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),

@@ -20,7 +20,7 @@ import { idParams, requireAuth } from '../../access.ts';
 import { writeAudit } from '../../audit.ts';
 import { AppError, assertVersion } from '../../errors.ts';
 import { toPage } from '../../list.ts';
-import { hashPassword } from './password.ts';
+import { activateUser } from './password.ts';
 import { RateLimiter } from './rate-limit.ts';
 import type { IdentityOptions } from './routes.ts';
 import { findToken, issueToken, useToken } from './tokens.ts';
@@ -299,17 +299,7 @@ export function registerUsers(
         if (user.status === 'disabled') {
           throw new AppError('forbidden', 'This account is disabled');
         }
-        if (user.status === 'invited') {
-          if (!password) throw new AppError('validation', 'Choose a password');
-          const passwordHash = await hashPassword(password);
-          await tx
-            .update(users)
-            .set({ passwordHash, status: 'active' })
-            .where(eq(users.id, user.id));
-        } else if (password) {
-          // An invitation must never change the password of an existing account.
-          throw new AppError('validation', 'You already have a password. Sign in with it');
-        }
+        await activateUser(tx, user, password);
         const [membership] = await tx
           .insert(memberships)
           .values({ tenantId, userId: user.id, role: used.role, createdBy: used.createdBy })

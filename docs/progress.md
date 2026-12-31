@@ -22,7 +22,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T10 Accounts, system roles, tax codes, payment methods
 - [x] T11 Journal tables, numbering, database guardrails
 - [x] T12 Posting engine and reversals
-- [ ] T13 Signup and tenant provisioning
+- [x] T13 Signup and tenant provisioning
 - [ ] T14 Periods, manual journals, expenses, cash transfers, capital and drawings
 
 ## Phase 3: Catalog and inventory
@@ -87,7 +87,6 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T10**: `/tax-codes` and `/payment-methods` were added; the spec lists their tables and screens but no endpoints. Every role can read them, because items and sales use them. Owners and accountants change them.
 - **T10**: contra accounts (drawings, sales returns, sales discounts) are stored as `equity` or `revenue` and simply carry a debit balance. Reports must show them that way.
 - **T10**: control accounts take no sub-accounts, because entries there would break the match with detail records. An account keeps its type and parent. A tax code keeps its rate, and a payment method its kind and account, because past documents refer to them.
-- **T10, for T13**: signup calls `createAccountingSetup`. New companies start with a 0% tax code only.
 - **T10, for T35**: `account_roles` blocks deleting accounts, so deleting a tenant must remove its roles first.
 - **T11**: a source can have only one journal entry. The architecture also puts the rule version in that unique key; it was left out, because a source could then be posted twice after the rules change.
 - **T12**: documents call `post` and `reverse` in `modules/accounting/posting`, with amounts already rounded by `roundMoney`. The engine refuses finer amounts instead of rounding, so the document and the journal cannot differ.
@@ -97,7 +96,9 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T11, for T16**: add `customer_id` and `supplier_id` to `journal_lines` together with their foreign keys.
 - **T11, for T17**: use `forbid_change()` on stock movements.
 - **T11, for T35**: triggers stop even the table owner from deleting journals. Deleting a tenant needs a reviewed way around them.
-- **T13**: signup must handle an email that already has a user row with status `invited`.
-- **T13**: until signup exists, accounts can only be created directly in the database.
+- **T13**: signup first sends a link to the email address (valid 1 day), then creates the company from it. Otherwise someone could register another person's address and receive their later invitations. Endpoints added: `/signup/lookup` and `/signup/complete`.
+- **T13**: `provisionTenant` creates everything in one transaction. T15 adds the warehouse and register there. Number sequences start by themselves with the first document.
+- **T13, for T14**: a new company has one open period, the current month. Until T14 adds periods, nothing can be posted after that month ends.
+- **T13, open**: the spec has a company settings screen, but no task or endpoint for it. It is needed for the cash rounding step (T24) and the go-live date (T19).
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.
