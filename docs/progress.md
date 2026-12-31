@@ -52,7 +52,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 ## Phase 6: Reports and automation
 
-- [ ] T31 Ledger, trial balance, P&L, balance sheet
+- [x] T31 Ledger, trial balance, P&L, balance sheet
 - [ ] T32 Cash flow, aging, stock and summary reports, CSV
 - [ ] T33 Tax settlement, year-end close, opening invoices and bills
 - [ ] T34 Reconciliation, reorder, period jobs and alerts
@@ -107,7 +107,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
   - Left out of T19: clearing and locking Opening Balance Equity; stock taken by the owner or given away; freight-in.
   - Before T21: tax that cannot be credited goes into cost; tax invoice number and status; the claim deadline.
   - Before T27 to T30: drawer differences per cashier; matching each payout to Clearing.
-  - Before T31: PPV within cost of sales; net sales below discounts; reporting standard, with a bad-debt allowance and inventory write-downs if SAK EP.
+  - After T31: the reporting standard, with a bad-debt allowance and inventory write-downs if SAK EP. The reports name no standard. Net sales and PPV in cost of sales are done.
   - Before T33: no reopening after the tax return is filed; settle only the input tax claimed.
   - No task yet: second approval above an amount, limits on manual posting to 3200 and 3900, equity accounts for a PT, regional restaurant tax.
 - **PPN settings, approved 2026-12-31** (migration `0012`, before T15): tax codes have a taxable base as a fraction, and the company has PPN registration dates. The dates are on the Tax codes screen, because there is no company settings screen yet. Owners change them; everyone can read them.
@@ -232,3 +232,8 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T30**: lock order: shift, sale, customer, then items and stock as before.
 - **T30, open**: ask the accountant whether a debt that is paid after its year was closed may be recovered by reversing the write-off, and how output tax on bad debts is treated. Bad debt now posts the whole open amount, including tax.
 - **T30, for T33**: `sales.is_opening` still has to be added.
+- **T31**: reports are in `modules/reporting`. They read journal lines only, with plain SQL, and store nothing. The server decides the layout, so the CSV of T32 can use the same functions. `format=csv` is not there yet.
+- **T31**: an account belongs to the group of its role, or of the nearest account above it with a role. Revenue without a sales role is other income, and expenses without a cost role are expenses. Interest and income tax are ordinary expenses, because their accounts have no role.
+- **T31**: Profit and Loss leaves out entries with `is_closing`; all other reports include them. T33 must set `is_closing` on the year-end entry and move revenue, expenses and drawings into Retained Earnings. `reports.test.ts` checks this with a hand-made closing entry.
+- **T31**: the year is the calendar year. The Balance Sheet shows results of earlier years separately until they are closed.
+- **T31**: ledger balances are positive on the normal side of the account type, so contra accounts are negative. Its lines and totals come from one statement.

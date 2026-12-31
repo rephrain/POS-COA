@@ -15,7 +15,11 @@ import { createTenant, createTestDatabase } from '@pos/db/testing';
 import {
   Decimal,
   type CustomerReceipt,
+  type BalanceSheet,
   type Invoice,
+  type ProfitAndLoss,
+  type ReportSection,
+  type TrialBalance,
   type MoneyEntry,
   type Role,
   type Sale,
@@ -296,6 +300,38 @@ test('the full golden scenario', async () => {
   const closed = await ok<Shift>(send('POST', `shifts/${shift}/close`, { countedCash: '545500', version: 1 }));
   expect(plain(closed.expectedCash ?? undefined)).toBe('545500');
   expect(await ledger()).toEqual(books);
+
+  // The reports, with the figures worked out by hand from the trial balance of the plan.
+  const trial = await ok<TrialBalance>(send('GET', `reports/trial-balance?to=${today}`));
+  expect(trial.accounts.map(({ name, debit, credit }) => [name, plain(debit), plain(credit)])).toEqual([
+    ['Cash on Hand', '545500', '0'],
+    ['Inventory', '36000', '0'],
+    ['Accounts Payable', '0', '320000'],
+    ['Output Tax', '0', '49595'],
+    ['Sales Revenue', '0', '519950'],
+    ['Sales Returns', '20000', '0'],
+    ['Sales Discounts', '4000', '0'],
+    ['Cost of Goods Sold', '276000', '0'],
+    ['Purchase Price Variance', '8000', '0'],
+    ['Cash Rounding', '45', '0'],
+  ]);
+  expect([trial.debit, trial.credit].map(plain)).toEqual(['889545', '889545']);
+
+  const amounts = ({ accounts: listed, total }: ReportSection) => [...listed.map(({ amount }) => plain(amount)), plain(total)];
+  const profit = await ok<ProfitAndLoss>(send('GET', `reports/profit-and-loss?from=${today}&to=${today}`));
+  expect(amounts(profit.netSales)).toEqual(['519950', '-20000', '-4000', '495950']);
+  expect(amounts(profit.costOfSales)).toEqual(['276000', '8000', '284000']);
+  expect(plain(profit.grossProfit)).toBe('211950');
+  expect(amounts(profit.otherIncome)).toEqual(['0']);
+  expect(amounts(profit.expenses)).toEqual(['45', '45']);
+  expect(plain(profit.netProfit)).toBe('211905');
+
+  const sheet = await ok<BalanceSheet>(send('GET', `reports/balance-sheet?to=${today}`));
+  expect(amounts(sheet.assets)).toEqual(['545500', '36000', '581500']);
+  expect(amounts(sheet.liabilities)).toEqual(['320000', '49595', '369595']);
+  expect(amounts(sheet.equity)).toEqual(['0']);
+  expect([sheet.earlierEarnings, sheet.currentYearEarnings, sheet.totalEquity].map(plain)).toEqual(['0', '211905', '211905']);
+  expect(plain(sheet.totalLiabilitiesAndEquity)).toBe('581500');
 });
 
 // --- Selling on credit

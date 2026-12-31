@@ -172,7 +172,7 @@ People still have to count physical stock, approve returns and reversals, confir
 All financial reports read from journal lines only.
 • General Ledger and Journal
 • Trial Balance
-• Profit and Loss
+• Profit and Loss: sales less returns and discounts give net sales; less cost of sales (goods sold, price variance, shrinkage) gives gross profit
 • Balance Sheet, including current-year earnings
 • Cash Flow (direct method, from cash and bank lines)
 • Inventory valuation and stock card
