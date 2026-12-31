@@ -13,7 +13,7 @@ import {
 } from 'fastify-type-provider-zod';
 import { registerAccess } from './access.ts';
 import { AppError } from './errors.ts';
-import { registerIdentity } from './modules/identity/routes.ts';
+import { registerIdentity, type IdentityOptions } from './modules/identity/routes.ts';
 import type { Session } from './modules/identity/sessions.ts';
 
 export interface Auth {
@@ -37,6 +37,8 @@ interface Options {
   secretKey: Buffer;
   /** Turn off only for local HTTP. */
   secureCookies?: boolean;
+  mailer: IdentityOptions['mailer'];
+  publicUrl: string;
   /** Directory of the built web app. Omit to serve only the API. */
   webRoot?: string;
   logger?: boolean;
@@ -46,6 +48,8 @@ export async function buildApp({
   db,
   secretKey,
   secureCookies = true,
+  mailer,
+  publicUrl,
   webRoot,
   logger = false,
 }: Options) {
@@ -104,7 +108,7 @@ export async function buildApp({
     },
   );
 
-  await registerIdentity(app, { db, secretKey, secureCookies });
+  await registerIdentity(app, { db, secretKey, secureCookies, mailer, publicUrl });
 
   return app;
 }

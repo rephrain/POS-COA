@@ -4,6 +4,7 @@ import {
   boolean,
   customType,
   date,
+  integer,
   numeric,
   pgTable,
   smallint,
@@ -37,13 +38,13 @@ export const users = pgTable('users', {
   id: id(),
   createdAt: createdAt(),
   email: text().notNull(),
-  passwordHash: text('password_hash').notNull(),
+  passwordHash: text('password_hash'),
   totpSecret: bytea('totp_secret'),
   totpEnabledAt: timestamp('totp_enabled_at', { withTimezone: true }),
   totpLastStep: bigint('totp_last_step', { mode: 'number' }),
   recoveryCodeHashes: byteaArray('recovery_code_hashes').notNull().default([]),
   isPlatformAdmin: boolean('is_platform_admin').notNull().default(false),
-  status: text({ enum: ['active', 'disabled'] }).notNull().default('active'),
+  status: text({ enum: ['invited', 'active', 'disabled'] }).notNull().default('active'),
 });
 
 export const memberships = pgTable('memberships', {
@@ -54,6 +55,7 @@ export const memberships = pgTable('memberships', {
   userId: uuid('user_id').notNull(),
   role: text({ enum: ['owner', 'accountant', 'manager', 'cashier'] }).notNull(),
   active: boolean().notNull().default(true),
+  version: integer().notNull().default(1),
 });
 
 export const sessions = pgTable('sessions', {
@@ -68,4 +70,17 @@ export const sessions = pgTable('sessions', {
   pendingRecoveryCodes: byteaArray('pending_recovery_codes'),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
+});
+
+export const userTokens = pgTable('user_tokens', {
+  id: id(),
+  createdAt: createdAt(),
+  userId: uuid('user_id').notNull(),
+  purpose: text({ enum: ['password_reset', 'invitation'] }).notNull(),
+  tokenHash: bytea('token_hash').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  tenantId: uuid('tenant_id'),
+  role: text({ enum: ['owner', 'accountant', 'manager', 'cashier'] }),
+  createdBy: uuid('created_by'),
 });

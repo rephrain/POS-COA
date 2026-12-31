@@ -4,13 +4,14 @@ import { idempotencyHeadersSchema } from '@pos/shared';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { z } from 'zod';
-import { buildApp, type Auth } from '../src/app.ts';
+import type { Auth } from '../src/app.ts';
 import { AppError } from '../src/errors.ts';
 import { runOnce } from '../src/idempotency.ts';
+import { createApp } from './helpers.ts';
 
 const URL = '/api/v1/test/post';
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
-let app: Awaited<ReturnType<typeof buildApp>>;
+let app: Awaited<ReturnType<typeof createApp>>;
 let auth: Auth | null;
 let failNext = false;
 
@@ -19,7 +20,7 @@ beforeAll(async () => {
   await database.owner.query(`
     CREATE TABLE posted (id serial, amount numeric(19,4));
     GRANT ALL ON posted, posted_id_seq TO pos_app`);
-  app = await buildApp({ db: database.db, secretKey: Buffer.alloc(32) });
+  app = await createApp(database.db);
   // Stands in for the session lookup.
   app.addHook('onRequest', (request, _reply, done) => {
     request.auth = auth;

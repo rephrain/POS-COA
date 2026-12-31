@@ -1,6 +1,9 @@
+import { can } from '@pos/shared';
 import { useState } from 'react';
 import { Link, Outlet, Route, Routes } from 'react-router';
+import { AcceptInvitation, ForgotPassword, ResetPassword } from './email-links.tsx';
 import { SessionGate, useSession } from './session.tsx';
+import { Users } from './users.tsx';
 
 function Layout() {
   const { email, tenant, signOut } = useSession();
@@ -8,7 +11,8 @@ function Layout() {
   return (
     <>
       <header>
-        <Link to="/">{tenant.name}</Link>
+        <Link to="/" className="brand">{tenant.name}</Link>
+        {can(tenant.role, 'administer') && <Link to="/users">Users</Link>}
         <span>{email}</span>
         <button type="button" onClick={() => { signOut().catch(() => { setFailed(true); }); }}>
           Sign out
@@ -43,13 +47,15 @@ function NotFound() {
 
 export function App() {
   return (
-    <SessionGate>
-      <Routes>
-        <Route element={<Layout />}>
-          <Route index element={<Home />} />
-          <Route path="*" element={<NotFound />} />
-        </Route>
-      </Routes>
-    </SessionGate>
+    <Routes>
+      <Route path="forgot-password" element={<ForgotPassword />} />
+      <Route path="reset-password" element={<ResetPassword />} />
+      <Route path="accept-invitation" element={<AcceptInvitation />} />
+      <Route element={<SessionGate><Layout /></SessionGate>}>
+        <Route index element={<Home />} />
+        <Route path="users" element={<Users />} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
   );
 }

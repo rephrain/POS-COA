@@ -1,9 +1,8 @@
 import { memberships, sessions, users } from '@pos/db/platform';
-import { createTenant, createTestDatabase } from '@pos/db/testing';
-import { sessionSchema, totpSetupSchema } from '@pos/shared';
+import { createTestDatabase } from '@pos/db/testing';
+import { sessionSchema, totpSetupSchema, type Role } from '@pos/shared';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
-import { buildApp } from '../src/app.ts';
 import { hashPassword, verifyPassword } from '../src/modules/identity/password.ts';
 import {
   base32,
@@ -12,20 +11,17 @@ import {
   sealSecret,
   totpCode,
 } from '../src/modules/identity/totp.ts';
+import { createApp, createUser as createUserIn, PASSWORD, SECRET_KEY as key } from './helpers.ts';
 
-const PASSWORD = 'correct horse battery';
-const key = Buffer.alloc(32, 7);
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
-let app: Awaited<ReturnType<typeof buildApp>>;
-let passwordHash: string;
+let app: Awaited<ReturnType<typeof createApp>>;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  passwordHash = await hashPassword(PASSWORD);
 });
 // A fresh app per test starts with empty rate limits.
 beforeEach(async () => {
-  app = await buildApp({ db: database.db, secretKey: key });
+  app = await createApp(database.db);
   app.get('/api/v1/test/auth', { config: { access: 'public' } }, (request) => ({ auth: request.auth }));
 });
 afterEach(async () => {
@@ -34,14 +30,7 @@ afterEach(async () => {
 });
 afterAll(() => database.close());
 
-type Role = 'owner' | 'cashier';
-
-async function createUser(role: Role = 'cashier') {
-  const { tenantId, userId } = await createTenant(database.db);
-  await database.db.update(users).set({ passwordHash }).where(eq(users.id, userId));
-  await database.db.update(memberships).set({ role }).where(eq(memberships.userId, userId));
-  return { tenantId, userId, email: `${userId}@example.com` };
-}
+const createUser = (role?: Role) => createUserIn(database.db, role);
 
 /** Sends requests like one browser: it keeps the session cookie. */
 function browser() {
@@ -408,6 +397,7 @@ test('a sealed secret opens only for its own user', () => {
 });
 
 test('password hashes are salted argon2id', async () => {
+  const passwordHash = await hashPassword(PASSWORD);
   expect(passwordHash).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
   expect(await hashPassword(PASSWORD)).not.toBe(passwordHash);
   expect(await verifyPassword(PASSWORD, passwordHash)).toBe(true);

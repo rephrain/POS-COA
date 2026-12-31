@@ -1,8 +1,8 @@
-import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '@pos/db';
 import { memberships, sessions, tenants, users } from '@pos/db/platform';
 import type { SessionState } from '@pos/shared';
 import { and, asc, eq, gt, isNull, ne, sql } from 'drizzle-orm';
+import { hashToken, newToken } from './tokens.ts';
 
 export interface Session {
   id: string;
@@ -12,8 +12,6 @@ export interface Session {
   recovered: boolean;
   state: SessionState;
 }
-
-const hashToken = (token: string) => createHash('sha256').update(token).digest();
 
 function activeTenants(db: Database, userId: string) {
   return db
@@ -26,12 +24,12 @@ function activeTenants(db: Database, userId: string) {
 
 /** Starts a session and returns its token. Only a hash is stored. */
 export async function createSession(db: Database, userId: string): Promise<string> {
-  const token = randomBytes(32).toString('base64url');
+  const { token, tokenHash } = newToken();
   const available = await activeTenants(db, userId);
   await db.insert(sessions).values({
     userId,
     tenantId: available.length === 1 ? (available[0]?.id ?? null) : null,
-    tokenHash: hashToken(token),
+    tokenHash,
     expiresAt: sql`now() + interval '12 hours'`,
   });
   return token;
@@ -93,17 +91,19 @@ export async function loadSession(db: Database, token: string): Promise<Session 
   };
 }
 
-export async function revokeOtherSessions(
+/** Ends all sessions of a user, except the one to keep if given. */
+export async function revokeUserSessions(
   tx: Pick<Database, 'update'>,
-  session: Session,
+  userId: string,
+  keepId?: string,
 ): Promise<void> {
   await tx
     .update(sessions)
     .set({ revokedAt: sql`now()` })
     .where(
       and(
-        eq(sessions.userId, session.userId),
-        ne(sessions.id, session.id),
+        eq(sessions.userId, userId),
+        keepId ? ne(sessions.id, keepId) : undefined,
         isNull(sessions.revokedAt),
       ),
     );

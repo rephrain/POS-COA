@@ -2,15 +2,15 @@ import { createTestDatabase } from '@pos/db/testing';
 import { errorSchema } from '@pos/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { z } from 'zod';
-import { buildApp } from '../src/app.ts';
 import { AppError } from '../src/errors.ts';
+import { createApp } from './helpers.ts';
 
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
-let app: Awaited<ReturnType<typeof buildApp>>;
+let app: Awaited<ReturnType<typeof createApp>>;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  app = await buildApp({ db: database.db, secretKey: Buffer.alloc(32) });
+  app = await createApp(database.db);
   const config = { access: 'public' } as const;
   const schema = { body: z.object({ name: z.string() }) };
   app.post('/api/v1/test/echo', { config, schema }, (request) => request.body);

@@ -4,9 +4,10 @@ import { createTenant, createTestDatabase } from '@pos/db/testing';
 import { PERMISSIONS, roleSchema, type Permission, type Role } from '@pos/shared';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Access } from '../src/access.ts';
-import { buildApp, type Auth } from '../src/app.ts';
+import type { Auth } from '../src/app.ts';
 import { writeAudit } from '../src/audit.ts';
 import type { Session } from '../src/modules/identity/sessions.ts';
+import { createApp } from './helpers.ts';
 
 // Typed by hand from the table in docs/spec.md. Do not derive it from the code.
 //                      owner  accountant  manager  cashier
@@ -25,13 +26,13 @@ const ROLES: Role[] = ['owner', 'accountant', 'manager', 'cashier'];
 const permissions = Object.keys(PERMISSIONS) as Permission[];
 
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
-let app: Awaited<ReturnType<typeof buildApp>>;
+let app: Awaited<ReturnType<typeof createApp>>;
 let auth: Auth | null;
 let session: Session | null;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  app = await buildApp({ db: database.db, secretKey: Buffer.alloc(32) });
+  app = await createApp(database.db);
   // Stands in for the session lookup, which identity.test.ts covers.
   app.addHook('onRequest', (request, _reply, done) => {
     request.auth = auth;
@@ -115,7 +116,7 @@ test('platform routes refuse company owners and administrators without two-facto
 });
 
 test('access is refused before the request body is checked', async () => {
-  const other = await buildApp({ db: database.db, secretKey: Buffer.alloc(32) });
+  const other = await createApp(database.db);
   other.post('/api/v1/test/post', { config: { access: 'administer' } }, () => ({ ok: true }));
   const response = await other.inject({
     method: 'POST',
@@ -128,7 +129,7 @@ test('access is refused before the request body is checked', async () => {
 });
 
 test('a route without an access rule cannot be registered', async () => {
-  const other = await buildApp({ db: database.db, secretKey: Buffer.alloc(32) });
+  const other = await createApp(database.db);
   expect(() => other.get('/api/v1/test/open', () => 'data')).toThrow('must declare config.access');
   await other.close();
 });

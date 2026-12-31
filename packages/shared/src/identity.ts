@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { listQuerySchema } from './api.ts';
 
 export const roleSchema = z.enum(['owner', 'accountant', 'manager', 'cashier']);
 
@@ -35,3 +36,47 @@ export const sessionSchema = z.object({
   tenants: z.array(tenantSchema),
 });
 export type SessionState = z.infer<typeof sessionSchema>;
+
+const emailSchema = loginSchema.shape.email;
+export const newPasswordSchema = z.string().min(12, 'Use at least 12 characters').max(200);
+const linkTokenSchema = z.string().min(1).max(200);
+
+export const requestPasswordResetSchema = z.object({ email: emailSchema });
+export const resetPasswordSchema = z.object({ token: linkTokenSchema, password: newPasswordSchema });
+
+export const inviteSchema = z.object({ email: emailSchema, role: roleSchema });
+export const lookUpInvitationSchema = z.object({ token: linkTokenSchema });
+export const invitationDetailsSchema = z.object({
+  company: z.string(),
+  email: z.string(),
+  /** False when the person already has an account and only joins another company. */
+  needsPassword: z.boolean(),
+});
+export const acceptInvitationSchema = z.object({
+  token: linkTokenSchema,
+  password: newPasswordSchema.optional(),
+});
+
+/** People are listed by email, so date filters do not apply. */
+export const peopleQuerySchema = listQuerySchema.omit({ from: true, to: true });
+
+export const invitationSchema = z.object({
+  id: z.uuid(),
+  email: z.string(),
+  role: roleSchema,
+  expiresAt: z.iso.datetime(),
+});
+export const memberSchema = z.object({
+  id: z.uuid(),
+  email: z.string(),
+  role: roleSchema,
+  active: z.boolean(),
+  version: z.number().int(),
+});
+export type Member = z.infer<typeof memberSchema>;
+
+export const updateMemberSchema = z.object({
+  role: roleSchema,
+  active: z.boolean(),
+  version: z.number().int(),
+});

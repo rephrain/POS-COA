@@ -22,10 +22,10 @@ export async function hashPassword(password: string): Promise<string> {
 const decoy = hashPassword(randomBytes(16).toString('hex'));
 
 /** Without a hash it does the same work and fails, so timing does not reveal which emails exist. */
-export async function verifyPassword(password: string, hash: string | undefined): Promise<boolean> {
+export async function verifyPassword(password: string, hash: string | null | undefined): Promise<boolean> {
   const [, memory, passes, parallelism, nonce, tag] = FORMAT.exec(hash ?? (await decoy)) ?? [];
   if (!nonce || !tag) throw new Error('Stored password hash is not valid');
   const cost = { memory: Number(memory), passes: Number(passes), parallelism: Number(parallelism) };
   const actual = await derive(password, Buffer.from(nonce, 'base64'), cost);
-  return timingSafeEqual(actual, Buffer.from(tag, 'base64')) && hash !== undefined;
+  return timingSafeEqual(actual, Buffer.from(tag, 'base64')) && hash != null;
 }

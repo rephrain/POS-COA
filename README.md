@@ -11,7 +11,7 @@ Needs only Docker. Opens on http://localhost:3000.
 docker compose -f deploy/compose.yaml up --build --detach --wait
 ```
 
-Set `APP_PORT` if port 3000 is taken. `docker compose -f deploy/compose.yaml down` stops it and keeps the data.
+Emails are not sent; read them at http://localhost:8025. Set `APP_PORT` or `MAIL_PORT` if a port is taken. `docker compose -f deploy/compose.yaml down` stops it and keeps the data.
 
 ## Work on it
 

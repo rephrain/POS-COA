@@ -15,7 +15,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T06 Login, sessions, TOTP, rate limit
 - [x] T07 Role permissions and audit log
 - [x] T08 Automatic isolation test over all tenant tables
-- [ ] T09 Users, invitations, password reset, email
+- [x] T09 Users, invitations, password reset, email
 
 ## Phase 2: Accounting core
 
@@ -81,6 +81,10 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T07, for T27**: "own shift" depends on the record, so the shift and sales routes must check it in addition to `sell`.
 - **T08**: `packages/db/test/tenant-tables.test.ts` finds every table by itself and tries to cross tenants on it. A table is exempt only if listed in `PLATFORM_TABLES`; review any addition there like a policy change.
 - **T08, for T34**: pg-boss creates its own schema, which this test will report. Decide then how to exempt it.
+- **T09**: endpoints added beyond the spec: `/password-reset/confirm`, `/invitations/lookup`, `/invitations/accept` and `/invitations/{id}/cancel`. Status 503 means an email could not be sent.
+- **T09**: invitation links last 7 days and reset links 1 hour. Passwords need at least 12 characters. `user_tokens` was added to `PLATFORM_TABLES`, because a link is opened before a company is known.
+- **T09, for T34**: emails are sent directly by the app and not retried. Move them to the job queue when it exists.
+- **T13**: signup must handle an email that already has a user row with status `invited`.
 - **T13**: until signup exists, accounts can only be created directly in the database.
-- **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset.
+- **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

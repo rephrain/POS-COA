@@ -6,10 +6,11 @@ import type { ClientBase } from 'pg';
  */
 export const PLATFORM_TABLES = new Set([
   'public.schema_migrations', // Not readable by the app.
-  'public.tenants', // These four are read at sign-in, before a tenant is known.
+  'public.tenants', // These five are read before a tenant is known.
   'public.users',
   'public.memberships',
   'public.sessions',
+  'public.user_tokens',
 ]);
 
 const POLICY = "(tenant_id = (current_setting('app.tenant_id'::text))::uuid)";

@@ -1,42 +1,14 @@
 import { sessionSchema, totpSetupSchema, type SessionState } from '@pos/shared';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
+import { Link } from 'react-router';
 import { encode } from 'uqr';
 import type { z } from 'zod';
-import { api, ApiRequestError } from './api.ts';
+import { api } from './api.ts';
+import { Page, useAction } from './form.tsx';
 
 interface Step {
   onDone: (session: SessionState) => void;
   onSignOut: () => Promise<void>;
-}
-
-/** Runs one request at a time and keeps its error message. */
-function useAction() {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const run = async (work: () => Promise<void>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await work();
-    } catch (cause) {
-      setError(
-        cause instanceof ApiRequestError ? cause.message : 'Cannot reach the server. Try again.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, error, run };
-}
-
-function Page({ title, error, children }: { title: string; error: string | null; children: ReactNode }) {
-  return (
-    <main className="narrow">
-      <h1>{title}</h1>
-      {children}
-      {error && <p role="alert">{error}</p>}
-    </main>
-  );
 }
 
 function SignOutButton({ onSignOut }: Pick<Step, 'onSignOut'>) {
@@ -76,6 +48,7 @@ export function Login({ onDone }: Pick<Step, 'onDone'>) {
         </label>
         <button disabled={busy}>Sign in</button>
       </form>
+      <Link to="/forgot-password">Forgot your password?</Link>
     </Page>
   );
 }

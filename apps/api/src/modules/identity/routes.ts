@@ -14,22 +14,28 @@ import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { AppError } from '../../errors.ts';
+import type { Mailer } from '../../mail.ts';
+import { registerPasswordReset } from './password-reset.ts';
 import { verifyPassword } from './password.ts';
 import { RateLimiter } from './rate-limit.ts';
 import { hashRecoveryCode, newRecoveryCodes } from './recovery.ts';
 import {
   createSession,
   loadSession,
-  revokeOtherSessions,
   revokeSession,
+  revokeUserSessions,
   type Session,
 } from './sessions.ts';
+import { registerUsers } from './users.ts';
 import { base32, matchTotp, newTotpSecret, openSecret, sealSecret, totpUri } from './totp.ts';
 
-interface Options {
+export interface IdentityOptions {
   db: Database;
   secretKey: Buffer;
   secureCookies: boolean;
+  mailer: Mailer;
+  /** Address of the web app for links in emails, without a trailing slash. */
+  publicUrl: string;
 }
 
 const MINUTES = 60_000;
@@ -53,8 +59,9 @@ export function requireSession(request: FastifyRequest): Session {
 
 export async function registerIdentity(
   root: FastifyInstance,
-  { db, secretKey, secureCookies }: Options,
+  options: IdentityOptions,
 ): Promise<void> {
+  const { db, secretKey, secureCookies } = options;
   const app = root.withTypeProvider<ZodTypeProvider>();
   const cookieName = secureCookies ? '__Host-session' : 'session';
   const cookieOptions = {
@@ -250,7 +257,7 @@ export async function registerIdentity(
           })
           .where(eq(sessions.id, session.id));
         // The old authenticator may be in someone else's hands.
-        if (session.recovered) await revokeOtherSessions(tx, session);
+        if (session.recovered) await revokeUserSessions(tx, userId, session.id);
       });
       codesPerUser.reset(userId);
       return currentState(request.cookies[cookieName]);
@@ -284,4 +291,7 @@ export async function registerIdentity(
       return currentState(request.cookies[cookieName]);
     },
   );
+
+  registerPasswordReset(root, options);
+  registerUsers(root, options);
 }
