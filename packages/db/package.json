@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./journal": "./src/journal.ts",
     "./platform": "./src/platform.ts",
     "./testing": "./test/test-database.ts"
   },

@@ -1,6 +1,6 @@
 import type { AccountRole, AccountType, PaymentKind } from '@pos/shared';
 import { sql } from 'drizzle-orm';
-import { boolean, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, date, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 // The SQL migrations are the source of truth. These definitions only type the queries.
 export const idempotencyKeys = pgTable('idempotency_keys', {
@@ -64,4 +64,15 @@ export const paymentMethods = pgTable('payment_methods', {
   ...masterData,
   kind: text().$type<PaymentKind>().notNull(),
   accountId: uuid('account_id').notNull(),
+});
+
+export const periods = pgTable('periods', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').notNull(),
+  version: integer().notNull().default(1),
+  startsOn: date('starts_on').notNull(),
+  endsOn: date('ends_on').notNull(),
+  status: text({ enum: ['open', 'closed'] }).notNull().default('open'),
 });

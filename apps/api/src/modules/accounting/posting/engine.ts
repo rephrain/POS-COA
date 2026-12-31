@@ -1,0 +1,194 @@
+import { accountRoles, accounts, periods, type Transaction } from '@pos/db';
+import { journalEntries, journalLines } from '@pos/db/journal';
+import { Decimal, type AccountRole } from '@pos/shared';
+import { and, asc, eq, gte, lte } from 'drizzle-orm';
+import type { Auth } from '../../../app.ts';
+import { AppError } from '../../../errors.ts';
+import { loadTenantSettings } from '../../tenancy/settings.ts';
+import {
+  buildLines,
+  RULE_VERSION,
+  type EventType,
+  type PostingEvents,
+  type Target,
+} from './rules.ts';
+
+interface ResolvedLine {
+  accountId: string;
+  debit: Decimal;
+  credit: Decimal;
+}
+
+interface Entry {
+  date: string;
+  sourceType: string;
+  sourceId: string;
+  ruleVersion: number;
+  isClosing?: boolean;
+  memo?: string | undefined;
+}
+
+/**
+ * Posts one business event, in the transaction that saves its document and stock movement.
+ * The date defaults to today in the tenant's time zone. Returns the entry ID, or null when all
+ * amounts are zero and there is nothing to post.
+ */
+export async function post<T extends EventType>(
+  tx: Transaction,
+  auth: Auth,
+  type: T,
+  event: PostingEvents[T],
+  source: { id: string; date?: string; memo?: string },
+): Promise<string | null> {
+  const built = buildLines(type, event);
+  if (built.length === 0) return null;
+
+  const settings = await loadTenantSettings(tx, auth.tenantId);
+  const resolve = await accountResolver(tx);
+  const lines = built.map(({ target, debit, credit }) => {
+    // Rounding is the job of the caller, who also stores the amount on the document.
+    if (debit.plus(credit).decimalPlaces() > settings.decimals) {
+      throw new Error(`Amounts of ${type} must be rounded to ${settings.decimals} decimals`);
+    }
+    return { accountId: resolve(target), debit, credit };
+  });
+  return insertEntry(tx, auth, lines, {
+    date: source.date ?? settings.today,
+    sourceType: type,
+    sourceId: source.id,
+    ruleVersion: RULE_VERSION,
+    memo: source.memo,
+  });
+}
+
+/**
+ * Posts the exact opposite of an event's entry. Because a source has one entry of each type, it
+ * can be reversed only once. Returns null when the event posted nothing.
+ */
+export async function reverse(
+  tx: Transaction,
+  auth: Auth,
+  type: EventType,
+  sourceId: string,
+  options: { date?: string; memo?: string } = {},
+): Promise<string | null> {
+  const [original] = await tx
+    .select()
+    .from(journalEntries)
+    .where(and(eq(journalEntries.sourceType, type), eq(journalEntries.sourceId, sourceId)));
+  if (!original) return null;
+
+  const date = options.date ?? (await loadTenantSettings(tx, auth.tenantId)).today;
+  if (date < original.entryDate) {
+    throw new AppError('business_rule', 'A reversal cannot be dated before the original', {
+      code: 'invalid_date',
+    });
+  }
+  const lines = await tx
+    .select()
+    .from(journalLines)
+    .where(eq(journalLines.entryId, original.id))
+    .orderBy(asc(journalLines.lineNo));
+  // Accounts are not checked again: a reversal must work even if one was deactivated since.
+  return insertEntry(
+    tx,
+    auth,
+    lines.map(({ accountId, debit, credit }) => ({
+      accountId,
+      debit: new Decimal(credit),
+      credit: new Decimal(debit),
+    })),
+    {
+      date,
+      sourceType: `${type}_reversal`,
+      sourceId,
+      ruleVersion: original.ruleVersion,
+      isClosing: original.isClosing,
+      memo: options.memo,
+    },
+  );
+}
+
+/** Loads the chart of accounts and returns a function that finds the account for a target. */
+async function accountResolver(tx: Transaction): Promise<(target: Target) => string> {
+  const chart = await tx
+    .select({
+      id: accounts.id,
+      name: accounts.name,
+      parentId: accounts.parentId,
+      type: accounts.type,
+      active: accounts.active,
+      role: accountRoles.role,
+    })
+    .from(accounts)
+    .leftJoin(accountRoles, eq(accountRoles.accountId, accounts.id));
+  const byId = new Map(chart.map((account) => [account.id, account]));
+  const byRole = new Map(chart.map((account) => [account.role, account.id]));
+
+  /** The role of an account, or of the nearest account above it that has one. */
+  const roleOf = (id: string | null): AccountRole | null => {
+    const account = id === null ? undefined : byId.get(id);
+    return account ? (account.role ?? roleOf(account.parentId)) : null;
+  };
+
+  return (target) => {
+    if (typeof target === 'string') {
+      const id = byRole.get(target);
+      if (!id) throw new Error(`No account has the role ${target}`);
+      return id;
+    }
+    const account = byId.get(target.accountId);
+    const role = roleOf(target.accountId);
+    const fits =
+      target.allowed === 'operating_expense'
+        ? account?.type === 'expense' && (role === null || role === 'OPEX')
+        : role !== null && target.allowed.includes(role);
+    if (!account?.active || !fits) {
+      throw new AppError(
+        'business_rule',
+        account ? `${account.name} cannot be used here` : 'The account does not exist',
+        { code: 'invalid_account' },
+      );
+    }
+    return account.id;
+  };
+}
+
+async function insertEntry(
+  tx: Transaction,
+  auth: Auth,
+  lines: ResolvedLine[],
+  { date, ...entry }: Entry,
+): Promise<string> {
+  const [period] = await tx
+    .select()
+    .from(periods)
+    .where(and(lte(periods.startsOn, date), gte(periods.endsOn, date)))
+    // Held until the entry is saved, so the period cannot close in between.
+    .for('share');
+  if (period?.status !== 'open') {
+    throw new AppError(
+      'business_rule',
+      `${date} is not in an open accounting period`,
+      { code: 'period_closed' },
+    );
+  }
+
+  const owned = { tenantId: auth.tenantId, createdBy: auth.userId };
+  const [created] = await tx
+    .insert(journalEntries)
+    .values({ ...owned, ...entry, entryDate: date, periodId: period.id })
+    .returning({ id: journalEntries.id });
+  if (!created) throw new Error('Journal entry was not created');
+  await tx.insert(journalLines).values(
+    lines.map(({ accountId, debit, credit }, index) => ({
+      ...owned,
+      entryId: created.id,
+      lineNo: index + 1,
+      accountId,
+      debit: debit.toFixed(4),
+      credit: credit.toFixed(4),
+    })),
+  );
+  return created.id;
+}

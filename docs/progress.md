@@ -21,7 +21,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 - [x] T10 Accounts, system roles, tax codes, payment methods
 - [x] T11 Journal tables, numbering, database guardrails
-- [ ] T12 Posting engine and reversals
+- [x] T12 Posting engine and reversals
 - [ ] T13 Signup and tenant provisioning
 - [ ] T14 Periods, manual journals, expenses, cash transfers, capital and drawings
 
@@ -90,7 +90,10 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T10, for T13**: signup calls `createAccountingSetup`. New companies start with a 0% tax code only.
 - **T10, for T35**: `account_roles` blocks deleting accounts, so deleting a tenant must remove its roles first.
 - **T11**: a source can have only one journal entry. The architecture also puts the rule version in that unique key; it was left out, because a source could then be posted twice after the rules change.
-- **T11, for T12**: a sale's revenue and cost lines go into one entry. Only the posting engine may insert into the journal tables; restrict their Drizzle definitions by lint, as for `@pos/db/platform`.
+- **T12**: documents call `post` and `reverse` in `modules/accounting/posting`, with amounts already rounded by `roundMoney`. The engine refuses finer amounts instead of rounding, so the document and the journal cannot differ.
+- **T12**: a sale's revenue and cost lines go into one entry. A reversal is stored as `<type>_reversal` with the same source ID, so an event can be reversed only once.
+- **T12**: chosen accounts are checked. Money must move through Cash, Bank or Clearing or their sub-accounts, as each rule allows. Expenses may use Operating Expenses, its sub-accounts, or an expense account the tenant added.
+- **T12, for the accountant**: the expected journal lines for each row of the posting table are in `apps/api/test/posting-rules.test.ts`.
 - **T11, for T16**: add `customer_id` and `supplier_id` to `journal_lines` together with their foreign keys.
 - **T11, for T17**: use `forbid_change()` on stock movements.
 - **T11, for T35**: triggers stop even the table owner from deleting journals. Deleting a tenant needs a reviewed way around them.
