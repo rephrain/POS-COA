@@ -35,7 +35,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 ## Phase 4: Purchasing
 
-- [ ] T20 Purchase orders and goods receipts
+- [x] T20 Purchase orders and goods receipts
 - [ ] T21 Supplier bills and price differences
 - [ ] T22 Supplier payments, returns and credits
 - [ ] T23 Direct cash and service purchases
@@ -143,5 +143,13 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T19**: imports only add records, and never change existing ones. The file is checked completely first; then everything is saved in one transaction, or nothing. Units, categories, tax codes and suppliers must exist. Opening stock becomes a draft.
 - **T19**: a quantity or cost such as `1.250` is refused in a file, because it can mean 1250. So are numbers that Excel shortened, such as `8,99E+12`.
 - **T19, for T33**: opening invoices, bills, tax and unbilled receipts are still to be built. Date them with `openingDate`. An overdrawn bank account needs a manual journal, because amounts are positive.
+- **T20**: a purchase order posts nothing. It gets its number (`PO`) and date when approved, and cannot be edited after that. It can be cancelled until something is received; after that it can only be closed, for when the rest will not come.
+- **T20**: posting or reversing a receipt sets the order to approved, partial or closed. Reversing a receipt therefore also reopens an order that was closed by hand.
+- **T20**: a receipt (`GR`) takes only ordered items, up to the open quantity, but its cost may differ from the order. Extra or unordered goods need a receipt without an order. An item appears once per order and per receipt.
+- **T20**: receipts are dated the day they are posted, like all stock. Goods entered late are therefore dated late.
+- **T20, for T21**: prices and costs are per unit and without tax that can be claimed back. The value of a receipt line is `roundMoney(qty × cost)`, the same as its stock movement and its part of GRNI. Bill lines point to `receipt_lines.id`.
+- **T20, for T21 and T22**: a receipt can still be reversed at any time. Refuse that once it is billed or partly returned, and lock the receipt before checking.
+- **T20, for T23**: orders and receipts take stock items only. Services are bought with a bill.
+- **T20, for T34**: low stock can create an order as a draft; use the checks in `modules/purchasing/orders.ts`.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

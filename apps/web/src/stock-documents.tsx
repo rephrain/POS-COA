@@ -7,6 +7,7 @@ import {
   stockCountSchema,
   stockSchema,
   transferSchema,
+  type GoodsReceipt,
   type Named,
   type OpeningStock,
   type StockCount,
@@ -40,13 +41,19 @@ interface Item {
   sku: string;
   name: string;
 }
-interface Line extends Item {
+export interface Line extends Item {
   quantity: string;
-  /** Only used for opening stock. */
+  /** Per unit. Not used for counts and transfers. */
   cost: string;
 }
-type Entered = Pick<Line, 'itemId' | 'quantity' | 'cost'>;
-type Document = StockCount | Transfer | OpeningStock;
+export type Entered = Pick<Line, 'itemId' | 'quantity' | 'cost'>;
+type Document = StockCount | Transfer | OpeningStock | GoodsReceipt;
+
+/** Such as 1.1250 for 1.125, which the server refuses because it can also mean 1125. */
+export function showCost(cost: string): string {
+  const trimmed = trimAmount(cost);
+  return /\.\d{3}$/.test(trimmed) ? `${trimmed}0` : trimmed;
+}
 
 /** Finds an item by scanning or typing. One match, or the exact SKU, is added at once. */
 function AddItem({ onAdd }: { onAdd: (item: Item) => void }) {
@@ -128,17 +135,22 @@ export function WarehouseSelect(props: {
   );
 }
 
-function DocumentForm(props: {
+export function DocumentForm(props: {
+  /** What the form starts with. */
   draft: { note: string | null; lines: Line[] } | null;
+  isNew: boolean;
+  /** The lines come from another document, so none can be added. */
+  fixedItems?: boolean;
   quantityLabel: string;
   costLabel: string | undefined;
   busy: boolean;
-  /** The warehouse fields. */
+  /** The other fields of the document. */
   children: ReactNode;
   onSave: (form: FormData, lines: Entered[]) => void;
   onCancel: () => void;
 }) {
-  const { draft, quantityLabel, costLabel, busy, children, onSave, onCancel } = props;
+  const { draft, isNew, fixedItems, quantityLabel, costLabel, busy, children, onSave, onCancel } =
+    props;
   const [lines, setLines] = useState<Line[]>(draft?.lines ?? []);
   const columns = [
     { field: 'quantity' as const, label: quantityLabel },
@@ -165,15 +177,17 @@ function DocumentForm(props: {
           <input name="note" maxLength={500} defaultValue={draft?.note ?? ''} />
         </label>
       </div>
-      <AddItem
-        onAdd={({ itemId, sku, name }) => {
-          setLines((now) =>
-            now.some((line) => line.itemId === itemId)
-              ? now
-              : [...now, { itemId, sku, name, quantity: '', cost: '' }],
-          );
-        }}
-      />
+      {!fixedItems && (
+        <AddItem
+          onAdd={({ itemId, sku, name }) => {
+            setLines((now) =>
+              now.some((line) => line.itemId === itemId)
+                ? now
+                : [...now, { itemId, sku, name, quantity: '', cost: '' }],
+            );
+          }}
+        />
+      )}
       {lines.length > 0 && (
         <table className="lines">
           <thead>
@@ -219,14 +233,14 @@ function DocumentForm(props: {
       )}
       <div className="row">
         <button disabled={busy || lines.length === 0}>Save draft</button>
-        {draft && <button type="button" onClick={onCancel}>Cancel editing</button>}
+        {!isNew && <button type="button" onClick={onCancel}>Cancel editing</button>}
       </div>
     </form>
   );
 }
 
 /** What differs between the screens. */
-interface Kind<T extends Document> {
+export interface StockDocumentKind<T extends Document> {
   title: string;
   intro: string;
   label: string;
@@ -237,13 +251,21 @@ interface Kind<T extends Document> {
   costLabel?: string;
   none: string;
   linesOf: (document: T) => Line[];
+  /** Whether its lines come from another document. */
+  fixedItems?: (document: T) => boolean;
   toBody: (form: FormData, lines: Entered[]) => object;
   fields: (warehouses: Named[], draft: T | null) => ReactNode;
   describe: (document: T, warehouseName: (id: string) => string) => string;
   table: (document: T) => ReactNode;
 }
 
-function StockDocuments<T extends Document>({ kind }: { kind: Kind<T> }) {
+export function StockDocuments<T extends Document>(props: {
+  kind: StockDocumentKind<T>;
+  /** What a new document starts with, such as what is still open on an order. */
+  start?: T | null;
+  onSaved?: () => void;
+}) {
+  const { kind, start = null, onSaved } = props;
   const { path, schema, list, label } = kind;
   const { tenant } = useSession();
   const canEdit = can(tenant.role, 'manage_operations');
@@ -263,6 +285,7 @@ function StockDocuments<T extends Document>({ kind }: { kind: Kind<T> }) {
   // Changes after each save, which empties the form.
   const [saves, setSaves] = useState(0);
   const names = new Map(data?.warehouses.map(({ id, name }) => [id, name]));
+  const shown = draft ?? start;
   const startOver = () => {
     setDraft(null);
     setSaves((n) => n + 1);
@@ -286,8 +309,10 @@ function StockDocuments<T extends Document>({ kind }: { kind: Kind<T> }) {
         <>
           <h2>{draft ? 'Edit the draft' : `New ${label}`}</h2>
           <DocumentForm
-            key={`${draft?.id ?? 'new'} ${draft?.version ?? 0} ${saves}`}
-            draft={draft && { note: draft.note, lines: kind.linesOf(draft) }}
+            key={`${shown?.id ?? 'new'} ${shown?.version ?? 0} ${saves}`}
+            draft={shown && { note: shown.note, lines: kind.linesOf(shown) }}
+            isNew={!draft}
+            fixedItems={(shown && kind.fixedItems?.(shown)) ?? false}
             quantityLabel={kind.quantityLabel}
             costLabel={kind.costLabel}
             busy={busy}
@@ -302,10 +327,13 @@ function StockDocuments<T extends Document>({ kind }: { kind: Kind<T> }) {
                     })
                   : api(path, schema, { method: 'POST', body }));
                 return 'Draft saved. Check it below, then post it';
-              }, startOver);
+              }, () => {
+                startOver();
+                onSaved?.();
+              });
             }}
           >
-            {kind.fields(data.warehouses, draft)}
+            {kind.fields(data.warehouses, shown)}
           </DocumentForm>
         </>
       )}
@@ -373,7 +401,7 @@ function showDifference(expected: string, counted: string): string {
   return `${difference.gt(0) ? '+' : ''}${showAmount(difference.toFixed())}`;
 }
 
-const oneWarehouse = (warehouses: Named[], draft: { warehouseId: string } | null) => (
+export const oneWarehouse = (warehouses: Named[], draft: { warehouseId: string } | null) => (
   <WarehouseSelect
     label="Warehouse"
     name="warehouse"
@@ -382,7 +410,7 @@ const oneWarehouse = (warehouses: Named[], draft: { warehouseId: string } | null
   />
 );
 
-const COUNTS: Kind<StockCount> = {
+const COUNTS: StockDocumentKind<StockCount> = {
   title: 'Stock counts',
   intro:
     'Enter what is really there, for all items or only the ones that are wrong. Save right after counting: the count is compared with the stock at that moment, so later sales are not undone.',
@@ -425,7 +453,7 @@ const COUNTS: Kind<StockCount> = {
   ),
 };
 
-const TRANSFERS: Kind<Transfer> = {
+const TRANSFERS: StockDocumentKind<Transfer> = {
   title: 'Transfers',
   intro: 'Move stock from one warehouse to another. It keeps its cost.',
   label: 'transfer',
@@ -471,7 +499,7 @@ const TRANSFERS: Kind<Transfer> = {
   ),
 };
 
-const OPENING: Kind<OpeningStock> = {
+const OPENING: StockDocumentKind<OpeningStock> = {
   title: 'Opening stock',
   intro: 'Enter what you had on the go-live date and what each unit cost, or import a file.',
   label: 'opening stock',
@@ -487,7 +515,7 @@ const OPENING: Kind<OpeningStock> = {
       sku,
       name,
       quantity: trimAmount(qty),
-      cost: trimAmount(unitCost),
+      cost: showCost(unitCost),
     })),
   toBody: (form, lines) => ({
     warehouseId: text(form, 'warehouse'),
@@ -513,7 +541,7 @@ const OPENING: Kind<OpeningStock> = {
   ),
 };
 
-function StockScreen<T extends Document>({ kind }: { kind: Kind<T> }) {
+function StockScreen<T extends Document>({ kind }: { kind: StockDocumentKind<T> }) {
   return (
     <>
       <h1>{kind.title}</h1>

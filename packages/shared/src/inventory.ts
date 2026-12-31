@@ -33,7 +33,7 @@ export const stockMovementSchema = z.object({
 });
 export type StockMovement = z.infer<typeof stockMovementSchema>;
 
-const itemLines = <T extends z.ZodObject<{ itemId: z.ZodUUID }>>(line: T) =>
+export const itemLines = <T extends z.ZodObject<{ itemId: z.ZodUUID }>>(line: T) =>
   z
     .array(line)
     .min(1, 'Add an item')
@@ -65,7 +65,7 @@ export const updateTransferSchema = transferFields
   .extend(versionSchema.shape)
   .refine(twoWarehouses, WAREHOUSES_MESSAGE);
 
-const stockDocumentSchema = z.object({
+export const stockDocumentSchema = z.object({
   id: z.uuid(),
   /** Given when posted. */
   number: z.string().nullable(),
@@ -77,7 +77,7 @@ const stockDocumentSchema = z.object({
   reversedById: z.uuid().nullable(),
   version: z.number().int(),
 });
-const documentItem = z.object({ itemId: z.uuid(), sku: z.string(), name: z.string() });
+export const documentItem = z.object({ itemId: z.uuid(), sku: z.string(), name: z.string() });
 export const stockCountSchema = stockDocumentSchema.extend({
   warehouseId: z.uuid(),
   /** The expected quantity is the stock when the line was counted. */

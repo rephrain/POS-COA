@@ -13,6 +13,7 @@ import {
 } from './email-links.tsx';
 import { Import, OpeningBalances } from './opening.tsx';
 import { Customers, Suppliers } from './partners.tsx';
+import { GoodsReceipts, PurchaseOrders } from './purchasing.tsx';
 import { SessionGate, useSession } from './session.tsx';
 import { StockCounts, Transfers } from './stock-documents.tsx';
 import { StockCard, StockList } from './stock.tsx';
@@ -31,6 +32,7 @@ function Layout() {
             <Link to="/stock">Stock</Link>
             <Link to="/customers">Customers</Link>
             <Link to="/suppliers">Suppliers</Link>
+            <Link to="/purchase-orders">Purchase orders</Link>
             <Link to="/opening-balances">Opening balances</Link>
           </>
         )}
@@ -101,6 +103,8 @@ export function App() {
         <Route path="transfers" element={<Transfers />} />
         <Route path="customers" element={<Customers />} />
         <Route path="suppliers" element={<Suppliers />} />
+        <Route path="purchase-orders" element={<PurchaseOrders />} />
+        <Route path="goods-receipts" element={<GoodsReceipts />} />
         <Route path="opening-balances" element={<OpeningBalances />} />
         <Route path="import" element={<Import />} />
         <Route path="units" element={<UnitsAndCategories />} />

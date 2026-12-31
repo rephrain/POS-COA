@@ -4,6 +4,7 @@ import type {
   DocumentStatus,
   ItemKind,
   MoneyKind,
+  OrderStatus,
   PaymentKind,
 } from '@pos/shared';
 import { sql } from 'drizzle-orm';
@@ -184,4 +185,35 @@ export const transferLines = pgTable('transfer_lines', {
   ...documentLine,
   itemId: uuid('item_id').notNull(),
   qty: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+
+export const purchaseOrders = pgTable('purchase_orders', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  version: integer().notNull().default(1),
+  number: text(),
+  status: text().$type<OrderStatus>().notNull().default('draft'),
+  docDate: date('doc_date').notNull(),
+  supplierId: uuid('supplier_id').notNull(),
+  note: text(),
+});
+export const poLines = pgTable('po_lines', {
+  ...documentLine,
+  itemId: uuid('item_id').notNull(),
+  qty: numeric({ precision: 19, scale: 4 }).notNull(),
+  price: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const goodsReceipts = pgTable('goods_receipts', {
+  ...stockDocument,
+  poId: uuid('po_id'),
+  supplierId: uuid('supplier_id').notNull(),
+  warehouseId: uuid('warehouse_id').notNull(),
+});
+export const receiptLines = pgTable('receipt_lines', {
+  ...documentLine,
+  poLineId: uuid('po_line_id'),
+  itemId: uuid('item_id').notNull(),
+  qty: numeric({ precision: 19, scale: 4 }).notNull(),
+  cost: numeric({ precision: 19, scale: 4 }).notNull(),
 });

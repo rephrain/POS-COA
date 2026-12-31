@@ -1053,3 +1053,115 @@ test('an opening balance has no date field, because it is dated at go-live', asy
   expect(screen.queryByLabelText('Date')).toBeNull();
   expect(optionsOf('Balance of')).toEqual(['1100 Account 1100', '1110 Account 1110']);
 });
+
+/** Answers by method and address, for screens that load several things at once. */
+function openWith(path: string, answers: Record<string, () => Response>) {
+  const fetch = vi.fn((url: string, init: RequestInit) => {
+    const [address = ''] = url.replace('/api/v1', '').split('?');
+    const answer = answers[`${init.method ?? 'GET'} ${address}`];
+    return Promise.resolve(answer?.() ?? failure(404, `No answer for ${address}`));
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
+  return fetch;
+}
+const orderOf = (extra: object = {}) => {
+  const { itemId, sku, name } = inStock('Kopi', 'KOPI');
+  return {
+    id: crypto.randomUUID(),
+    number: null as string | null,
+    status: 'draft',
+    docDate: '2026-12-31',
+    supplierId: jaya.id,
+    supplierName: 'PT Jaya',
+    note: null,
+    version: 1,
+    lines: [{ itemId, sku, name, qty: '10.0000', price: '1.1250', receivedQty: '0' }],
+    ...extra,
+  };
+};
+
+test('drafts an order and approves it', async () => {
+  const draft = orderOf();
+  const approved = { ...draft, status: 'approved', number: 'PO-2026-000001', version: 2 };
+  let current: object[] = [];
+  const [line] = draft.lines;
+  const fetch = openWith('/purchase-orders', {
+    'GET /session': () => Response.json(ready),
+    'GET /suppliers': () => list(jaya),
+    'GET /purchase-orders': () => list(...current),
+    'GET /stock': () => list({ ...inStock('Kopi', 'KOPI'), itemId: line?.itemId }),
+    'POST /purchase-orders': () => {
+      current = [draft];
+      return Response.json(draft, { status: 201 });
+    },
+    [`POST /purchase-orders/${draft.id}/approve`]: () => {
+      current = [approved];
+      return Response.json(approved);
+    },
+  });
+  await screen.findByRole('option', { name: 'S1 PT Jaya' });
+  type('Supplier', jaya.id);
+  type('Add an item by SKU, barcode or name', 'kopi');
+  await click('Add item');
+  await screen.findByLabelText('Unit price of Kopi');
+  type('Quantity of Kopi', '10');
+  type('Unit price of Kopi', '1,1250');
+  await click('Save draft');
+  expect(await screen.findByRole('row', { name: 'KOPI Kopi 10 1.125' })).toBeTruthy();
+  // A price that could be read as 1125 keeps its last zero in the form.
+  await click('Edit draft for PT Jaya');
+  expect(screen.getByLabelText<HTMLInputElement>('Unit price of Kopi').value).toBe('1.1250');
+  await click('Approve: draft for PT Jaya');
+  expect(await screen.findByText('Approved PO-2026-000001')).toBeTruthy();
+  expect(await screen.findByRole('link', { name: 'Receive goods of PO-2026-000001' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Edit PO-2026-000001' })).toBeNull();
+  expect(requests(fetch)[0]?.body).toEqual({
+    supplierId: jaya.id,
+    note: '',
+    lines: [{ itemId: line?.itemId, qty: '10', price: '1.1250' }],
+  });
+});
+
+test('receives what is still open on an order', async () => {
+  const order = orderOf({ status: 'partial', number: 'PO-2026-000001', version: 3 });
+  const [line] = order.lines;
+  const open = { ...order, lines: [{ ...line, receivedQty: '4.0000' }] };
+  const receipt = stockDocument({
+    poId: order.id,
+    poNumber: order.number,
+    supplierId: jaya.id,
+    supplierName: 'PT Jaya',
+    warehouseId: toko.id,
+    lines: [{ itemId: line?.itemId, sku: 'KOPI', name: 'Kopi', qty: '5.0000', cost: '1.1250' }],
+  });
+  let saved: object[] = [];
+  const fetch = openWith(`/goods-receipts?order=${order.id}`, {
+    'GET /session': () => Response.json(ready),
+    'GET /suppliers': () => list(jaya),
+    'GET /warehouses': () => list(toko),
+    'GET /goods-receipts': () => list(...saved),
+    [`GET /purchase-orders/${order.id}`]: () => Response.json(open),
+    'POST /goods-receipts': () => {
+      saved = [receipt];
+      return Response.json(receipt, { status: 201 });
+    },
+  });
+  await screen.findByText('For order PO-2026-000001 from PT Jaya');
+  expect(screen.getByLabelText<HTMLInputElement>('Received of Kopi').value).toBe('6');
+  // Only ordered items can be received on an order.
+  expect(screen.queryByRole('button', { name: 'Add item' })).toBeNull();
+  type('Received of Kopi', '5');
+  await click('Save draft');
+  expect(await screen.findByText(/PT Jaya, order PO-2026-000001, into Toko/)).toBeTruthy();
+  expect(requests(fetch)[0]?.body).toEqual({
+    poId: order.id,
+    supplierId: jaya.id,
+    warehouseId: toko.id,
+    note: '',
+    lines: [{ itemId: line?.itemId, qty: '5', cost: '1.1250' }],
+  });
+  // Afterwards the form is empty, for goods without an order.
+  expect(await screen.findByLabelText('Supplier')).toBeTruthy();
+  expect(screen.queryByLabelText('Received of Kopi')).toBeNull();
+});
