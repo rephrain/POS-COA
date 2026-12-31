@@ -399,7 +399,7 @@ test('the database keeps approved orders and posted receipts as they are', async
       `UPDATE receipt_lines SET cost = 1 WHERE parent_id = '${receipt.id}'`,
       `DELETE FROM receipt_lines WHERE parent_id = '${receipt.id}'`,
       'TRUNCATE purchase_orders CASCADE',
-      'TRUNCATE receipt_lines',
+      'TRUNCATE receipt_lines CASCADE',
     ]) {
       await expect(owner.query(statement), statement).rejects.toThrow('cannot be changed');
     }

@@ -25,6 +25,11 @@ export interface StockLine {
    * - `transferred`: at what the line before it took out of another warehouse
    */
   costing?: 'found' | 'transferred';
+  /**
+   * For a price difference, with quantity 0: how much was received at the old price. Only the
+   * share of the value that belongs to units still on hand is taken. The caller posts the rest.
+   */
+  receivedQuantity?: Amount;
 }
 
 interface Balance {
@@ -38,7 +43,8 @@ const keyOf = ({ itemId, warehouseId }: { itemId: string; warehouseId: string })
 
 /**
  * Moves stock, dated today, in the transaction that saves the document and its journal entry.
- * Returns the value of each line, negative for stock going out, to post in that entry.
+ * Returns the value of each line, negative for stock going out, to post in that entry. A line
+ * that changes nothing leaves no movement.
  *
  * Call it once per transaction with every line. It locks the balances in a fixed order, and a
  * second call could lock them in another order than someone else and end in a deadlock.
@@ -54,7 +60,9 @@ export async function moveStock(
 ): Promise<Decimal[]> {
   if (lines.length === 0) return [];
   const { decimals, today } = await loadTenantSettings(tx, auth.tenantId);
-  for (const id of [...new Set(lines.map(({ warehouseId }) => warehouseId))].sort()) {
+  // A price difference may concern a warehouse that was emptied and closed since.
+  const moving = lines.filter(({ receivedQuantity }) => receivedQuantity === undefined);
+  for (const id of [...new Set(moving.map(({ warehouseId }) => warehouseId))].sort()) {
     await assertUsable(tx, warehouses, id, 'warehouse');
   }
   const names = await stockItemNames(tx, lines);
@@ -77,6 +85,9 @@ export async function moveStock(
         ? await lastCost(tx, line.itemId, name)
         : balance.value.div(balance.quantity);
       value = roundMoney(cost.times(quantity), decimals);
+    } else if (line.receivedQuantity !== undefined) {
+      if (!quantity.isZero()) throw new Error('A price difference moves no stock');
+      value = shareOnHand(line.value ?? '0', line.receivedQuantity, balance, decimals);
     } else {
       value = valueOf(line.value, quantity, balance, decimals);
     }
@@ -108,20 +119,25 @@ export async function moveStock(
   }
 
   const owned = { tenantId: auth.tenantId, createdBy: auth.userId };
+  const movements = lines.flatMap(({ sourceLineId, itemId, warehouseId, ...line }, index) => {
+    const quantity = new Decimal(line.quantity);
+    const value = values[index] ?? new Decimal(0);
+    if (line.receivedQuantity !== undefined && value.isZero()) return [];
+    return {
+      ...owned,
+      movementDate: openingDate ?? today,
+      itemId,
+      warehouseId,
+      qty: quantity.toFixed(4),
+      value: value.toFixed(4),
+      sourceType,
+      sourceLineId,
+    };
+  });
+  if (movements.length === 0) return values;
   await onDuplicate(
     'The stock of this document was already moved',
-    tx.insert(stockMovements).values(
-      lines.map(({ sourceLineId, itemId, warehouseId, quantity }, index) => ({
-        ...owned,
-        movementDate: openingDate ?? today,
-        itemId,
-        warehouseId,
-        qty: new Decimal(quantity).toFixed(4),
-        value: (values[index] ?? new Decimal(0)).toFixed(4),
-        sourceType,
-        sourceLineId,
-      })),
-    ),
+    tx.insert(stockMovements).values(movements),
   );
   for (const { id, quantity, value } of balances.values()) {
     await tx
@@ -130,6 +146,21 @@ export async function moveStock(
       .where(eq(stockBalances.id, id));
   }
   return values;
+}
+
+/**
+ * The part of a price difference that belongs to units still on hand. A lower price never takes
+ * out more than the stock is worth, which cheaper units in the average could otherwise cause.
+ */
+function shareOnHand(
+  difference: Amount,
+  received: Amount,
+  { quantity, value }: Balance,
+  decimals: number,
+): Decimal {
+  const onHand = Decimal.min(quantity, received);
+  const share = roundMoney(new Decimal(difference).times(onHand).div(received), decimals);
+  return Decimal.max(share, value.negated());
 }
 
 /** Checks one line, and works out its value at the average cost if none is given. */
@@ -189,6 +220,7 @@ async function lastCost(tx: Transaction, itemId: string, name: string): Promise<
 /**
  * Undoes every movement of the given document lines, at the value each had. Its source type gets
  * the suffix `_reversal`, as in the journal. Call it once per transaction, like `moveStock`.
+ * Returns whether there was anything to undo.
  */
 export async function reverseStock(
   tx: Transaction,
@@ -196,7 +228,7 @@ export async function reverseStock(
   sourceType: string,
   sourceLineIds: string[],
   options: { openingDate?: string | undefined } = {},
-): Promise<void> {
+): Promise<boolean> {
   const movements = await tx
     .select()
     .from(stockMovements)
@@ -220,6 +252,7 @@ export async function reverseStock(
     })),
     options,
   );
+  return movements.length > 0;
 }
 
 /** How much a warehouse has of each item. Items without stock are left out. */

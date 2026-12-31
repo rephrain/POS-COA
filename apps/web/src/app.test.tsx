@@ -1165,3 +1165,81 @@ test('receives what is still open on an order', async () => {
   expect(await screen.findByLabelText('Supplier')).toBeTruthy();
   expect(screen.queryByLabelText('Received of Kopi')).toBeNull();
 });
+
+test('bills received goods, corrects the price and posts', async () => {
+  const receiptLineId = crypto.randomUUID();
+  const goods = {
+    receiptLineId,
+    receiptNumber: 'GR-2026-000001',
+    itemId: crypto.randomUUID(),
+    sku: 'KOPI',
+    name: 'Kopi',
+    taxCodeId: noTax.id,
+  };
+  const draft = stockDocument({
+    docDate: '2026-12-31',
+    supplierId: jaya.id,
+    supplierName: 'PT Jaya',
+    supplierRef: 'INV-7',
+    dueDate: '2027-01-14',
+    taxCreditable: false,
+    total: '133200.0000',
+    lines: [
+      {
+        ...goods,
+        qty: '10.0000',
+        price: '12000.0000',
+        netAmount: '120000.0000',
+        taxBase: '110000.0000',
+        taxRate: '12.0000',
+        taxAmount: '13200.0000',
+      },
+    ],
+  });
+  let saved: object[] = [];
+  const fetch = openWith('/supplier-bills', {
+    'GET /session': () => Response.json(ready),
+    'GET /suppliers': () => list(jaya),
+    'GET /tax-codes': () => list(noTax),
+    'GET /supplier-bills': () => list(...saved),
+    'GET /supplier-bills/unbilled': () =>
+      Response.json({
+        items: [{ ...goods, receivedOn: '2026-12-30', openQty: '10.0000', cost: '11000.0000' }],
+      }),
+    'POST /supplier-bills': () => {
+      saved = [draft];
+      return Response.json(draft, { status: 201 });
+    },
+    [`POST /supplier-bills/${draft.id}/post`]: () => {
+      saved = [{ ...draft, status: 'posted', number: 'BILL-2026-000001', version: 2 }];
+      return Response.json(saved[0]);
+    },
+  });
+  await screen.findByRole('option', { name: 'S1 PT Jaya' });
+  type('Supplier', jaya.id);
+  await click('Add GR-2026-000001 of Dec 30, 2026');
+  // Each receipt is added once.
+  expect(screen.queryByRole('button', { name: /^Add GR/ })).toBeNull();
+  expect(screen.getByLabelText<HTMLInputElement>('Quantity of Kopi on GR-2026-000001').value).toBe('10');
+  type('Unit price of Kopi on GR-2026-000001', '12000');
+  type('Number on their bill', 'INV-7');
+  type('Date', '2026-12-31');
+  fireEvent.click(screen.getByRole('checkbox'));
+  await click('Save draft');
+  expect(await screen.findByText(/the bill also says 133,200/)).toBeTruthy();
+  expect(screen.getByRole('row', { name: 'Tax, part of the cost 13,200' })).toBeTruthy();
+  expect(screen.getByText('Dec 31, 2026, due Jan 14, 2027')).toBeTruthy();
+  await click('Post draft for PT Jaya');
+  expect(await screen.findByText('Posted BILL-2026-000001')).toBeTruthy();
+  const [create, post] = requests(fetch);
+  expect(create?.body).toEqual({
+    supplierId: jaya.id,
+    supplierRef: 'INV-7',
+    docDate: '2026-12-31',
+    dueDate: null,
+    taxCreditable: false,
+    note: '',
+    lines: [{ receiptLineId, qty: '10', price: '12000', taxCodeId: noTax.id }],
+  });
+  expect(post).toMatchObject({ body: { version: 1 }, key: `post-${draft.id}-1` });
+});

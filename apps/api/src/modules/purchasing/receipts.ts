@@ -24,6 +24,7 @@ import { AppError } from '../../errors.ts';
 import { post } from '../accounting/posting/engine.ts';
 import { assertUsable } from '../catalog/references.ts';
 import { registerStockDocument, type StockDocumentKind } from '../inventory/documents.ts';
+import { assertUnbilled } from './bills.ts';
 import { loadOrderLines, lockOrder, updateReceived } from './orders.ts';
 
 type Order = typeof purchaseOrders.$inferSelect;
@@ -95,7 +96,8 @@ const GOODS_RECEIPT: StockDocumentKind<
     if (!order) throw new AppError('not_found', 'Purchase order not found');
     await assertReceivable(tx, order, supplierId, lines);
   },
-  before: async (tx, { poId, supplierId }, action, lines) => {
+  before: async (tx, { id, poId, supplierId }, action, lines) => {
+    if (action === 'reverse') await assertUnbilled(tx, id);
     if (!poId) return;
     const order = await lockOrder(tx, poId);
     // Another receipt may have been posted since the draft was saved.

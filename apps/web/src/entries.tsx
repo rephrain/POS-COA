@@ -34,7 +34,7 @@ export const showAmount = (amount: string) => amountFormat.format(amount as Intl
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
 export const showDate = (date: string) => dateFormat.format(new Date(date));
 /** 2027-03-10 for today, as date inputs need it. */
-const today = () => new Intl.DateTimeFormat('en-CA').format();
+export const today = () => new Intl.DateTimeFormat('en-CA').format();
 
 // The server also refuses separators, which would otherwise turn 1.000 into 1.
 export const AMOUNT_PATTERN = String.raw`\s*\d{1,15}([.,]\d{1,4})?\s*`;

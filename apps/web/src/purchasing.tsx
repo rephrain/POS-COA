@@ -39,14 +39,24 @@ const STATUS: Record<OrderStatus, string> = {
   cancelled: 'cancelled',
 };
 
-function SupplierSelect({ selected }: { selected: string | undefined }) {
+export function SupplierSelect(props: {
+  selected: string | undefined;
+  onChange?: (id: string) => void;
+}) {
+  const { selected, onChange } = props;
   const { error, data } = useRecords(loadSuppliers);
   const suppliers = data?.filter(({ id, active }) => active || id === selected);
   return (
     <label>
       Supplier
       {/* Keyed, because the choice can only be shown once the list is there. */}
-      <select key={suppliers ? 'ready' : 'loading'} name="supplier" defaultValue={selected ?? ''} required>
+      <select
+        key={suppliers ? 'ready' : 'loading'}
+        name="supplier"
+        defaultValue={selected ?? ''}
+        required
+        onChange={(event) => onChange?.(event.target.value)}
+      >
         <option value="">{error ?? 'Choose a supplier'}</option>
         {suppliers?.map(({ id, code, name }) => (
           <option key={id} value={id}>{code} {name}</option>

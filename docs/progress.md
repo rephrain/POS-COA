@@ -36,7 +36,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 ## Phase 4: Purchasing
 
 - [x] T20 Purchase orders and goods receipts
-- [ ] T21 Supplier bills and price differences
+- [x] T21 Supplier bills and price differences
 - [ ] T22 Supplier payments, returns and credits
 - [ ] T23 Direct cash and service purchases
 
@@ -151,5 +151,16 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T20, for T21 and T22**: a receipt can still be reversed at any time. Refuse that once it is billed or partly returned, and lock the receipt before checking.
 - **T20, for T23**: orders and receipts take stock items only. Services are bought with a bill.
 - **T20, for T34**: low stock can create an order as a draft; use the checks in `modules/purchasing/orders.ts`.
+- **T21, spec changed**: `supplier_bills` has `tax_creditable`, `bill_lines` has `tax_code_id` (like `sale_lines`) and the internal `received_value`. Added `GET /supplier-bills/unbilled`, the received goods of a supplier that are still to be billed.
+- **T21**: a bill takes received goods only, from one or more receipts of one supplier, whole or in part. Prices on a bill never contain tax, also when the tax code is for prices that do.
+- **T21**: tax that cannot be claimed back goes into the cost of the goods, split over units on hand and gone like a price difference. That is the case when the box on the bill is not ticked, or the company is not registered for PPN on the date of the bill.
+- **T21**: a price difference counts the units in the warehouse of the receipt. Units transferred elsewhere count as gone, so their share goes to PPV. A lower price never takes out more than the stock is worth; the rest goes to PPV too.
+- **T21**: a bill can have any date in an open period, but not before its goods were received. If it changes the value of stock, it must be dated today, because stock cannot be backdated. The same holds for its reversal.
+- **T21**: bills for a part take a share of what is left of the receipt, so GRNI ends at exactly zero. A billed receipt cannot be reversed; reverse the bill first.
+- **T21, open**: a bill with a price difference cannot be reversed while the stock that took the difference is gone (`stock_value`). It can again once there is enough stock of the item.
+- **T21, open**: tax is rounded per line, so a total can be a rupiah off from a tax invoice that rounds once. Decide with the tax adviser whether the tax of a bill can be typed in.
+- **T21, open, for the accountant**: tax invoice number, date and status, and the deadline for claiming input tax. A bill keeps the supplier's number, but not yet these.
+- **T21, for T22**: refuse reversing a bill once it is paid or its goods were returned. An unbilled return must lower the open quantity in `loadReceived` in `modules/purchasing/bills.ts`.
+- **T21, for T23**: bills for services need `receipt_line_id` to be optional; the posting rule takes `expenses` already.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

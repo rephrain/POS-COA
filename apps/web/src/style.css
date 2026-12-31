@@ -178,6 +178,10 @@ label.check input {
 .scroll {
   overflow-x: auto;
 }
+/* Too many fields for a phone, so it scrolls instead of cutting off the prices. */
+.lines.wide {
+  min-width: 44rem;
+}
 .lines :is(input, select) {
   width: 100%;
 }
