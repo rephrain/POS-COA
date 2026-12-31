@@ -2,12 +2,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '@pos/db';
 import { memberships, sessions, tenants, users } from '@pos/db/platform';
 import type { SessionState } from '@pos/shared';
-import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 
 export interface Session {
   id: string;
   userId: string;
-  totpEnabled: boolean;
+  /** A recovery code was used, so a new authenticator must be set up. */
+  recovered: boolean;
   state: SessionState;
 }
 
@@ -46,6 +47,7 @@ export async function loadSession(db: Database, token: string): Promise<Session 
       userId: users.id,
       tenantId: sessions.tenantId,
       verified: sessions.totpVerifiedAt,
+      recovered: sessions.recoveredAt,
       enabled: users.totpEnabledAt,
       email: users.email,
       isPlatformAdmin: users.isPlatformAdmin,
@@ -64,13 +66,13 @@ export async function loadSession(db: Database, token: string): Promise<Session 
 
   const available = await activeTenants(db, row.userId);
   const mustUseTotp = row.isPlatformAdmin || available.some(({ role }) => role === 'owner');
-  const session = { id: row.id, userId: row.userId, totpEnabled: row.enabled !== null };
+  const session = { id: row.id, userId: row.userId, recovered: row.recovered !== null };
   const waiting = { email: row.email, tenant: null, tenants: [] };
 
-  if (row.enabled && !row.verified) {
+  if (row.enabled && !row.verified && !row.recovered) {
     return { ...session, state: { ...waiting, status: 'totp_required' } };
   }
-  if (!row.enabled && mustUseTotp) {
+  if (row.recovered || (!row.enabled && mustUseTotp)) {
     return { ...session, state: { ...waiting, status: 'totp_setup_required' } };
   }
   const tenant = available.find(({ id }) => id === row.tenantId) ?? null;
@@ -83,6 +85,22 @@ export async function loadSession(db: Database, token: string): Promise<Session 
       tenants: available,
     },
   };
+}
+
+export async function revokeOtherSessions(
+  tx: Pick<Database, 'update'>,
+  session: Session,
+): Promise<void> {
+  await tx
+    .update(sessions)
+    .set({ revokedAt: sql`now()` })
+    .where(
+      and(
+        eq(sessions.userId, session.userId),
+        ne(sessions.id, session.id),
+        isNull(sessions.revokedAt),
+      ),
+    );
 }
 
 export async function revokeSession(db: Database, id: string): Promise<void> {

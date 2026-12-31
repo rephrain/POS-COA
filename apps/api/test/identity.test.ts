@@ -1,7 +1,7 @@
-import { memberships, users } from '@pos/db/platform';
+import { memberships, sessions, users } from '@pos/db/platform';
 import { createTenant, createTestDatabase } from '@pos/db/testing';
 import { sessionSchema, totpSetupSchema } from '@pos/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import { hashPassword, verifyPassword } from '../src/modules/identity/password.ts';
@@ -69,16 +69,25 @@ const laterBy = (ms: number) =>
   vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + ms });
 
 async function readSecret(userId: string) {
+  // A setup in progress is on the session. A confirmed one is on the user.
+  const [pending] = await database.db
+    .select({ secret: sessions.pendingTotpSecret })
+    .from(sessions)
+    .where(and(eq(sessions.userId, userId), isNotNull(sessions.pendingTotpSecret)))
+    .orderBy(desc(sessions.createdAt));
   const [user] = await database.db.select().from(users).where(eq(users.id, userId));
-  if (!user?.totpSecret) throw new Error('No secret');
-  return { stored: user.totpSecret, secret: openSecret(key, userId, user.totpSecret) };
+  const stored = pending?.secret ?? user?.totpSecret;
+  if (!stored) throw new Error('No secret');
+  return { stored, secret: openSecret(key, userId, stored) };
 }
 const codeNow = async (userId: string) =>
   totpCode((await readSecret(userId)).secret, Math.floor(Date.now() / 30_000));
 
 async function enableTotp(userId: string, client: ReturnType<typeof browser>) {
-  expect((await client.send('POST', '/totp')).statusCode).toBe(200);
-  return client.send('POST', '/totp/verify', { code: await codeNow(userId) });
+  const setup = totpSetupSchema.parse((await client.send('POST', '/totp')).json());
+  const response = await client.send('POST', '/totp/verify', { code: await codeNow(userId) });
+  expect(response.json()).toMatchObject({ status: 'ready' });
+  return setup.recoveryCodes;
 }
 
 test('login sets a hardened cookie and gives access to the only company', async () => {
@@ -242,6 +251,84 @@ test('a two-factor code works once, even when sent twice at the same moment', as
     clients.map((client) => client.send('POST', '/totp/verify', { code })),
   );
   expect(responses.map((response) => response.statusCode).sort()).toEqual([200, 401]);
+});
+
+async function lostAuthenticator() {
+  const user = await createUser('owner');
+  const old = browser();
+  await old.login(user.email);
+  const codes = await enableTotp(user.userId, old);
+  const client = browser();
+  await client.login(user.email);
+  const recover = (code: string, from = client) => from.send('POST', '/totp/recover', { code });
+  return { user, old, codes, client, recover };
+}
+
+test('a recovery code leads to a new authenticator, which replaces everything old', async () => {
+  const { user, old, codes, client, recover } = await lostAuthenticator();
+  expect(new Set(codes).size).toBe(8);
+  expect(codes[0]).toMatch(/^[A-Z2-7]{5}-[A-Z2-7]{5}$/);
+
+  // Case, spaces and dashes do not matter.
+  const typed = ` ${(codes[0] ?? '').toLowerCase().replace('-', ' ')}`;
+  expect((await recover(typed)).json()).toMatchObject({
+    status: 'totp_setup_required',
+    tenants: [],
+  });
+  expect((await client.send('GET', '/test/auth')).json()).toEqual({ auth: null });
+
+  const newCodes = await enableTotp(user.userId, client);
+  expect((await old.send('GET', '/session')).statusCode).toBe(401);
+  const next = browser();
+  await next.login(user.email);
+  expect((await recover(codes[1] ?? '', next)).statusCode).toBe(401);
+  expect((await recover(newCodes[0] ?? '', next)).statusCode).toBe(200);
+});
+
+test('an abandoned recovery uses up its code but keeps the authenticator', async () => {
+  const { user, old, codes, client, recover } = await lostAuthenticator();
+  await recover(codes[0] ?? '');
+  await client.send('POST', '/logout');
+  await client.login(user.email);
+  expect((await client.state()).status).toBe('totp_required');
+  expect((await recover(codes[0] ?? '')).statusCode).toBe(401);
+  expect((await old.state()).status).toBe('ready');
+  laterBy(60_000);
+  const code = await codeNow(user.userId);
+  expect((await client.send('POST', '/totp/verify', { code })).json()).toMatchObject({
+    status: 'ready',
+  });
+});
+
+test('a recovery code works once, even when sent twice at the same moment', async () => {
+  const { user, codes, client, recover } = await lostAuthenticator();
+  const other = browser();
+  await other.login(user.email);
+  const responses = await Promise.all([
+    recover(codes[0] ?? '', client),
+    recover(codes[0] ?? '', other),
+  ]);
+  expect(responses.map((response) => response.statusCode).sort()).toEqual([200, 401]);
+});
+
+test('recovery codes belong to one user, and guesses share the two-factor limit', async () => {
+  const [a, b] = [await lostAuthenticator(), await lostAuthenticator()];
+  expect((await a.recover(b.codes[0] ?? '')).statusCode).toBe(401);
+  for (let i = 0; i < 9; i++) await a.recover('AAAAA-AAAAA');
+  expect((await a.recover(a.codes[0] ?? '')).statusCode).toBe(429);
+});
+
+test('setup finished in one session blocks a setup already started in another', async () => {
+  const user = await createUser('owner');
+  const [first, second] = [browser(), browser()];
+  // codeNow reads the newest session with a setup in progress, so `first` signs in last.
+  await second.login(user.email);
+  await first.login(user.email);
+  await second.send('POST', '/totp');
+  const code = await codeNow(user.userId);
+  await enableTotp(user.userId, first);
+  expect((await second.send('POST', '/totp/verify', { code })).statusCode).toBe(401);
+  expect((await second.state()).status).toBe('totp_required');
 });
 
 test('login attempts are limited per account and address, then allowed again', async () => {

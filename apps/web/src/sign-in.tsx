@@ -112,11 +112,48 @@ function CodeForm({ label, onDone }: { label: string } & Pick<Step, 'onDone'>) {
   );
 }
 
+function RecoveryForm({ onDone }: Pick<Step, 'onDone'>) {
+  const { busy, error, run } = useAction();
+  const submit = (form: FormData) =>
+    run(async () => {
+      const body = { code: form.get('code') };
+      onDone(await api('/totp/recover', sessionSchema, { method: 'POST', body }));
+    });
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit(new FormData(event.currentTarget));
+      }}
+    >
+      <label>
+        Recovery code
+        <input name="code" autoComplete="off" autoCapitalize="characters" required autoFocus />
+      </label>
+      <button disabled={busy}>Continue</button>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  );
+}
+
 export function TwoFactor({ onDone, onSignOut }: Step) {
+  const [recovering, setRecovering] = useState(false);
   return (
     <Page title="Two-factor sign-in" error={null}>
-      <p>Enter the current code from your authenticator app.</p>
-      <CodeForm label="Continue" onDone={onDone} />
+      {recovering ? (
+        <>
+          <p>Enter one of your saved recovery codes. You will then set up a new authenticator.</p>
+          <RecoveryForm onDone={onDone} />
+        </>
+      ) : (
+        <>
+          <p>Enter the current code from your authenticator app.</p>
+          <CodeForm label="Continue" onDone={onDone} />
+        </>
+      )}
+      <button type="button" className="plain" onClick={() => { setRecovering(!recovering); }}>
+        {recovering ? 'Use the authenticator app' : 'Lost your authenticator?'}
+      </button>
       <SignOutButton onSignOut={onSignOut} />
     </Page>
   );
@@ -137,13 +174,30 @@ function QrCode({ text }: { text: string }) {
 export function SetUpTwoFactor({ onDone, onSignOut }: Step) {
   const { busy, error, run } = useAction();
   const [setup, setSetup] = useState<z.infer<typeof totpSetupSchema> | null>(null);
+  const [saved, setSaved] = useState(false);
   const start = () =>
     run(async () => {
       setSetup(await api('/totp', totpSetupSchema, { method: 'POST' }));
     });
   return (
     <Page title="Set up two-factor sign-in" error={error}>
-      {setup ? (
+      {setup && !saved && (
+        <>
+          <p>
+            Save these recovery codes somewhere safe. If you lose your phone, each one lets you in
+            once. They are not shown again.
+          </p>
+          <ul className="codes">
+            {setup.recoveryCodes.map((code) => (
+              <li key={code}>
+                <code>{code}</code>
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => { setSaved(true); }}>I have saved them</button>
+        </>
+      )}
+      {setup && saved && (
         <>
           <p>Scan this with your authenticator app, then enter the code it shows.</p>
           <QrCode text={setup.uri} />
@@ -152,7 +206,8 @@ export function SetUpTwoFactor({ onDone, onSignOut }: Step) {
           </p>
           <CodeForm label="Turn on" onDone={onDone} />
         </>
-      ) : (
+      )}
+      {!setup && (
         <>
           <p>Your account needs a second step at sign-in. You need an authenticator app on your phone.</p>
           <button type="button" disabled={busy} onClick={() => void start()}>Start setup</button>

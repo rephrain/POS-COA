@@ -15,7 +15,13 @@ export const totpCodeSchema = z.object({
     .pipe(z.string().regex(/^\d{6}$/, 'Enter the 6 digits')),
 });
 
-export const totpSetupSchema = z.object({ secret: z.string(), uri: z.string() });
+export const recoverySchema = z.object({ code: z.string().trim().min(1).max(50) });
+
+export const totpSetupSchema = z.object({
+  secret: z.string(),
+  uri: z.string(),
+  recoveryCodes: z.array(z.string()),
+});
 
 export const chooseTenantSchema = z.object({ tenantId: z.uuid() });
 

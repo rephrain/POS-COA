@@ -1,21 +1,29 @@
 import cookie from '@fastify/cookie';
-import type { Database } from '@pos/db';
+import type { Database, Transaction } from '@pos/db';
 import { sessions, users } from '@pos/db/platform';
 import {
   API_PREFIX,
   chooseTenantSchema,
   loginSchema,
+  recoverySchema,
   sessionSchema,
   totpCodeSchema,
   totpSetupSchema,
 } from '@pos/shared';
-import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { AppError } from '../../errors.ts';
 import { verifyPassword } from './password.ts';
 import { RateLimiter } from './rate-limit.ts';
-import { createSession, loadSession, revokeSession, type Session } from './sessions.ts';
+import { hashRecoveryCode, newRecoveryCodes } from './recovery.ts';
+import {
+  createSession,
+  loadSession,
+  revokeOtherSessions,
+  revokeSession,
+  type Session,
+} from './sessions.ts';
 import { base32, matchTotp, newTotpSecret, openSecret, sealSecret, totpUri } from './totp.ts';
 
 interface Options {
@@ -136,22 +144,43 @@ export async function registerIdentity(
     },
   );
 
-  // Starts setup. The secret takes effect only when /totp/verify accepts a first code.
+  /** Locks the user, so two sessions cannot use the same code or finish setup at once. */
+  async function lockUser(tx: Transaction, userId: string) {
+    const [user] = await tx.select().from(users).where(eq(users.id, userId)).for('update');
+    if (!user) throw new AppError('unauthenticated', 'Sign in to continue');
+    return user;
+  }
+
+  const invalidCode = () =>
+    new AppError('unauthenticated', 'The code is incorrect or was already used', {
+      code: 'invalid_code',
+    });
+
+  // Starts setup. It is kept on the session until /totp/verify accepts a first code.
   app.post(
     `${API_PREFIX}/totp`,
     { schema: { response: { 200: totpSetupSchema } } },
     async (request) => {
-      const { userId, state } = requireSession(request);
+      const session = requireSession(request);
+      const { userId, state } = session;
       const secret = newTotpSecret();
-      const updated = await db
-        .update(users)
-        .set({ totpSecret: sealSecret(secretKey, userId, secret) })
-        .where(and(eq(users.id, userId), isNull(users.totpEnabledAt)))
-        .returning({ id: users.id });
-      if (updated.length === 0) {
-        throw new AppError('conflict', 'Two-factor sign-in is already on');
-      }
-      return { secret: base32(secret), uri: totpUri(secret, state.email) };
+      const recoveryCodes = newRecoveryCodes();
+      await db.transaction(async (tx) => {
+        const user = await lockUser(tx, userId);
+        if (user.totpEnabledAt && !session.recovered) {
+          throw new AppError('conflict', 'Two-factor sign-in is already on');
+        }
+        await tx
+          .update(sessions)
+          .set({
+            pendingTotpSecret: sealSecret(secretKey, userId, secret),
+            pendingRecoveryCodes: recoveryCodes.map((code) =>
+              hashRecoveryCode(secretKey, userId, code),
+            ),
+          })
+          .where(eq(sessions.id, session.id));
+      });
+      return { secret: base32(secret), uri: totpUri(secret, state.email), recoveryCodes };
     },
   );
 
@@ -160,40 +189,76 @@ export async function registerIdentity(
     { schema: { body: totpCodeSchema, ...sessionResponse } },
     async (request) => {
       const session = requireSession(request);
-      codesPerUser.hit(session.userId);
+      const { userId } = session;
+      codesPerUser.hit(userId);
 
       await db.transaction(async (tx) => {
-        const [user] = await tx
-          .select()
-          .from(users)
-          .where(eq(users.id, session.userId))
-          .for('update');
-        if (!user?.totpSecret) {
-          throw new AppError('conflict', 'Two-factor sign-in is not set up');
+        const user = await lockUser(tx, userId);
+        const verified = { totpVerifiedAt: sql`now()` };
+
+        if (user.totpSecret && !session.recovered) {
+          const secret = openSecret(secretKey, userId, user.totpSecret);
+          const step = matchTotp(secret, request.body.code);
+          if (step === null || step <= (user.totpLastStep ?? 0)) throw invalidCode();
+          await tx.update(users).set({ totpLastStep: step }).where(eq(users.id, userId));
+          await tx.update(sessions).set(verified).where(eq(sessions.id, session.id));
+          return;
         }
-        const secret = openSecret(secretKey, user.id, user.totpSecret);
+
+        const [pending] = await tx.select().from(sessions).where(eq(sessions.id, session.id));
+        if (!pending?.pendingTotpSecret || !pending.pendingRecoveryCodes) {
+          throw new AppError('conflict', 'Start two-factor setup first');
+        }
+        const secret = openSecret(secretKey, userId, pending.pendingTotpSecret);
         const step = matchTotp(secret, request.body.code);
-        const accepted = step === null ? [] : await tx
+        if (step === null) throw invalidCode();
+        await tx
           .update(users)
-          .set({ totpLastStep: step, totpEnabledAt: user.totpEnabledAt ?? sql`now()` })
-          .where(
-            and(
-              eq(users.id, user.id),
-              or(isNull(users.totpLastStep), lt(users.totpLastStep, step)),
-            ),
-          )
-          .returning({ id: users.id });
-        if (accepted.length === 0) {
-          throw new AppError('unauthenticated', 'The code is incorrect or was already used', {
-            code: 'invalid_code',
-          });
-        }
+          .set({
+            totpSecret: pending.pendingTotpSecret,
+            totpEnabledAt: sql`now()`,
+            totpLastStep: step,
+            recoveryCodeHashes: pending.pendingRecoveryCodes,
+          })
+          .where(eq(users.id, userId));
         await tx
           .update(sessions)
-          .set({ totpVerifiedAt: sql`now()` })
+          .set({
+            ...verified,
+            recoveredAt: null,
+            pendingTotpSecret: null,
+            pendingRecoveryCodes: null,
+          })
+          .where(eq(sessions.id, session.id));
+        // The old authenticator may be in someone else's hands.
+        if (session.recovered) await revokeOtherSessions(tx, session);
+      });
+      codesPerUser.reset(userId);
+      return currentState(request.cookies[cookieName]);
+    },
+  );
+
+  // Uses up one recovery code. The user must then set up a new authenticator to get access.
+  app.post(
+    `${API_PREFIX}/totp/recover`,
+    { schema: { body: recoverySchema, ...sessionResponse } },
+    async (request) => {
+      const session = requireSession(request);
+      const { userId } = session;
+      codesPerUser.hit(userId);
+
+      await db.transaction(async (tx) => {
+        const user = await lockUser(tx, userId);
+        const hash = hashRecoveryCode(secretKey, userId, request.body.code);
+        const remaining = user.recoveryCodeHashes.filter((stored) => !stored.equals(hash));
+        if (remaining.length === user.recoveryCodeHashes.length) throw invalidCode();
+        await tx.update(users).set({ recoveryCodeHashes: remaining }).where(eq(users.id, userId));
+        await tx
+          .update(sessions)
+          .set({ recoveredAt: sql`now()` })
           .where(eq(sessions.id, session.id));
       });
-      codesPerUser.reset(session.userId);
+      codesPerUser.reset(userId);
       return currentState(request.cookies[cookieName]);
     },
   );

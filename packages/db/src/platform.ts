@@ -15,6 +15,8 @@ import {
 // Platform tables have no RLS. Lint allows this import only in the identity and tenancy modules.
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
+// Passed straight to pg, because Drizzle's own array mapping does not encode Buffers.
+const byteaArray = customType<{ data: Buffer[] }>({ dataType: () => 'bytea[]' });
 const id = () => uuid().primaryKey().default(sql`uuidv7()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 
@@ -39,6 +41,7 @@ export const users = pgTable('users', {
   totpSecret: bytea('totp_secret'),
   totpEnabledAt: timestamp('totp_enabled_at', { withTimezone: true }),
   totpLastStep: bigint('totp_last_step', { mode: 'number' }),
+  recoveryCodeHashes: byteaArray('recovery_code_hashes').notNull().default([]),
   isPlatformAdmin: boolean('is_platform_admin').notNull().default(false),
   status: text({ enum: ['active', 'disabled'] }).notNull().default('active'),
 });
@@ -60,6 +63,9 @@ export const sessions = pgTable('sessions', {
   tenantId: uuid('tenant_id'),
   tokenHash: bytea('token_hash').notNull(),
   totpVerifiedAt: timestamp('totp_verified_at', { withTimezone: true }),
+  recoveredAt: timestamp('recovered_at', { withTimezone: true }),
+  pendingTotpSecret: bytea('pending_totp_secret'),
+  pendingRecoveryCodes: byteaArray('pending_recovery_codes'),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
 });

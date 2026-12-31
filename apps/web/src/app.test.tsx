@@ -51,7 +51,11 @@ test('signs in, shows a wrong password, then opens the company', async () => {
 });
 
 test('sets up two-factor with a QR code and a key to type', async () => {
-  const setup = { secret: 'ABCDEFGH', uri: 'otpauth://totp/POS:a?secret=ABCDEFGH' };
+  const setup = {
+    secret: 'ABCDEFGH',
+    uri: 'otpauth://totp/POS:a?secret=ABCDEFGH',
+    recoveryCodes: ['AAAAA-BBBBB', 'CCCCC-DDDDD'],
+  };
   open(
     '/',
     Response.json(waiting('totp_setup_required')),
@@ -59,6 +63,8 @@ test('sets up two-factor with a QR code and a key to type', async () => {
     Response.json(ready),
   );
   await click('Start setup');
+  expect(await screen.findByText('CCCCC-DDDDD')).toBeTruthy();
+  await click('I have saved them');
   expect(await screen.findByRole('img', { name: 'QR code for setup' })).toBeTruthy();
   expect(screen.getByText('ABCD EFGH')).toBeTruthy();
   type('6-digit code', '123456');
@@ -71,6 +77,19 @@ test('asks for a code, and allows changing account', async () => {
   await screen.findByLabelText('6-digit code');
   await click('Use another account');
   expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
+});
+
+test('accepts a recovery code when the authenticator is lost', async () => {
+  const fetch = open(
+    '/',
+    Response.json(waiting('totp_required')),
+    Response.json(waiting('totp_setup_required')),
+  );
+  await click('Lost your authenticator?');
+  type('Recovery code', 'AAAAA-BBBBB');
+  await click('Continue');
+  expect(await screen.findByRole('heading', { name: 'Set up two-factor sign-in' })).toBeTruthy();
+  expect(fetch.mock.lastCall?.[0]).toBe('/api/v1/totp/recover');
 });
 
 test('lets the user choose a company', async () => {
