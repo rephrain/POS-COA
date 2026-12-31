@@ -221,3 +221,102 @@ test('hides user management from other roles', async () => {
   await screen.findByRole('heading', { name: 'Shop A' });
   expect(screen.queryByRole('link', { name: 'Users' })).toBeNull();
 });
+
+const account = (code: string, extra: object = {}) => ({
+  id: crypto.randomUUID(),
+  code,
+  name: `Account ${code}`,
+  type: 'asset',
+  parentId: null,
+  role: null,
+  isSystem: false,
+  isControl: false,
+  active: true,
+  version: 1,
+  ...extra,
+});
+const bank = account('1110', { role: 'BANK', isSystem: true });
+const receivable = account('1200', { role: 'AR', isSystem: true, isControl: true });
+
+test('adds a sub-account with the type of its parent', async () => {
+  const child = account('1111', { parentId: bank.id });
+  const fetch = open(
+    '/accounts',
+    Response.json(ready),
+    list(bank, receivable),
+    Response.json(child, { status: 201 }),
+    list(bank, child, receivable),
+  );
+  await screen.findByLabelText('Name of Account 1110');
+  // Control accounts are not offered as a parent, and system accounts cannot be deactivated.
+  const options = [...screen.getByLabelText<HTMLSelectElement>('Part of').options];
+  expect(options.map(({ text }) => text)).toEqual(['No parent', '1110 Account 1110']);
+  expect(screen.queryByRole('button', { name: /Deactivate/ })).toBeNull();
+
+  type('Code', '1111');
+  type('Name', 'BCA');
+  type('Part of', bank.id);
+  expect(screen.queryByLabelText('Type')).toBeNull();
+  await click('Add account');
+  expect(await screen.findByText('Added 1111')).toBeTruthy();
+  expect(await screen.findByText('Asset, under 1110')).toBeTruthy();
+  const body = { code: '1111', name: 'BCA', type: 'asset', parentId: bank.id };
+  expect(fetch.mock.calls[2]?.[1].body).toBe(JSON.stringify(body));
+});
+
+test('keeps what was typed when adding an account is refused', async () => {
+  open(
+    '/accounts',
+    Response.json(ready),
+    list(bank),
+    failure(409, 'This account code is already used'),
+    list(bank),
+  );
+  await screen.findByLabelText('Name of Account 1110');
+  type('Code', '1110');
+  type('Name', 'BCA');
+  await click('Add account');
+  expect((await screen.findByRole('alert')).textContent).toBe('This account code is already used');
+  expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('BCA');
+});
+
+test('sends a tax rate as text and shows it without trailing zeros', async () => {
+  const tax = { id: crypto.randomUUID(), name: 'PPN', inclusive: true, active: true, version: 1 };
+  const fetch = open(
+    '/tax-codes',
+    Response.json(ready),
+    list(),
+    Response.json({ ...tax, rate: '11.5000' }, { status: 201 }),
+    list(
+      { ...tax, rate: '11.5000' },
+      { ...tax, id: crypto.randomUUID(), name: 'Zero', rate: '0.0000' },
+      { ...tax, id: crypto.randomUUID(), name: 'Ten', rate: '10.0000' },
+    ),
+  );
+  await screen.findByRole('heading', { name: 'Tax codes' });
+  type('Name', 'PPN');
+  type('Rate in %', '11,5');
+  fireEvent.click(screen.getByLabelText('Prices include this tax'));
+  await click('Add tax code');
+  expect(await screen.findByText('11.5%, included in prices')).toBeTruthy();
+  expect(screen.getByText('0%, included in prices')).toBeTruthy();
+  expect(screen.getByText('10%, included in prices')).toBeTruthy();
+  expect(fetch.mock.calls[2]?.[1].body).toBe('{"name":"PPN","rate":"11.5","inclusive":true}');
+});
+
+test('offers only accounts that fit the payment kind', async () => {
+  const child = account('1111', { parentId: bank.id });
+  const closed = account('1112', { parentId: bank.id, active: false });
+  const grandchild = account('1111.1', { parentId: child.id });
+  open(
+    '/payment-methods',
+    Response.json(ready),
+    list(),
+    list(bank, child, grandchild, closed, receivable),
+  );
+  await screen.findByRole('heading', { name: 'Payment methods' });
+  type('Kind', 'bank');
+  await screen.findByRole('option', { name: '1110 Account 1110' });
+  const options = [...screen.getByLabelText<HTMLSelectElement>('Account').options];
+  expect(options.map(({ value }) => value)).toEqual([bank.id, child.id, grandchild.id]);
+});

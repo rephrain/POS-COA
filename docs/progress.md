@@ -19,7 +19,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 ## Phase 2: Accounting core
 
-- [ ] T10 Accounts, system roles, tax codes, payment methods
+- [x] T10 Accounts, system roles, tax codes, payment methods
 - [ ] T11 Journal tables, numbering, database guardrails
 - [ ] T12 Posting engine and reversals
 - [ ] T13 Signup and tenant provisioning
@@ -84,6 +84,11 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T09**: endpoints added beyond the spec: `/password-reset/confirm`, `/invitations/lookup`, `/invitations/accept` and `/invitations/{id}/cancel`. Status 503 means an email could not be sent.
 - **T09**: invitation links last 7 days and reset links 1 hour. Passwords need at least 12 characters. `user_tokens` was added to `PLATFORM_TABLES`, because a link is opened before a company is known.
 - **T09, for T34**: emails are sent directly by the app and not retried. Move them to the job queue when it exists.
+- **T10**: `/tax-codes` and `/payment-methods` were added; the spec lists their tables and screens but no endpoints. Every role can read them, because items and sales use them. Owners and accountants change them.
+- **T10**: contra accounts (drawings, sales returns, sales discounts) are stored as `equity` or `revenue` and simply carry a debit balance. Reports must show them that way.
+- **T10**: control accounts take no sub-accounts, because entries there would break the match with detail records. An account keeps its type and parent. A tax code keeps its rate, and a payment method its kind and account, because past documents refer to them.
+- **T10, for T13**: signup calls `createAccountingSetup`. New companies start with a 0% tax code only.
+- **T10, for T35**: `account_roles` blocks deleting accounts, so deleting a tenant must remove its roles first.
 - **T13**: signup must handle an email that already has a user row with status `invited`.
 - **T13**: until signup exists, accounts can only be created directly in the database.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.

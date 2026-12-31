@@ -1,5 +1,7 @@
 import { API_PREFIX, can, type Permission } from '@pos/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { Auth } from './app.ts';
 import { AppError } from './errors.ts';
 
 /**
@@ -54,3 +56,11 @@ export function registerAccess(app: FastifyInstance): void {
     done(null, payload);
   });
 }
+
+/** The current user and company, in routes that need a permission. */
+export function requireAuth({ auth }: FastifyRequest): Auth {
+  if (!auth) throw new AppError('unauthenticated', 'Sign in to continue');
+  return auth;
+}
+
+export const idParams = z.object({ id: z.uuid() });

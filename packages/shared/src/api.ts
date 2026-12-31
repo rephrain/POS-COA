@@ -26,6 +26,9 @@ export const listQuerySchema = z.object({
   q: z.string().trim().min(1).optional(),
 });
 
+/** For lists ordered by code or name, where date filters do not apply. */
+export const pageQuerySchema = listQuerySchema.omit({ from: true, to: true });
+
 export function listResponseSchema<T extends z.ZodType>(item: T) {
   return z.object({ items: z.array(item), nextCursor: z.string().nullable() });
 }

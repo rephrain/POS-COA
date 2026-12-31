@@ -1,6 +1,7 @@
 import { can } from '@pos/shared';
 import { useState } from 'react';
 import { Link, Outlet, Route, Routes } from 'react-router';
+import { Accounts, PaymentMethods, TaxCodes } from './accounting-setup.tsx';
 import { AcceptInvitation, ForgotPassword, ResetPassword } from './email-links.tsx';
 import { SessionGate, useSession } from './session.tsx';
 import { Users } from './users.tsx';
@@ -12,6 +13,13 @@ function Layout() {
     <>
       <header>
         <Link to="/" className="brand">{tenant.name}</Link>
+        {can(tenant.role, 'manage_accounting') && (
+          <>
+            <Link to="/accounts">Accounts</Link>
+            <Link to="/tax-codes">Tax codes</Link>
+            <Link to="/payment-methods">Payment methods</Link>
+          </>
+        )}
         {can(tenant.role, 'administer') && <Link to="/users">Users</Link>}
         <span>{email}</span>
         <button type="button" onClick={() => { signOut().catch(() => { setFailed(true); }); }}>
@@ -53,6 +61,9 @@ export function App() {
       <Route path="accept-invitation" element={<AcceptInvitation />} />
       <Route element={<SessionGate><Layout /></SessionGate>}>
         <Route index element={<Home />} />
+        <Route path="accounts" element={<Accounts />} />
+        <Route path="tax-codes" element={<TaxCodes />} />
+        <Route path="payment-methods" element={<PaymentMethods />} />
         <Route path="users" element={<Users />} />
         <Route path="*" element={<NotFound />} />
       </Route>

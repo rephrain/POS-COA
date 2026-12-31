@@ -1,5 +1,6 @@
+import type { AccountRole, AccountType, PaymentKind } from '@pos/shared';
 import { sql } from 'drizzle-orm';
-import { jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 // The SQL migrations are the source of truth. These definitions only type the queries.
 export const idempotencyKeys = pgTable('idempotency_keys', {
@@ -23,4 +24,44 @@ export const auditLog = pgTable('audit_log', {
   entityId: uuid('entity_id').notNull(),
   before: jsonb().$type<Record<string, unknown>>(),
   after: jsonb().$type<Record<string, unknown>>(),
+});
+
+const masterData = {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').notNull(),
+  active: boolean().notNull().default(true),
+  version: integer().notNull().default(1),
+  name: text().notNull(),
+};
+
+export const accounts = pgTable('accounts', {
+  ...masterData,
+  code: text().notNull(),
+  type: text().$type<AccountType>().notNull(),
+  parentId: uuid('parent_id'),
+  isSystem: boolean('is_system').notNull().default(false),
+  isControl: boolean('is_control').notNull().default(false),
+});
+
+export const accountRoles = pgTable('account_roles', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').notNull(),
+  role: text().$type<AccountRole>().notNull(),
+  accountId: uuid('account_id').notNull(),
+});
+
+export const taxCodes = pgTable('tax_codes', {
+  ...masterData,
+  rate: numeric({ precision: 7, scale: 4 }).notNull(),
+  inclusive: boolean().notNull(),
+});
+
+export const paymentMethods = pgTable('payment_methods', {
+  ...masterData,
+  kind: text().$type<PaymentKind>().notNull(),
+  accountId: uuid('account_id').notNull(),
 });

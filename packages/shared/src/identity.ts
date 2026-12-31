@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { listQuerySchema } from './api.ts';
 
 export const roleSchema = z.enum(['owner', 'accountant', 'manager', 'cashier']);
 
@@ -56,9 +55,6 @@ export const acceptInvitationSchema = z.object({
   token: linkTokenSchema,
   password: newPasswordSchema.optional(),
 });
-
-/** People are listed by email, so date filters do not apply. */
-export const peopleQuerySchema = listQuerySchema.omit({ from: true, to: true });
 
 export const invitationSchema = z.object({
   id: z.uuid(),
