@@ -348,6 +348,9 @@ button.primary {
   flex: none;
   width: auto;
 }
+.lines td > input[type='checkbox'] {
+  width: 1.5rem;
+}
 .sums {
   display: grid;
   grid-template-columns: auto auto;

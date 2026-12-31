@@ -1,5 +1,6 @@
 import { can, companySettingsSchema, listResponseSchema, saleSchema } from '@pos/shared';
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import { Messages, text } from './accounting-setup.tsx';
 import { api } from './api.ts';
 import { showAmount, showDate } from './entries.tsx';
@@ -64,6 +65,11 @@ export function Sales() {
               >
                 {opened === sale.id ? 'Close' : 'Receipt'}
               </button>
+            )}
+            {sale.status === 'posted' && !sale.reversesId && can(tenant.role, 'sell') && (
+              <Link to={`/sales-returns?sale=${sale.id}`} aria-label={`Return of ${sale.number ?? ''}`}>
+                Return
+              </Link>
             )}
             {sale.status === 'posted' && !sale.reversesId && sale.shiftOpen && can(tenant.role, 'approve_reversals') && (
               <button

@@ -15,6 +15,7 @@ import {
   Decimal,
   type Role,
   type Sale,
+  type SalesReturn,
   type Settlement,
   type Shift,
   type Unsettled,
@@ -984,3 +985,426 @@ test('a posted payment changes only in what settled it', async () => {
     await expect(query(statement), statement).rejects.toThrow();
   }
 });
+
+// --- Returns
+
+/** Drafts a return of lines of a sale, by their position. */
+async function draftReturn(sale: Sale, back: [line: number, qty: string, damaged?: true][], change: object = {}) {
+  const ids = await query<{ id: string }>(`SELECT id FROM sale_lines WHERE parent_id = '${sale.id}' ORDER BY line_no`);
+  return send('POST', 'sales-returns', {
+    saleId: sale.id,
+    shiftId: shift,
+    lines: back.map(([line, qty, damaged]) => ({ saleLineId: ids[line]?.id, qty, restock: !damaged })),
+    ...change,
+  });
+}
+const approve = ({ id, version }: SalesReturn, key?: string) =>
+  send('POST', `sales-returns/${id}/post`, { version }, key);
+async function giveBack(...draft: Parameters<typeof draftReturn>): Promise<SalesReturn> {
+  const drafted = await draftReturn(...draft);
+  expect(drafted.statusCode, drafted.body).toBe(201);
+  const posted = await approve(drafted.json<SalesReturn>());
+  expect(posted.statusCode, posted.body).toBe(200);
+  return posted.json<SalesReturn>();
+}
+const undoReturn = ({ id }: SalesReturn, key?: string) => send('POST', `sales-returns/${id}/reverse`, undefined, key);
+const refundsOf = ({ refunds }: SalesReturn) => refunds.map(({ methodName, amount }) => [methodName, plain(amount)]);
+const restock = (itemId: string, quantity: string, value: string) =>
+  inTenant((tx) =>
+    moveStock(tx, auth, 'test', [{ sourceLineId: randomUUID(), itemId, warehouseId: shop, quantity, value }]),
+  );
+
+test('golden step 4: goods come back at the cost they left with', async () => {
+  const kopi = await addItem({ price: '20000', stock: ['20', '220000'] });
+  const sale = await sell([[kopi, '5', '20000']], [[cash, '110000']]);
+  const back = await giveBack(sale, [[0, '1']]);
+  expect(back).toMatchObject({
+    status: 'posted', saleNumber: sale.number, registerName: 'Kasir 1', subtotal: '20000.0000', tax: '2000.0000',
+    rounding: '0.0000', total: '22000.0000',
+  });
+  expect(back.number).toMatch(/^RET-\d{4}-000001$/);
+  expect(refundsOf(back)).toEqual([['Laci', '22000']]);
+  expect(await stock()).toBe('16 @ 176000');
+  expect(await ledger()).toEqual({
+    CASH: '88000', SALES: '-100000', SALES_RETURN: '20000', TAX_OUT: '-8000', COGS: '44000', INVENTORY: '-44000',
+  });
+});
+
+test('the original cost comes back, also when the average cost has changed', async () => {
+  const kopi = await addItem({ price: '1000', code: 'none', stock: ['3', '100'] });
+  const sale = await sell([[kopi, '3', '1000']], [[cash, '3000']]);
+  await restock(kopi, '1', '9000');
+  // 100 for 3 units comes back as 33, 34 and 33.
+  for (const expected of ['2 @ 9033', '3 @ 9067', '4 @ 9100']) {
+    await giveBack(sale, [[0, '1']]);
+    expect(await stock()).toBe(expected);
+  }
+  expect(await ledger()).toEqual({ SALES: '-3000', SALES_RETURN: '3000' });
+});
+
+test('damaged goods are put back and written off to shrinkage', async () => {
+  const kopi = await addItem({ price: '20000', code: 'none', stock: ['5', '55000'] });
+  const sale = await sell([[kopi, '4', '20000']], [[cash, '80000']]);
+  await giveBack(sale, [[0, '2', true]]);
+  expect(await stock()).toBe('1 @ 11000');
+  expect(await ledger()).toEqual({
+    CASH: '40000', SALES: '-80000', SALES_RETURN: '40000', COGS: '22000', SHRINKAGE: '22000', INVENTORY: '-44000',
+  });
+  // At another average cost: 1 @ 11,000 and 1 @ 1,000 with 1 back at 11,000 is 7,667 each.
+  await restock(kopi, '1', '1000');
+  const back = await giveBack(sale, [[0, '1', true]]);
+  expect(await stock()).toBe('2 @ 15333');
+  expect((await ledger()).SHRINKAGE).toBe('29667');
+  expect((await undoReturn(back)).statusCode).toBe(201);
+  expect(await stock()).toBe('2 @ 12000');
+  expect((await ledger()).SHRINKAGE).toBe('22000');
+});
+
+test('a discount, tax and cash rounding come back as they were charged, in parts or at once', async () => {
+  await setStep('100');
+  const kopi = await addItem({ price: '19950', stock: ['9', '99999'] });
+  const line: Line = [kopi, '3', '19950', '1000'];
+  // 59,850 less 1,000 is 58,850, with 5,885 tax 64,735, which is 64,700 in cash.
+  const [first, second] = [await sell([line], [[cash, '64700']]), await sell([line], [[cash, '64700']])];
+  const whole = await giveBack(first, [[0, '3']]);
+  expect([whole.subtotal, whole.tax, whole.rounding, whole.total].map(plain)).toEqual(['58850', '5885', '-35', '64700']);
+  const parts = [];
+  for (let n = 0; n < 3; n += 1) parts.push(await giveBack(second, [[0, '1']]));
+  // Together 21,579 (rounds to 21,600), then 43,156 (43,200), then 64,735 (64,700).
+  expect(parts.map(({ total }) => plain(total))).toEqual(['21600', '21600', '21500']);
+  const books = await ledger();
+  expect(books).toEqual({ SALES: '-119700', SALES_DISCOUNT: '2000', SALES_RETURN: '117700' });
+  expect(await stock()).toBe('9 @ 99999');
+});
+
+test('everything that was paid comes back, also after the cash rounding was changed', async () => {
+  await setStep('100');
+  const item = await addItem({ price: '1049', code: 'none', kind: 'service' });
+  const sale = await sell([[item, '2', '1049']], [[cash, '2100']]);
+  await setStep('500');
+  // 1,049 is now 1,000 in cash. The rest is what is left of the 2,100, not rounded again.
+  expect(refundsOf(await giveBack(sale, [[0, '1']]))).toEqual([['Laci', '1000']]);
+  expect(refundsOf(await giveBack(sale, [[0, '1']]))).toEqual([['Laci', '1100']]);
+  expect(await ledger()).toEqual({ SALES: '-2098', SALES_RETURN: '2098' });
+});
+
+test('a refund goes the way the sale was paid, and never more by any of them', async () => {
+  const item = await addItem({ price: '25000', code: 'none', kind: 'service' });
+  const sale = await sell([[item, '4', '25000']], [[card, '30000'], [cash, '70000']]);
+  const byCard = await giveBack(sale, [[0, '1']]);
+  expect(refundsOf(byCard)).toEqual([['QR', '25000']]);
+  const mixed = await giveBack(sale, [[0, '1']]);
+  expect(refundsOf(mixed)).toEqual([['QR', '5000'], ['Laci', '20000']]);
+  const byCash = await giveBack(sale, [[0, '2']], { refundMethodId: cash });
+  expect(refundsOf(byCash)).toEqual([['Laci', '50000']]);
+  expect(await ledger()).toEqual({ SALES: '-100000', SALES_RETURN: '100000' });
+
+  const other = await sell([[item, '1', '25000']], [[card, '10000'], [cash, '15000']]);
+  expect(refundsOf(await giveBack(other, [[0, '1']], { refundMethodId: cash }))).toEqual([['Laci', '15000'], ['QR', '10000']]);
+  const cardOnly = await sell([[item, '1', '25000']], [[card, '25000']]);
+  expect(result(await draftReturn(cardOnly, [[0, '1']], { refundMethodId: cash }))).toEqual([422, 'invalid_reference']);
+});
+
+test('something that was free, or rounded down to nothing, comes back without money', async () => {
+  await setStep('100');
+  const [free, tiny] = [
+    await addItem({ price: '0', code: 'none', kind: 'service' }),
+    await addItem({ price: '49', code: 'none', stock: ['1', '10'] }),
+  ];
+  const gift = await sell([[free, '1', '0']], []);
+  const back = await giveBack(gift, [[0, '1']]);
+  expect([back.refunds, plain(back.total)]).toEqual([[], '0']);
+  expect((await undoReturn(back)).statusCode).toBe(201);
+  const small = await giveBack(await sell([[tiny, '1', '49']], [[cash, '0']]), [[0, '1']]);
+  expect([small.refunds, plain(small.rounding)]).toEqual([[], '-49']);
+  expect(await ledger()).toEqual({ SALES: '-49', SALES_RETURN: '49' });
+  expect(await stock()).toBe('1 @ 10');
+});
+
+test('no more comes back than was sold, also at the same moment', async () => {
+  const kopi = await addItem({ price: '1000', code: 'none', stock: ['10', '5000'] });
+  const sale = await sell([[kopi, '2', '1000'], [kopi, '1', '1000']], [[cash, '3000']]);
+  const over = await draftReturn(sale, [[0, '3']]);
+  expect(result(over)).toEqual([422, 'over_returned']);
+  expect(over.json<{ message: string }>().message).toBe('Only 2 of Item 1000 can still come back');
+  expect((await draftReturn(sale, [[0, '0']])).statusCode).toBe(400);
+  expect((await draftReturn(sale, [[0, '1'], [0, '1']])).statusCode).toBe(400);
+  expect(result(await draftReturn(sale, [[0, '1']], { saleId: (await sell([[kopi, '1', '1000']], [[cash, '1000']])).id })))
+    .toEqual([422, 'invalid_reference']);
+
+  // Drafts hold nothing back. Only one of these can be approved, and only once.
+  const drafts = [];
+  for (let n = 0; n < 3; n += 1) drafts.push((await draftReturn(sale, [[0, '2']])).json<SalesReturn>());
+  const [one, two, three] = drafts as [SalesReturn, SalesReturn, SalesReturn];
+  const key = randomUUID();
+  const sent = await Promise.all([approve(one, key), approve(one, key), approve(two), approve(three)]);
+  for (const { statusCode } of sent) expect([200, 422]).toContain(statusCode);
+  const ids = sent.filter(({ statusCode }) => statusCode === 200).map((r) => r.json<SalesReturn>().id);
+  expect(new Set(ids).size).toBe(1);
+  expect(await stock()).toBe('8 @ 4000');
+  expect((await ledger()).SALES_RETURN).toBe('2000');
+  const left = (await send('GET', `sales-returns/returnable?saleId=${sale.id}`)).json<{ items: { openQty: string }[] }>();
+  expect(left.items.map(({ openQty }) => plain(openQty))).toEqual(['1']);
+});
+
+test('a cashier drafts, and only an owner or manager approves', async () => {
+  const item = await addItem({ price: '1000', code: 'none', kind: 'service' });
+  const owner = auth;
+  const [ownerShift, theirSale] = [shift, await sell([[item, '1', '1000']], [[cash, '1000']])];
+  auth = await colleague('cashier');
+  const cashier = auth;
+  await inTenant((tx) =>
+    tx.insert(registers).values({ tenantId: auth.tenantId, createdBy: auth.userId, name: 'Kasir 2', warehouseId: shop }),
+  );
+  const [second] = await query<{ id: string }>("SELECT id FROM registers WHERE name = 'Kasir 2'");
+  shift = (await openShift('0', second?.id)).json<Shift>().id;
+  const sale = await sell([[item, '2', '1000']], [[cash, '2000']]);
+
+  expect((await draftReturn(theirSale, [[0, '1']])).statusCode).toBe(404);
+  expect(result(await draftReturn(sale, [[0, '1']], { shiftId: ownerShift }))).toEqual([422, 'no_shift']);
+  const draft = (await draftReturn(sale, [[0, '2']], { note: 'rusak' })).json<SalesReturn>();
+  expect(draft).toMatchObject({ status: 'draft', number: null, total: '2000.0000', shiftOpen: true });
+  expect((await approve(draft)).statusCode).toBe(403);
+  const [line] = draft.lines;
+  const patch = (change: object, version = draft.version) =>
+    app.inject({
+      method: 'PATCH', url: `/api/v1/sales-returns/${draft.id}`,
+      body: { shiftId: shift, lines: [{ saleLineId: line?.saleLineId, qty: '1', restock: true }], version, ...change },
+    });
+  const edited = await patch({});
+  expect(edited.json()).toMatchObject({ total: '1000.0000', version: 2, note: null, refunds: [{ amount: '1000.0000' }] });
+  expect(result(await patch({}))).toEqual([409, 'stale_version']);
+  expect(await ledger()).toEqual({ CASH: '3000', SALES: '-3000' });
+
+  auth = { ...owner, role: 'accountant' };
+  expect((await draftReturn(sale, [[0, '1']])).statusCode).toBe(403);
+  expect((await send('GET', 'sales-returns')).json<{ items: object[] }>().items).toHaveLength(1);
+  auth = await colleague('manager');
+  expect(result(await approve(draft))).toEqual([409, 'stale_version']);
+  const posted = await approve({ ...draft, version: 2 });
+  expect(posted.statusCode, posted.body).toBe(200);
+  expect(result(await approve(posted.json<SalesReturn>()))).toEqual([422, 'not_draft']);
+  expect(result(await patch({}, 3))).toEqual([422, 'not_draft']);
+  // The cash came out of the drawer of the cashier.
+  const closed = (await closeShift(shift, '1000')).json<Shift>();
+  expect(closed.expectedCash).toBe('1000.0000');
+  expect((await closeShift(ownerShift, '1000')).json<Shift>().expectedCash).toBe('1000.0000');
+
+  auth = await colleague('cashier');
+  expect((await send('GET', 'sales-returns')).json<{ items: object[] }>().items).toEqual([]);
+  auth = cashier;
+  expect((await send('GET', 'sales-returns')).json<{ items: object[] }>().items).toHaveLength(1);
+});
+
+test('a return needs an open shift, and may be of a sale from an earlier one', async () => {
+  const kopi = await addItem({ price: '1000', code: 'none', stock: ['5', '500'] });
+  const sale = await sell([[kopi, '3', '1000']], [[cash, '3000']]);
+  const draft = (await draftReturn(sale, [[0, '1']])).json<SalesReturn>();
+  await closeShift(shift, '3000');
+  expect(result(await approve(draft))).toEqual([422, 'shift_closed']);
+  expect(result(await draftReturn(sale, [[0, '1']]))).toEqual([422, 'shift_closed']);
+  shift = (await openShift('3000')).json<Shift>().id;
+  const back = await giveBack(sale, [[0, '1']]);
+  expect((await closeShift(shift, '2000')).json<Shift>().expectedCash).toBe('2000.0000');
+  // As with a void, this cannot be undone after the cash was counted.
+  expect(result(await undoReturn(back))).toEqual([422, 'shift_closed']);
+  expect(await ledger()).toMatchObject({ CASH: '2000', SALES_RETURN: '1000' });
+});
+
+test('goods come back into the warehouse of the register that takes them', async () => {
+  const owned = { tenantId: auth.tenantId, createdBy: auth.userId };
+  const [branch, desk] = [randomUUID(), randomUUID()];
+  await inTenant(async (tx) => {
+    await tx.insert(warehouses).values({ ...owned, id: branch, name: 'Cabang' });
+    await tx.insert(registers).values({ ...owned, id: desk, name: 'Kasir Cabang', warehouseId: branch });
+  });
+  const kopi = await addItem({ price: '1000', code: 'none', stock: ['2', '700'] });
+  const sale = await sell([[kopi, '1', '1000']], [[cash, '1000']]);
+  await closeShift(shift, '1000');
+  shift = (await openShift('1000', desk)).json<Shift>().id;
+  await giveBack(sale, [[0, '1']]);
+  const rows = await query<{ s: string }>(`SELECT w.name || ' ' || trim_scale(quantity) || ' @ ' || trim_scale(total_value) AS s
+    FROM stock_balances b JOIN warehouses w ON w.id = b.warehouse_id ORDER BY 1`);
+  expect(rows.map(({ s }) => s)).toEqual(['Cabang 1 @ 350', 'Toko 1 @ 350']);
+});
+
+test('reversing a return takes everything back, once', async () => {
+  const kopi = await addItem({ price: '19950', stock: ['4', '48001'] });
+  const sale = await sell([[kopi, '3', '19950']], [[card, '65835']]);
+  const before = { stock: await stock(), ledger: await ledger() };
+  const back = await giveBack(sale, [[0, '1']]);
+  expect(result(await voidSale(sale))).toEqual([422, 'returned']);
+  for (const role of ['cashier', 'accountant'] as const) {
+    expect((await as(role, () => undoReturn(back))).statusCode).toBe(403);
+  }
+  const key = randomUUID();
+  const sent = await Promise.all([undoReturn(back, key), undoReturn(back, key), undoReturn(back)]);
+  expect(sent.map(({ statusCode }) => statusCode)).toEqual(expect.arrayContaining([201, 422]));
+  expect(await count("sales_returns WHERE number LIKE 'RET%'")).toBe(2);
+  expect({ stock: await stock(), ledger: await ledger() }).toEqual(before);
+  expect(sent[0].json()).toMatchObject({ reversesId: back.id, note: `Reversal of ${back.number ?? ''}`, lines: [] });
+  // Nothing came back, so it can still be returned, or voided.
+  await undoReturn(await giveBack(sale, [[0, '3']]));
+  expect((await voidSale(sale)).statusCode).toBe(201);
+  expect(await ledger()).toEqual({});
+  expect(result(await draftReturn(sale, [[0, '1']]))).toEqual([422, 'invalid_reference']);
+
+  // Goods that were sold again are not there to take out.
+  const again = await sell([[kopi, '4', '19950']], [[card, '87780']]);
+  const returned = await giveBack(again, [[0, '1']]);
+  await sell([[kopi, '1', '19950']], [[card, '21945']]);
+  expect(result(await undoReturn(returned))).toEqual([422, 'insufficient_stock']);
+});
+
+test('a card refund lowers the next payout', async () => {
+  const date = await useBank();
+  const item = await addItem({ price: '10000', code: 'none', kind: 'service' });
+  const first = await sell([[item, '3', '10000']], [[card, '30000']]);
+  await settle((await unsettled()).map(({ id }) => id), '0', date);
+  // A settled sale is not voided, but its goods can come back.
+  const back = await giveBack(first, [[0, '1']]);
+  const [refund] = await unsettled();
+  expect(refund).toMatchObject({ saleNumber: back.number, amount: '-10000.0000', reference: null });
+  expect(result(await settle([refund?.id ?? ''], '0', date))).toEqual([422, 'wrong_amount']);
+  // Nor can a payout of nothing be settled.
+  const same = await sell([[item, '1', '10000']], [[card, '10000']]);
+  expect(result(await settle((await unsettled()).map(({ id }) => id), '0', date))).toEqual([422, 'wrong_amount']);
+  expect((await voidSale(same)).statusCode).toBe(201);
+  await sell([[item, '4', '10000']], [[card, '40000']]);
+  const open = await unsettled();
+  expect(open.map(({ amount }) => plain(amount))).toEqual(['40000', '-10000']);
+  const payout = (await settle(open.map(({ id }) => id), '300', date)).json<Settlement>();
+  expect(payout).toMatchObject({ gross: '30000.0000', net: '29700.0000' });
+  expect(await ledger()).toEqual({ BANK: '59700', FEES: '300', SALES: '-70000', SALES_RETURN: '10000' });
+  expect(await unsettled()).toEqual([]);
+  expect(result(await undoReturn(back))).toEqual([422, 'settled']);
+  await send('POST', `settlements/${payout.id}/reverse`, {});
+  expect(await unsettled()).toEqual(open);
+  expect((await undoReturn(back)).statusCode).toBe(201);
+  expect((await unsettled()).map(({ amount }) => plain(amount))).toEqual(['40000']);
+});
+
+test('another company cannot see, use or approve the return', async () => {
+  const item = await addItem({ price: '1000', code: 'none', kind: 'service' });
+  const sale = await sell([[item, '1', '1000']], [[cash, '1000']]);
+  const draft = (await draftReturn(sale, [[0, '1']])).json<SalesReturn>();
+  const theirs = shift;
+  await newCompany();
+  expect((await send('GET', 'sales-returns')).json()).toEqual({ items: [], nextCursor: null });
+  expect((await send('GET', `sales-returns/returnable?saleId=${sale.id}`)).statusCode).toBe(404);
+  expect((await approve(draft)).statusCode).toBe(404);
+  const lines = [{ saleLineId: draft.lines[0]?.saleLineId, qty: '1', restock: true }];
+  expect((await send('POST', 'sales-returns', { saleId: sale.id, shiftId: shift, lines })).statusCode).toBe(404);
+  const own = await sell([[await addItem({ price: '1', code: 'none', kind: 'service' }), '1', '1']], [[cash, '1']]);
+  expect(result(await send('POST', 'sales-returns', { saleId: own.id, shiftId: theirs, lines }))).toEqual([422, 'no_shift']);
+  expect(result(await send('POST', 'sales-returns', { saleId: own.id, shiftId: shift, lines }))).toEqual([422, 'invalid_reference']);
+});
+
+test('an approved return cannot change', async () => {
+  const kopi = await addItem({ price: '1000', code: 'none', stock: ['5', '500'] });
+  await giveBack(await sell([[kopi, '1', '1000']], [[card, '1000']]), [[0, '1']]);
+  for (const statement of [
+    'UPDATE sales_returns SET total = 1, subtotal = 1',
+    'DELETE FROM sales_returns',
+    'UPDATE sales_return_lines SET cost = 1',
+    'DELETE FROM sales_return_lines',
+    'UPDATE sales_return_refunds SET amount = 1',
+    'DELETE FROM sales_return_refunds',
+  ]) {
+    await expect(query(statement), statement).rejects.toThrow();
+  }
+});
+
+test('returning, voiding, settling and closing at once keep the books right', async () => {
+  const date = await useBank();
+  const kopi = await addItem({ price: '1000', code: 'none', stock: ['100', '33333'] });
+  for (let round = 0; round < 5; round += 1) {
+    const sales = [
+      await sell([[kopi, '2', '1000']], [[card, '2000']]),
+      await sell([[kopi, '2', '1000']], [[cash, '1500'], [card, '500']]),
+    ] as const;
+    const drafts = [];
+    for (const sale of sales) {
+      for (const damaged of [undefined, true] as const) {
+        drafts.push((await draftReturn(sale, [damaged ? [0, '1', damaged] : [0, '1']])).json<SalesReturn>());
+      }
+    }
+    const sent = await Promise.all([
+      ...drafts.map((draft) => approve(draft)),
+      ...sales.map((sale) => voidSale(sale)),
+      settle((await unsettled()).map(({ id }) => id), '0', date),
+      closeShift(shift, '0'),
+    ]);
+    for (const { statusCode, body: said } of sent) expect([200, 201, 409, 422], said).toContain(statusCode);
+    const waiting = Decimal.sum(0, ...(await unsettled()).map(({ amount }) => amount));
+    const books = await ledger();
+    expect(books.CLEARING ?? '0').toBe(waiting.toFixed());
+    expect(books.CASH).toBeUndefined();
+    const [held] = await query<{ v: string }>('SELECT trim_scale(sum(total_value))::text AS v FROM stock_balances');
+    expect(new Decimal(held?.v ?? 0).minus(33333).toFixed()).toBe(books.INVENTORY ?? '0');
+    shift = (await openShift('0')).json<Shift>().id;
+  }
+}, 30_000);
+
+test('random returns: everything that came back in parts undoes the sale exactly', async () => {
+  await fc.assert(
+    fc.property(
+      fc.record({
+        lines: fc.array(
+          fc.record({
+            code: fc.constantFrom('plus10', 'with10', 'plusPpn', 'withPpn', 'none'),
+            price: fc.integer({ min: 0, max: 60_000 }),
+            qty: fc.integer({ min: 1, max: 5 }),
+            off: fc.integer({ min: 0, max: 100 }),
+            value: fc.integer({ min: 0, max: 99_999 }),
+          }),
+          { minLength: 1, maxLength: 3 },
+        ),
+        cardShare: fc.constantFrom(0, 37, 100),
+        cashFirst: fc.boolean(),
+        step: fc.constantFrom('0', '100', '500'),
+        together: fc.boolean(),
+      }),
+      async ({ lines, cardShare, cashFirst, step, together }) => {
+        await newCompany();
+        await setStep(step);
+        const sold: Line[] = [];
+        for (const { code, price, qty, off, value } of lines) {
+          const id = await addItem({ price: String(price), code, stock: [String(qty), String(value)] });
+          const discount = Math.floor((price * qty * off) / 100);
+          sold.push([id, String(qty), String(price), String(discount)]);
+        }
+        // The refusal names what has to be paid.
+        const asked = async (payments: Paid[]) =>
+          (await trySale(sold, payments)).json<{ details?: { total: string } }>().details?.total;
+        const exact = Number((await asked([[card, '999999999']])) ?? 0);
+        const byCard = Math.floor((exact * cardShare) / 100);
+        const payments: Paid[] = byCard > 0 ? [[card, String(byCard)]] : [];
+        if (exact > byCard) {
+          const all = Number((await asked([...payments, [cash, '999999999']])) ?? 0);
+          payments.push([cash, String(all - byCard)]);
+        }
+        const sale = await sell(sold, payments);
+        const refundMethodId = cashFirst ? (sale.payments.find(({ methodId }) => methodId === cash)?.methodId ?? null) : null;
+        const given = new Map<string, number>();
+        for (let unit = 0; unit < (together ? 1 : 5); unit += 1) {
+          const back = lines.flatMap(({ qty }, index): [number, string][] =>
+            together ? [[index, String(qty)]] : unit < qty ? [[index, '1']] : [],
+          );
+          if (back.length === 0) continue;
+          for (const { methodId, amount } of (await giveBack(sale, back, { refundMethodId })).refunds) {
+            given.set(methodId, (given.get(methodId) ?? 0) + Number(amount));
+          }
+        }
+        expect(Object.fromEntries(given)).toEqual(
+          Object.fromEntries(sale.payments.map(({ methodId, amount }) => [methodId, Number(amount)])),
+        );
+        expect((await stock())?.split(' @ ')[1]).toBe(String(lines.reduce((all, { value }) => all + value, 0)));
+        const { SALES = '0', SALES_DISCOUNT = '0', SALES_RETURN = '0', ...others } = await ledger();
+        expect(Number(SALES) + Number(SALES_DISCOUNT) + Number(SALES_RETURN)).toBe(0);
+        expect(others).toEqual({});
+      },
+    ),
+    { numRuns: 40 },
+  );
+}, 60_000);

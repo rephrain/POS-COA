@@ -6,6 +6,7 @@ import {
   saleLines,
   salePayments,
   sales,
+  salesReturns,
   taxCodes,
   withTenant,
   type Database,
@@ -112,7 +113,7 @@ async function withDetails(tx: Transaction, rows: Sale[]) {
 }
 
 /** A cashier sees only their own sales. */
-const visibleTo = ({ role, userId }: Auth) =>
+export const visibleTo = ({ role, userId }: Auth) =>
   role === 'cashier' ? eq(sales.createdBy, userId) : undefined;
 
 // --- Selling
@@ -361,6 +362,24 @@ async function voidSale(tx: Transaction, auth: Auth, id: string): Promise<Sale> 
     throw new AppError('business_rule', 'This sale was already voided', { code: 'not_reversible' });
   }
   await assertNotSettled(tx, id);
+  const [returned] = await tx
+    .select({ number: salesReturns.number })
+    .from(salesReturns)
+    .where(
+      and(
+        eq(salesReturns.saleId, id),
+        eq(salesReturns.status, 'posted'),
+        isNull(salesReturns.reversesId),
+      ),
+    )
+    .limit(1);
+  if (returned) {
+    throw new AppError(
+      'business_rule',
+      `Goods of this sale came back with ${returned.number ?? ''}. Return the rest instead`,
+      { code: 'returned' },
+    );
+  }
   const { today } = await loadTenantSettings(tx, auth.tenantId);
   const lines = await tx.select({ id: saleLines.id }).from(saleLines).where(eq(saleLines.parentId, id));
   await reverseStock(tx, auth, 'sale', lines.map((line) => line.id));

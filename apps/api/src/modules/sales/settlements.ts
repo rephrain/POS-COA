@@ -2,6 +2,8 @@ import {
   paymentMethods,
   salePayments,
   sales,
+  salesReturnRefunds,
+  salesReturns,
   settlements,
   withTenant,
   type Database,
@@ -55,6 +57,13 @@ const isUnsettled = and(
   isNull(sales.reversesId),
 );
 
+/** Refunds of returns that stand, and that no payout kept back yet. */
+const isUnsettledRefund = and(
+  isNull(salesReturnRefunds.settlementId),
+  eq(salesReturns.status, 'posted'),
+  isNull(salesReturns.reversesId),
+);
+
 /** Refuses to void a sale when money of it arrived. Holds its payments, so none can be settled. */
 export async function assertNotSettled(tx: Transaction, saleId: string): Promise<void> {
   const payments = await tx
@@ -93,25 +102,50 @@ async function settle(
     .where(inArray(salePayments.id, paymentIds))
     .orderBy(salePayments.id)
     .for('no key update');
+  await tx
+    .select({ id: salesReturnRefunds.id })
+    .from(salesReturnRefunds)
+    .where(inArray(salesReturnRefunds.id, paymentIds))
+    .orderBy(salesReturnRefunds.id)
+    .for('no key update');
   // Read after they are held, so a void or another payout that came first is seen.
-  const payments = await tx
-    .select({ amount: salePayments.amount, soldOn: sales.docDate })
+  const received = await tx
+    .select({ amount: salePayments.amount, madeOn: sales.docDate })
     .from(salePayments)
     .innerJoin(sales, eq(sales.id, salePayments.parentId))
     .where(and(inArray(salePayments.id, paymentIds), eq(salePayments.methodId, methodId), isUnsettled));
+  const refunded = await tx
+    .select({ amount: sql<string>`(-${salesReturnRefunds.amount})::text`, madeOn: salesReturns.docDate })
+    .from(salesReturnRefunds)
+    .innerJoin(salesReturns, eq(salesReturns.id, salesReturnRefunds.parentId))
+    .where(
+      and(
+        inArray(salesReturnRefunds.id, paymentIds),
+        eq(salesReturnRefunds.methodId, methodId),
+        isUnsettledRefund,
+      ),
+    );
+  const payments = [...received, ...refunded];
   if (payments.length < paymentIds.length) {
     throw new AppError(
       'conflict',
-      'One of these payments was settled or voided meanwhile. Check the list again',
+      'One of these payments was settled or undone meanwhile. Check the list again',
       { code: 'not_open' },
     );
   }
-  if (payments.some(({ soldOn }) => soldOn > date)) {
-    throw new AppError('business_rule', 'The money cannot arrive before the sale', {
+  if (payments.some(({ madeOn }) => madeOn > date)) {
+    throw new AppError('business_rule', 'The money cannot arrive before the sale or refund', {
       code: 'invalid_date',
     });
   }
   const gross = Decimal.sum(0, ...payments.map(({ amount }) => amount));
+  if (gross.lte(0)) {
+    throw new AppError(
+      'business_rule',
+      'The refunds are not less than the payments. Settle them with a later payout',
+      { code: 'wrong_amount' },
+    );
+  }
   if (gross.lt(fee)) {
     throw new AppError('business_rule', 'The fee is more than the payments', { code: 'wrong_amount' });
   }
@@ -135,6 +169,10 @@ async function settle(
     .update(salePayments)
     .set({ settlementId: draft.id })
     .where(inArray(salePayments.id, paymentIds));
+  await tx
+    .update(salesReturnRefunds)
+    .set({ settlementId: draft.id })
+    .where(inArray(salesReturnRefunds.id, paymentIds));
   const number = await nextNumber(tx, auth, PREFIX, Number(date.slice(0, 4)));
   await post(
     tx,
@@ -186,6 +224,17 @@ async function undo(
     .set({ settlementId: null })
     .where(eq(salePayments.settlementId, id))
     .returning({ id: salePayments.id });
+  await tx
+    .select({ id: salesReturnRefunds.id })
+    .from(salesReturnRefunds)
+    .where(eq(salesReturnRefunds.settlementId, id))
+    .orderBy(salesReturnRefunds.id)
+    .for('no key update');
+  const refunds = await tx
+    .update(salesReturnRefunds)
+    .set({ settlementId: null })
+    .where(eq(salesReturnRefunds.settlementId, id))
+    .returning({ id: salesReturnRefunds.id });
   const number = await nextNumber(tx, auth, PREFIX, Number(date.slice(0, 4)));
   const note = `Reversal of ${original.number ?? ''}`;
   await reverse(tx, auth, 'settlement', id, { date, memo: memo(number, note) });
@@ -203,7 +252,7 @@ async function undo(
     action: 'reverse',
     entity: 'settlements',
     entityId: id,
-    before: { paymentIds: released.map((payment) => payment.id) },
+    before: { paymentIds: [...released, ...refunds].map((payment) => payment.id) },
     after: { reversedBy: number },
   });
   return reversal;
@@ -260,8 +309,10 @@ export function registerSettlements(root: FastifyInstance, db: Database): void {
       schema: { querystring: unsettledQuerySchema, response: { 200: unsettledListSchema } },
     },
     async (request) => {
-      const rows = await withTenant(db, requireAuth(request).tenantId, (tx) =>
-        tx
+      const { methodId } = request.query;
+      const limit = MAX_BANK_LINES + 1;
+      const rows = await withTenant(db, requireAuth(request).tenantId, async (tx) => {
+        const payments = await tx
           .select({
             id: salePayments.id,
             saleNumber: sql<string>`${sales.number}`,
@@ -271,10 +322,27 @@ export function registerSettlements(root: FastifyInstance, db: Database): void {
           })
           .from(salePayments)
           .innerJoin(sales, eq(sales.id, salePayments.parentId))
-          .where(and(eq(salePayments.methodId, request.query.methodId), isUnsettled))
+          .where(and(eq(salePayments.methodId, methodId), isUnsettled))
           .orderBy(asc(sales.docDate), asc(salePayments.id))
-          .limit(MAX_BANK_LINES + 1),
-      );
+          .limit(limit);
+        const refunds = await tx
+          .select({
+            id: salesReturnRefunds.id,
+            saleNumber: sql<string>`${salesReturns.number}`,
+            docDate: salesReturns.docDate,
+            amount: sql<string>`(-${salesReturnRefunds.amount})::text`,
+            reference: sql<null>`NULL`,
+          })
+          .from(salesReturnRefunds)
+          .innerJoin(salesReturns, eq(salesReturns.id, salesReturnRefunds.parentId))
+          .where(and(eq(salesReturnRefunds.methodId, methodId), isUnsettledRefund))
+          .orderBy(asc(salesReturns.docDate), asc(salesReturnRefunds.id))
+          .limit(limit);
+        // The oldest first. A refund made on the same day comes after the payments.
+        return [...payments, ...refunds].sort((a, b) =>
+          a.docDate < b.docDate ? -1 : Number(a.docDate > b.docDate),
+        );
+      });
       return { items: rows.slice(0, MAX_BANK_LINES), hasMore: rows.length > MAX_BANK_LINES };
     },
   );

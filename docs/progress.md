@@ -47,7 +47,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T26 Receipt printing, 58 and 80 mm
 - [x] T27 Cash shifts and sale void
 - [x] T28 Settlements and bank reconciliation
-- [ ] T29 Sales returns and refunds
+- [x] T29 Sales returns and refunds
 - [ ] T30 Credit sales, receipts, credit limit, bad debt
 
 ## Phase 6: Reports and automation
@@ -196,14 +196,13 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T26**: the sample receipts were approved on 2026-12-31.
 - **T26, open**: a receipt has no company address, phone or tax number, because the spec has no fields for them. The text and the way numbers are written are English.
 - **T26**: added the Sales screen, a list that is searched by number or note. A cashier sees only their own sales. `/sales` now also returns `postedAt`.
-- **T26, for T29**: a reversed sale has no receipt. Decide whether returns print one.
 - **T27, spec changed**: `cash_shifts` has `method_id`, the cash payment method of the drawer. Cash sales of the shift must use it, so the expected cash belongs to one account and a difference is posted there. Added `POST /shifts/{id}/close`; a shift is opened with `POST /shifts`.
 - **T27**: selling needs the seller's own open shift. `POST /sales` takes `shiftId`, which decides the register. One open shift for each person and each register. A shift may pass midnight; a difference is dated the day of closing.
 - **T27, confirmed**: a manager or the owner can close the shift of someone else, so a register is not blocked when a cashier has left. The audit log shows who did.
 - **T27**: the expected cash is the opening cash plus the cash of sales that were not voided. It is hidden until the count is saved. The opening cash is only a count and posts nothing.
 - **T27, open**: cash taken out of the drawer during a shift, with a money entry or a cash transfer, is not in the expected cash, so it shows as short. Take it out between shifts, or decide on a way to record it.
 - **T27**: a void is a sale without lines, numbered `VOID`, that reverses the entry and puts the goods back at the cost they left with. Exclude rows with `reverses_id` and the status `reversed` in sums (T31).
-- **T27, for T29 and T30**: cash refunds and cash receipts in a shift must change `expectedCash` in `modules/sales/shifts.ts`.
+- **T27, for T30**: cash receipts in a shift must change `expectedCash` in `modules/sales/shifts.ts`.
 - **T27**: a register cannot move or be deactivated, nor its cash method be deactivated, while a shift is open there.
 - **T27**: lock order for sales: company, shift, sale, register, items, payment methods, stock, number, period.
 - **T28, spec changed**: added `GET /settlements/unsettled` (payments that wait for a payout), `GET /bank-reconciliations/unreconciled` (entries on no statement yet) and `POST /bank-reconciliations/{id}/undo`, with `undone_at`.
@@ -213,7 +212,17 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T28**: `modules/accounting/posting/queries.ts` reads the bank lines, because only the posting engine may use the journal tables.
 - **T28, open**: money that reached Clearing in another way, such as an opening balance, a journal or a cash transfer, has no payment to choose. Move it to the bank with a cash transfer.
 - **T28, open**: a provider that keeps more than it pays out, such as with chargebacks, needs a journal.
-- **T28, for T29**: a card refund credits Clearing. List refunds with a negative amount in `/settlements/unsettled`, so they net against a payout.
-- **T28, for T34**: check that Clearing equals the unsettled payments, for companies without other entries on it.
+- **T28, for T34**: check that Clearing equals the unsettled payments less the unsettled refunds, for companies without other entries on it.
+- **T29, spec changed**: a return also stores its shift and amounts, and its lines store their price, tax and cost. The new table `sales_return_refunds` holds the money given back per payment method, because a sale can be paid in several ways. `refund_method_id` is the one used first. Added `GET /sales-returns/returnable` (what of a sale can still come back).
+- **T29**: a cashier drafts, an owner or manager approves with `/post`. Everything is worked out again then. Drafts hold nothing back, so two drafts of the same goods can exist, but only one can be approved.
+- **T29**: price, tax, cost and cash rounding are worked out for all returned units of a sale together, less what came back before. So returning everything in parts gives back exactly what was paid and what the goods cost.
+- **T29**: never more is refunded by a method than was paid with it. Cash comes from the drawer of the shift of the return, whichever drawer took it, and lowers the expected cash of that shift.
+- **T29**: goods come back into the warehouse of the register of that shift, at the cost they left with. Damaged goods leave again at the average cost, as `sales_return_damaged`.
+- **T29**: a return is reversed like a void: only while its shift is open, and before its refund is settled. A sale with a return cannot be voided.
+- **T29**: a card refund is listed with a negative amount in `/settlements/unsettled`. A payout must stay above zero, so refunds alone wait for a later payout.
+- **T29**: lock order: return, shift, sale, refunds, stock, number, period.
+- **T29, open**: a cashier can only return sales of their own, because they see no others. An owner or manager handles the rest.
+- **T29, open**: a return prints no receipt.
+- **T29, for T30**: `toRefunds` in `modules/sales/returns.ts` must first lower the unpaid invoice, and post that part as `receivable`.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

@@ -1,0 +1,306 @@
+import {
+  can,
+  listResponseSchema,
+  returnableSaleSchema,
+  salesReturnSchema,
+  shiftSchema,
+  type SalesReturn,
+} from '@pos/shared';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { Messages, text } from './accounting-setup.tsx';
+import { api } from './api.ts';
+import {
+  AMOUNT_PATTERN,
+  AMOUNT_TITLE,
+  confirmReversal,
+  showAmount,
+  showDate,
+  toAmount,
+  trimAmount,
+} from './entries.tsx';
+import { useAction } from './form.tsx';
+import { loadAll, loadFirst, useRecords } from './records.ts';
+import { useSession } from './session.tsx';
+
+const returnList = listResponseSchema(salesReturnSchema);
+const shiftList = listResponseSchema(shiftSchema);
+const PAGE = 50;
+
+async function loadSource(saleId: string) {
+  const [sale, shifts] = await Promise.all([
+    api(`/sales-returns/returnable?saleId=${encodeURIComponent(saleId)}`, returnableSaleSchema),
+    loadAll('/shifts?open=true', shiftList),
+  ]);
+  return { sale, shifts };
+}
+type Source = Awaited<ReturnType<typeof loadSource>>;
+
+interface Body {
+  shiftId: string;
+  refundMethodId: string | null;
+  note: string;
+  lines: { saleLineId: string; qty: string; restock: boolean }[];
+}
+
+function ReturnForm(props: {
+  /** The draft to edit, or null for a new return. */
+  draft: SalesReturn | null;
+  saleId: string;
+  busy: boolean;
+  onSave: (body: Body) => void;
+  onCancel: () => void;
+}) {
+  const { draft, saleId, busy, onSave, onCancel } = props;
+  const { email } = useSession();
+  const [source, setSource] = useState<Source | null>(null);
+  const [entered, setEntered] = useState<Record<string, { qty?: string; damaged?: boolean }>>(
+    Object.fromEntries(
+      draft?.lines.map(({ saleLineId, qty, restock }) => [
+        saleLineId,
+        { qty: trimAmount(qty), damaged: !restock },
+      ]) ?? [],
+    ),
+  );
+  const { error, run } = useAction();
+  useEffect(() => {
+    void run(async () => { setSource(await loadSource(saleId)); });
+    // `run` only reports progress and errors, so it does not decide when to load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saleId]);
+  if (!source) return error ? <p role="alert">{error}</p> : <p>Loading…</p>;
+
+  const { sale, shifts } = source;
+  const lines = sale.items
+    .map(({ saleLineId, isStock }) => ({
+      saleLineId,
+      qty: toAmount(entered[saleLineId]?.qty ?? ''),
+      restock: !(isStock && entered[saleLineId]?.damaged),
+    }))
+    .filter(({ qty }) => /[1-9]/.test(qty));
+  const enter = (id: string, change: { qty?: string; damaged?: boolean }) => {
+    setEntered({ ...entered, [id]: { ...entered[id], ...change } });
+  };
+  const shift =
+    shifts.find(({ id }) => id === draft?.shiftId) ??
+    shifts.find(({ userEmail }) => userEmail === email) ??
+    shifts[0];
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        onSave({
+          shiftId: text(form, 'shiftId'),
+          // Not asked when there is only one way.
+          refundMethodId: sale.methods.length > 1 ? text(form, 'refundMethodId') : null,
+          note: text(form, 'note'),
+          lines,
+        });
+      }}
+    >
+      {sale.items.length > 0 && <p>What comes back of <strong>{sale.saleNumber}</strong>?</p>}
+      {sale.items.length === 0 && <p>Everything of {sale.saleNumber} came back already.</p>}
+      {!shift && <p>Open a shift first. The goods and the cash go through its register.</p>}
+      {sale.items.length > 0 && shift && (
+        <>
+          <div className="scroll">
+            <table className="lines">
+              <thead>
+                <tr><th>Item</th><th>Price</th><th>Can come back</th><th>Comes back</th><th>Damaged</th></tr>
+              </thead>
+              <tbody>
+                {sale.items.map(({ saleLineId, sku, name, price, openQty, isStock }) => (
+                  <tr key={saleLineId}>
+                    <td>{sku} {name}</td>
+                    <td>{showAmount(price)}</td>
+                    <td>{showAmount(openQty)}</td>
+                    <td>
+                      <input
+                        aria-label={`Return of ${name}`}
+                        inputMode="decimal"
+                        pattern={AMOUNT_PATTERN}
+                        title={AMOUNT_TITLE}
+                        value={entered[saleLineId]?.qty ?? ''}
+                        onChange={({ target }) => { enter(saleLineId, { qty: target.value }); }}
+                      />
+                    </td>
+                    <td>
+                      {isStock && (
+                        <input
+                          type="checkbox"
+                          aria-label={`${name} is damaged`}
+                          checked={entered[saleLineId]?.damaged ?? false}
+                          onChange={({ target }) => { enter(saleLineId, { damaged: target.checked }); }}
+                        />
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="row">
+            <label>
+              Register
+              <select name="shiftId" defaultValue={shift.id}>
+                {shifts.map(({ id, registerName, userEmail }) => (
+                  <option key={id} value={id}>{registerName}, {userEmail}</option>
+                ))}
+              </select>
+            </label>
+            {sale.methods.length > 1 && (
+              <label>
+                Refund first by
+                <select name="refundMethodId" defaultValue={draft?.refundMethodId ?? ''}>
+                  {sale.methods.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                </select>
+              </label>
+            )}
+            <label>
+              Note
+              <input name="note" maxLength={500} defaultValue={draft?.note ?? ''} />
+            </label>
+          </div>
+        </>
+      )}
+      <div className="row">
+        {sale.items.length > 0 && shift && (
+          <button disabled={busy || lines.length === 0}>Save draft</button>
+        )}
+        <button type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+const refundText = ({ refunds }: SalesReturn) =>
+  refunds.length === 0
+    ? 'nothing to refund'
+    : `refund ${refunds.map(({ methodName, amount }) => `${showAmount(amount)} by ${methodName}`).join(' and ')}`;
+
+export function SalesReturns() {
+  const { tenant } = useSession();
+  const canDraft = can(tenant.role, 'sell');
+  const canApprove = can(tenant.role, 'approve_reversals');
+  const [params, setParams] = useSearchParams();
+  const [count, setCount] = useState(PAGE);
+  const load = useMemo(() => () => loadFirst('/sales-returns', returnList, count), [count]);
+  const { busy, error, notice, data, change } = useRecords(load);
+  const [draft, setDraft] = useState<SalesReturn | null>(null);
+  const saleId = draft?.saleId ?? params.get('sale');
+  const startOver = () => {
+    setDraft(null);
+    setParams({}, { replace: true });
+  };
+  // The key stays the same when the same action is retried, so nothing is refunded twice.
+  const act = ({ id, version }: SalesReturn, action: 'post' | 'reverse') => {
+    change(async () => {
+      const { number } = await api(`/sales-returns/${id}/${action}`, salesReturnSchema, {
+        method: 'POST',
+        ...(action === 'post' && { body: { version } }),
+        idempotencyKey: `${action}-${id}-${version}`,
+      });
+      return `Posted ${number ?? ''}`;
+    }, startOver);
+  };
+  const save = (body: Body) => {
+    change(async () => {
+      await (draft
+        ? api(`/sales-returns/${draft.id}`, salesReturnSchema, {
+            method: 'PATCH',
+            body: { ...body, version: draft.version },
+          })
+        : api('/sales-returns', salesReturnSchema, { method: 'POST', body: { ...body, saleId } }));
+      return canApprove
+        ? 'Draft saved. Check it below, then approve it'
+        : 'Draft saved. An owner or manager has to approve it before you refund';
+    }, startOver);
+  };
+  return (
+    <>
+      <h1>Sales returns</h1>
+      {canDraft && !saleId && (
+        <p>To take something back, choose “Return” at the sale in <Link to="/sales">Sales</Link>.</p>
+      )}
+      {canDraft && saleId && (
+        <>
+          <h2>{draft ? `Edit the draft for ${draft.saleNumber}` : 'New return'}</h2>
+          <ReturnForm
+            key={`${saleId} ${draft?.id ?? ''} ${draft?.version ?? 0}`}
+            draft={draft}
+            saleId={saleId}
+            busy={busy}
+            onCancel={startOver}
+            onSave={save}
+          />
+        </>
+      )}
+      <Messages notice={notice} error={error} />
+      {data?.items.length === 0 && <p>There are no sales returns yet.</p>}
+      <ul className="records" aria-busy={!data}>
+        {data?.items.map((document) => {
+          const { id, number, status, docDate, saleNumber, registerName, shiftOpen, note } = document;
+          const name = number ?? `draft for ${saleNumber}`;
+          return (
+            <li key={id}>
+              <span className="grow">
+                <strong>{number ?? 'Draft'}</strong> {[`of ${saleNumber}`, note].filter(Boolean).join(', ')}
+              </span>
+              <small>{showDate(docDate)}, {registerName}{status === 'reversed' && ', reversed'}</small>
+              <strong>{showAmount(document.total)}</strong>
+              {canDraft && status === 'draft' && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={`Edit ${name}`}
+                  onClick={() => { setDraft(document); }}
+                >
+                  Edit
+                </button>
+              )}
+              {canApprove && status === 'draft' && shiftOpen && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={`Approve ${name}`}
+                  onClick={() => {
+                    const question = `Approve this return of ${saleNumber}, ${refundText(document)}?`;
+                    if (window.confirm(question)) act(document, 'post');
+                  }}
+                >
+                  Approve
+                </button>
+              )}
+              {canApprove && status === 'posted' && !document.reversesId && shiftOpen && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={`Reverse ${name}`}
+                  onClick={() => { if (confirmReversal()) act(document, 'reverse'); }}
+                >
+                  Reverse
+                </button>
+              )}
+              {status === 'draft' && !shiftOpen && (
+                <small>Its shift is closed. Edit it to choose an open one</small>
+              )}
+              {document.lines.length > 0 && (
+                <div className="opened">
+                  {document.lines.map(({ saleLineId, qty, name: item, restock }) => (
+                    <p key={saleLineId}>{showAmount(qty)} × {item}{!restock && ', damaged'}</p>
+                  ))}
+                  <p>{status === 'draft' ? 'To approve: ' : 'Done: '}{refundText(document)}</p>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {data?.hasMore && (
+        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
+          Show more
+        </button>
+      )}
+    </>
+  );
+}

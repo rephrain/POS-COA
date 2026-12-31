@@ -12,12 +12,14 @@ const chosen = z
   .max(MAX_BANK_LINES)
   .refine((ids) => new Set(ids).size === ids.length, 'Choose each only once');
 
-/** A card, e-wallet or QR payment that has not arrived at the bank yet. */
+/** A card, e-wallet or QR payment that has not arrived at the bank yet, or a refund of one. */
 export const unsettledSchema = z.object({
-  /** Of the payment. A sale can have several. */
+  /** Of the payment or refund. A sale can have several. */
   id: z.uuid(),
+  /** Of the sale, or of the return. */
   saleNumber: z.string(),
   docDate: z.string(),
+  /** Negative for a refund, which lowers the payout. */
   amount: z.string(),
   reference: z.string().nullable(),
 });
@@ -36,6 +38,7 @@ export const createSettlementSchema = z.object({
   date: entryDateSchema,
   /** What was kept from the payments. The rest arrived. */
   fee: nonNegativeDecimalString,
+  /** Payments and refunds. */
   paymentIds: chosen,
   note: noteSchema.default(null),
 });

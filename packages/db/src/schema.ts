@@ -321,6 +321,31 @@ export const settlements = pgTable('settlements', {
   fee: numeric({ precision: 19, scale: 4 }).notNull(),
   net: numeric({ precision: 19, scale: 4 }).notNull(),
 });
+export const salesReturns = pgTable('sales_returns', {
+  ...stockDocument,
+  saleId: uuid('sale_id').notNull(),
+  shiftId: uuid('shift_id').notNull(),
+  refundMethodId: uuid('refund_method_id'),
+  subtotal: numeric({ precision: 19, scale: 4 }).notNull(),
+  tax: numeric({ precision: 19, scale: 4 }).notNull(),
+  rounding: numeric({ precision: 19, scale: 4 }).notNull(),
+  total: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const salesReturnLines = pgTable('sales_return_lines', {
+  ...documentLine,
+  saleLineId: uuid('sale_line_id').notNull(),
+  qty: numeric({ precision: 19, scale: 4 }).notNull(),
+  restock: boolean().notNull(),
+  netAmount: numeric('net_amount', { precision: 19, scale: 4 }).notNull(),
+  taxAmount: numeric('tax_amount', { precision: 19, scale: 4 }).notNull(),
+  cost: numeric({ precision: 19, scale: 4 }),
+});
+export const salesReturnRefunds = pgTable('sales_return_refunds', {
+  ...documentLine,
+  methodId: uuid('method_id').notNull(),
+  amount: numeric({ precision: 19, scale: 4 }).notNull(),
+  settlementId: uuid('settlement_id'),
+});
 export const bankReconciliations = pgTable('bank_reconciliations', {
   id: uuid().primaryKey().default(sql`uuidv7()`),
   tenantId: uuid('tenant_id').notNull(),

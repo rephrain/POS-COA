@@ -4,6 +4,8 @@ import {
   registers,
   salePayments,
   sales,
+  salesReturnRefunds,
+  salesReturns,
   withTenant,
   type Database,
   type Transaction,
@@ -56,7 +58,7 @@ async function withNames(tx: Transaction, auth: Auth, rows: Shift[]) {
   }));
 }
 
-/** Holds an open shift, so it cannot be closed before a sale or void in it is saved. */
+/** Holds an open shift, so it cannot be closed before a sale, void or return in it is saved. */
 export async function holdOpenShift(tx: Transaction, id: string): Promise<Shift> {
   const [shift] = await tx.select().from(cashShifts).where(eq(cashShifts.id, id)).for('share');
   if (!shift) throw new AppError('business_rule', 'Open a shift first', { code: 'no_shift' });
@@ -87,7 +89,7 @@ export async function assertNoOpenShift(
   }
 }
 
-/** What the drawer should contain: the opening cash and the cash of sales that were not voided. */
+/** What the drawer should contain: the opening cash and the cash of sales, less cash refunds. */
 async function expectedCash(tx: Transaction, shift: Shift): Promise<Decimal> {
   const [row] = await tx
     .select({ taken: sql<string>`coalesce(sum(${salePayments.amount}), 0)::text` })
@@ -101,7 +103,19 @@ async function expectedCash(tx: Transaction, shift: Shift): Promise<Decimal> {
         eq(salePayments.methodId, shift.methodId),
       ),
     );
-  return new Decimal(shift.openingCash).plus(row?.taken ?? 0);
+  const [refunded] = await tx
+    .select({ given: sql<string>`coalesce(sum(${salesReturnRefunds.amount}), 0)::text` })
+    .from(salesReturnRefunds)
+    .innerJoin(salesReturns, eq(salesReturns.id, salesReturnRefunds.parentId))
+    .where(
+      and(
+        eq(salesReturns.shiftId, shift.id),
+        eq(salesReturns.status, 'posted'),
+        isNull(salesReturns.reversesId),
+        eq(salesReturnRefunds.methodId, shift.methodId),
+      ),
+    );
+  return new Decimal(shift.openingCash).plus(row?.taken ?? 0).minus(refunded?.given ?? 0);
 }
 
 async function open(tx: Transaction, auth: Auth, input: z.infer<typeof openShiftSchema>): Promise<Shift> {

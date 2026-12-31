@@ -230,7 +230,7 @@ function SettlementForm(props: {
               <p>{fee.isNegative() ? `${show(fee.negated())} more than the payments` : `Fee: ${show(fee)}`}</p>
             )}
           </div>
-          <button disabled={busy || gross.isZero() || !fee || fee.isNegative()}>Post settlement</button>
+          <button disabled={busy || gross.lte(0) || !fee || fee.isNegative()}>Post settlement</button>
         </>
       )}
     </form>
