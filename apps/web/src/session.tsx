@@ -1,0 +1,63 @@
+import { sessionSchema, type SessionState } from '@pos/shared';
+import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { z } from 'zod';
+import { api, ApiRequestError } from './api.ts';
+import { ChooseCompany, Login, SetUpTwoFactor, TwoFactor } from './sign-in.tsx';
+
+interface SignedIn {
+  email: string;
+  tenant: NonNullable<SessionState['tenant']>;
+  signOut: () => Promise<void>;
+}
+
+const SessionContext = createContext<SignedIn | null>(null);
+
+export function useSession(): SignedIn {
+  const session = use(SessionContext);
+  if (!session) throw new Error('useSession needs a signed-in user');
+  return session;
+}
+
+type View = 'loading' | 'failed' | 'signed_out' | SessionState;
+
+/** Shows the sign-in steps until the session is ready, then the app. */
+export function SessionGate({ children }: { children: ReactNode }) {
+  const [view, setView] = useState<View>('loading');
+
+  const load = useCallback(() => {
+    api('/session', sessionSchema).then(setView, (error: unknown) => {
+      const signedOut = error instanceof ApiRequestError && error.status === 401;
+      setView(signedOut ? 'signed_out' : 'failed');
+    });
+  }, []);
+  useEffect(load, [load]);
+
+  const signOut = async () => {
+    await api('/logout', z.undefined(), { method: 'POST' });
+    setView('signed_out');
+  };
+
+  if (view === 'loading') return <main aria-busy="true" />;
+  if (view === 'failed') {
+    return (
+      <main className="narrow">
+        <h1>Cannot reach the server</h1>
+        <p>Check your connection, then try again.</p>
+        <button type="button" onClick={load}>Try again</button>
+      </main>
+    );
+  }
+  if (view === 'signed_out') return <Login onDone={setView} />;
+  if (view.status === 'totp_required') return <TwoFactor onDone={setView} onSignOut={signOut} />;
+  if (view.status === 'totp_setup_required') {
+    return <SetUpTwoFactor onDone={setView} onSignOut={signOut} />;
+  }
+  if (!view.tenant) {
+    return <ChooseCompany tenants={view.tenants} onDone={setView} onSignOut={signOut} />;
+  }
+  return (
+    <SessionContext value={{ email: view.email, tenant: view.tenant, signOut }}>
+      {children}
+    </SessionContext>
+  );
+}

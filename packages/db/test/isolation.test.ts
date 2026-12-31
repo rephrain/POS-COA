@@ -1,57 +1,64 @@
-import { randomUUID } from 'node:crypto';
-import { sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { withTenant, type Transaction } from '../src/client.ts';
+import { withTenant } from '../src/client.ts';
 import { idempotencyKeys } from '../src/schema.ts';
-import { createTestDatabase } from './test-database.ts';
+import { createTenant, createTestDatabase } from './test-database.ts';
 
+type Tenant = Awaited<ReturnType<typeof createTenant>>;
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
-const role = `plain_${randomUUID().replaceAll('-', '')}`;
-const [tenantA, tenantB] = [randomUUID(), randomUUID()];
+let a: Tenant;
+let b: Tenant;
 
-beforeAll(async () => {
-  database = await createTestDatabase();
-  // The test user is a superuser, which skips RLS. T05 replaces this with the real app role.
-  await database.pool.query(`CREATE ROLE ${role}; GRANT ALL ON idempotency_keys TO ${role}`);
-  await asTenant(tenantA, (tx) => tx.insert(idempotencyKeys).values(row(tenantA)));
-});
-afterAll(async () => {
-  await database.pool.query(`DROP OWNED BY ${role}; DROP ROLE ${role}`);
-  await database.pool.end();
-});
-
-const row = (tenantId: string) => ({
-  tenantId,
-  createdBy: randomUUID(),
-  key: 'k',
+const row = (tenant: Tenant, key = 'k') => ({
+  tenantId: tenant.tenantId,
+  createdBy: tenant.userId,
+  key,
   requestHash: 'h',
   expiresAt: new Date(),
 });
+const causedBy = (text: string) => ({
+  cause: { message: expect.stringContaining(text) as string },
+});
 
-function asTenant<T>(tenantId: string, work: (tx: Transaction) => Promise<T>) {
-  return withTenant(database.db, tenantId, async (tx) => {
-    await tx.execute(sql.raw(`SET LOCAL ROLE ${role}`));
-    return work(tx);
-  });
-}
+beforeAll(async () => {
+  database = await createTestDatabase();
+  a = await createTenant(database.db);
+  b = await createTenant(database.db);
+  await withTenant(database.db, a.tenantId, (tx) => tx.insert(idempotencyKeys).values(row(a)));
+});
+afterAll(() => database.close());
 
 test('a tenant sees and changes only its own rows', async () => {
-  expect(await asTenant(tenantA, (tx) => tx.select().from(idempotencyKeys))).toHaveLength(1);
-  expect(await asTenant(tenantB, (tx) => tx.select().from(idempotencyKeys))).toHaveLength(0);
-  const deleted = await asTenant(tenantB, (tx) => tx.delete(idempotencyKeys).returning());
-  expect(deleted).toHaveLength(0);
+  const { db } = database;
+  expect(await withTenant(db, a.tenantId, (tx) => tx.select().from(idempotencyKeys))).toHaveLength(1);
+  await withTenant(db, b.tenantId, async (tx) => {
+    expect(await tx.select().from(idempotencyKeys)).toHaveLength(0);
+    expect(await tx.update(idempotencyKeys).set({ key: 'x' }).returning()).toHaveLength(0);
+    expect(await tx.delete(idempotencyKeys).returning()).toHaveLength(0);
+  });
 });
 
 test('a tenant cannot write rows for another tenant', async () => {
+  const { db } = database;
   await expect(
-    asTenant(tenantB, (tx) => tx.insert(idempotencyKeys).values(row(tenantA))),
-  ).rejects.toMatchObject({ cause: { message: expect.stringContaining('row-level security') as string } });
+    withTenant(db, b.tenantId, (tx) => tx.insert(idempotencyKeys).values(row(a, 'new'))),
+  ).rejects.toMatchObject(causedBy('row-level security'));
+  await expect(
+    withTenant(db, a.tenantId, (tx) =>
+      tx.update(idempotencyKeys).set({ tenantId: b.tenantId }).where(eq(idempotencyKeys.key, 'k')),
+    ),
+  ).rejects.toMatchObject(causedBy('row-level security'));
 });
 
-test('queries without a tenant fail instead of returning rows', async () => {
-  const query = database.db.transaction(async (tx) => {
-    await tx.execute(sql.raw(`SET LOCAL ROLE ${role}`));
-    return tx.select().from(idempotencyKeys);
-  });
-  await expect(query).rejects.toThrow();
+test('a row cannot name an author from another tenant', async () => {
+  await expect(
+    withTenant(database.db, a.tenantId, (tx) =>
+      tx.insert(idempotencyKeys).values({ ...row(a, 'new'), createdBy: b.userId }),
+    ),
+  ).rejects.toMatchObject(causedBy('foreign key'));
+});
+
+test('the tenant does not outlive its transaction', async () => {
+  await withTenant(database.db, a.tenantId, (tx) => tx.select().from(idempotencyKeys));
+  await expect(database.db.select().from(idempotencyKeys)).rejects.toThrow();
 });

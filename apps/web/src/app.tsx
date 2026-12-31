@@ -1,14 +1,24 @@
-import { healthSchema } from '@pos/shared';
-import { useEffect, useState } from 'react';
+import { can } from '@pos/shared';
+import { useState } from 'react';
 import { Link, Outlet, Route, Routes } from 'react-router';
-import { api } from './api.ts';
+import { AcceptInvitation, ForgotPassword, ResetPassword } from './email-links.tsx';
+import { SessionGate, useSession } from './session.tsx';
+import { Users } from './users.tsx';
 
 function Layout() {
+  const { email, tenant, signOut } = useSession();
+  const [failed, setFailed] = useState(false);
   return (
     <>
       <header>
-        <Link to="/">POS</Link>
+        <Link to="/" className="brand">{tenant.name}</Link>
+        {can(tenant.role, 'administer') && <Link to="/users">Users</Link>}
+        <span>{email}</span>
+        <button type="button" onClick={() => { signOut().catch(() => { setFailed(true); }); }}>
+          Sign out
+        </button>
       </header>
+      {failed && <p role="alert">Could not sign out. Try again.</p>}
       <main>
         <Outlet />
       </main>
@@ -17,17 +27,11 @@ function Layout() {
 }
 
 function Home() {
-  const [status, setStatus] = useState('Connecting to the server…');
-  useEffect(() => {
-    api('/health', healthSchema).then(
-      () => { setStatus('Connected to the server'); },
-      () => { setStatus('Cannot reach the server. Reload to try again.'); },
-    );
-  }, []);
+  const { tenant } = useSession();
   return (
     <>
-      <h1>Welcome</h1>
-      <p role="status">{status}</p>
+      <h1>{tenant.name}</h1>
+      <p>You are signed in as {tenant.role}.</p>
     </>
   );
 }
@@ -44,8 +48,12 @@ function NotFound() {
 export function App() {
   return (
     <Routes>
-      <Route element={<Layout />}>
+      <Route path="forgot-password" element={<ForgotPassword />} />
+      <Route path="reset-password" element={<ResetPassword />} />
+      <Route path="accept-invitation" element={<AcceptInvitation />} />
+      <Route element={<SessionGate><Layout /></SessionGate>}>
         <Route index element={<Home />} />
+        <Route path="users" element={<Users />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

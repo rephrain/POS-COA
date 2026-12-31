@@ -35,6 +35,7 @@ export async function api<T extends z.ZodType>(
     headers,
     ...(body !== undefined && { body: JSON.stringify(body) }),
   });
+  if (response.status === 204) return schema.parse(undefined);
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const error = errorSchema.safeParse(data);

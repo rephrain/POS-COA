@@ -12,3 +12,15 @@ export const idempotencyKeys = pgTable('idempotency_keys', {
   response: jsonb().$type<{ status: number; body: unknown }>(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 });
+
+export const auditLog = pgTable('audit_log', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  userId: uuid('user_id').notNull(),
+  action: text().notNull(),
+  entity: text().notNull(),
+  entityId: uuid('entity_id').notNull(),
+  before: jsonb().$type<Record<string, unknown>>(),
+  after: jsonb().$type<Record<string, unknown>>(),
+});

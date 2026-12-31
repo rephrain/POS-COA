@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./platform": "./src/platform.ts",
     "./testing": "./test/test-database.ts"
   },
   "dependencies": {

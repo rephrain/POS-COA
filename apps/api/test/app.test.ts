@@ -2,26 +2,28 @@ import { createTestDatabase } from '@pos/db/testing';
 import { errorSchema } from '@pos/shared';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { z } from 'zod';
-import { buildApp } from '../src/app.ts';
 import { AppError } from '../src/errors.ts';
+import { createApp } from './helpers.ts';
 
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
-let app: Awaited<ReturnType<typeof buildApp>>;
+let app: Awaited<ReturnType<typeof createApp>>;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  app = await buildApp({ db: database.db });
-  app.post('/api/v1/test/echo', { schema: { body: z.object({ name: z.string() }) } }, (r) => r.body);
-  app.get('/api/v1/test/rule', () => {
+  app = await createApp(database.db);
+  const config = { access: 'public' } as const;
+  const schema = { body: z.object({ name: z.string() }) };
+  app.post('/api/v1/test/echo', { config, schema }, (request) => request.body);
+  app.get('/api/v1/test/rule', { config }, () => {
     throw new AppError('business_rule', 'Out of stock', { details: { item: 'A' } });
   });
-  app.get('/api/v1/test/crash', () => {
+  app.get('/api/v1/test/crash', { config }, () => {
     throw new Error('secret connection string');
   });
 });
 afterAll(async () => {
   await app.close();
-  await database.pool.end();
+  await database.close();
 });
 
 test('health checks the database', async () => {

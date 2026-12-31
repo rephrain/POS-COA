@@ -1,30 +1,35 @@
-import { randomUUID } from 'node:crypto';
-import { createTestDatabase } from '@pos/db/testing';
+import { withTenant } from '@pos/db';
+import { createTenant, createTestDatabase } from '@pos/db/testing';
 import { idempotencyHeadersSchema } from '@pos/shared';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { z } from 'zod';
-import { buildApp, type Auth } from '../src/app.ts';
+import type { Auth } from '../src/app.ts';
 import { AppError } from '../src/errors.ts';
 import { runOnce } from '../src/idempotency.ts';
+import { createApp } from './helpers.ts';
 
 const URL = '/api/v1/test/post';
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
-let app: Awaited<ReturnType<typeof buildApp>>;
+let app: Awaited<ReturnType<typeof createApp>>;
 let auth: Auth | null;
 let failNext = false;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.db.execute(sql`CREATE TABLE posted (id serial, amount numeric(19,4))`);
-  app = await buildApp({ db: database.db });
+  await database.owner.query(`
+    CREATE TABLE posted (id serial, amount numeric(19,4));
+    GRANT ALL ON posted, posted_id_seq TO pos_app`);
+  app = await createApp(database.db);
   // Stands in for the session lookup.
   app.addHook('onRequest', (request, _reply, done) => {
     request.auth = auth;
     done();
   });
   const body = z.object({ amount: z.string(), note: z.string().optional() });
-  app.post(URL, { schema: { headers: idempotencyHeadersSchema, body } }, async (request, reply) => {
+  const config = { access: 'sell' } as const;
+  const schema = { headers: idempotencyHeadersSchema, body };
+  app.post(URL, { config, schema }, async (request, reply) => {
     const result = await runOnce(database.db, request, async (tx) => {
       const { rows } = await tx.execute(
         sql`INSERT INTO posted (amount) VALUES (${request.body.amount}) RETURNING id, amount`,
@@ -41,11 +46,11 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await app.close();
-  await database.pool.end();
+  await database.close();
 });
 beforeEach(async () => {
-  auth = { tenantId: randomUUID(), userId: randomUUID() };
-  await database.db.execute(sql`TRUNCATE posted`);
+  auth = { ...(await createTenant(database.db)), role: 'owner' };
+  await database.owner.query('TRUNCATE posted');
 });
 
 const post = (key: string | null, body: object = { amount: '10.5000' }) =>
@@ -87,15 +92,18 @@ test('a failed request writes nothing and can be retried', async () => {
 });
 
 test('an expired key can be used again', async () => {
+  const { tenantId } = (auth = { ...(await createTenant(database.db)), role: 'owner' });
   await post('k');
-  await database.db.execute(sql`UPDATE idempotency_keys SET expires_at = now() - interval '1 second'`);
+  await withTenant(database.db, tenantId, (tx) =>
+    tx.execute(sql`UPDATE idempotency_keys SET expires_at = now() - interval '1 second'`),
+  );
   expect((await post('k', { amount: '2' })).statusCode).toBe(201);
   expect(await postedCount()).toBe(2);
 });
 
 test('tenants do not share keys', async () => {
   await post('k');
-  auth = { tenantId: randomUUID(), userId: randomUUID() };
+  auth = { ...(await createTenant(database.db)), role: 'owner' };
   expect((await post('k')).statusCode).toBe(201);
   expect(await postedCount()).toBe(2);
 });

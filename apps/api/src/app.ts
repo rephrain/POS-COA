@@ -1,7 +1,7 @@
 import fastifyStatic from '@fastify/static';
 import swagger from '@fastify/swagger';
 import type { Database } from '@pos/db';
-import { API_PREFIX, healthSchema, type ApiError } from '@pos/shared';
+import { API_PREFIX, healthSchema, type ApiError, type Role } from '@pos/shared';
 import { sql } from 'drizzle-orm';
 import fastify, { type FastifyError } from 'fastify';
 import {
@@ -11,32 +11,54 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
+import { registerAccess } from './access.ts';
 import { AppError } from './errors.ts';
+import { registerIdentity, type IdentityOptions } from './modules/identity/routes.ts';
+import type { Session } from './modules/identity/sessions.ts';
 
 export interface Auth {
   tenantId: string;
   userId: string;
+  role: Role;
 }
 
 declare module 'fastify' {
   interface FastifyRequest {
     /** Set from the session only, never from request input. Null when signed out. */
     auth: Auth | null;
+    /** The signed-in session, even when two-factor or a company is still missing. */
+    session: Session | null;
   }
 }
 
 interface Options {
   db: Database;
+  /** 32 bytes that encrypt stored two-factor secrets. */
+  secretKey: Buffer;
+  /** Turn off only for local HTTP. */
+  secureCookies?: boolean;
+  mailer: IdentityOptions['mailer'];
+  publicUrl: string;
   /** Directory of the built web app. Omit to serve only the API. */
   webRoot?: string;
   logger?: boolean;
 }
 
-export async function buildApp({ db, webRoot, logger = false }: Options) {
+export async function buildApp({
+  db,
+  secretKey,
+  secureCookies = true,
+  mailer,
+  publicUrl,
+  webRoot,
+  logger = false,
+}: Options) {
   const app = fastify({ logger }).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   app.decorateRequest('auth', null);
+  app.decorateRequest('session', null);
+  registerAccess(app);
 
   app.setErrorHandler<FastifyError | AppError>((error, request, reply) => {
     if (error instanceof AppError) {
@@ -75,16 +97,18 @@ export async function buildApp({ db, webRoot, logger = false }: Options) {
     openapi: { info: { title: 'POS API', version: '1' } },
     transform: jsonSchemaTransform,
   });
-  app.get(`${API_PREFIX}/openapi.json`, { schema: { hide: true } }, () => app.swagger());
+  app.get(`${API_PREFIX}/openapi.json`, { config: { access: 'public' }, schema: { hide: true } }, () => app.swagger());
 
   app.get(
     `${API_PREFIX}/health`,
-    { schema: { response: { 200: healthSchema } } },
+    { config: { access: 'public' }, schema: { response: { 200: healthSchema } } },
     async () => {
       await db.execute(sql`SELECT 1`);
       return { status: 'ok' as const };
     },
   );
+
+  await registerIdentity(app, { db, secretKey, secureCookies, mailer, publicUrl });
 
   return app;
 }

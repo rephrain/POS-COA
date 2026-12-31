@@ -11,11 +11,11 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 ## Phase 1: Identity and tenancy
 
-- [ ] T05 Database roles, tenant tables, RLS helper
-- [ ] T06 Login, sessions, TOTP, rate limit
-- [ ] T07 Role permissions and audit log
-- [ ] T08 Automatic isolation test over all tenant tables
-- [ ] T09 Users, invitations, password reset, email
+- [x] T05 Database roles, tenant tables, RLS helper
+- [x] T06 Login, sessions, TOTP, rate limit
+- [x] T07 Role permissions and audit log
+- [x] T08 Automatic isolation test over all tenant tables
+- [x] T09 Users, invitations, password reset, email
 
 ## Phase 2: Accounting core
 
@@ -67,7 +67,24 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 ## Notes
 
-- **T03**: the workflow is written and valid, and a failing test fails `pnpm check`. Still open: push to GitHub and make the `check` and `image` jobs required on `main`. Until then nothing blocks a merge.
-- **T04**: `idempotency_keys` has forced RLS now. T05 must add its foreign keys to tenants and users, and replace the temporary role in `packages/db/test/isolation.test.ts` with the real app role. Until T05, the app connects as a superuser, which skips RLS.
-- **T04**: `request.auth` is always null until T06 fills it from the session, so posting requests return 401.
+- **T03**: CI passes on GitHub. Still open: make the `check` and `image` jobs required on `main`. Until then nothing blocks a merge.
+- **T05**: new tenant tables call `protect_tenant_table('name')` and grant `pos_app` access in the migration that creates them.
+- **T05**: to add a foreign key to an existing tenant table, lift FORCE RLS around it as `0002_tenancy.sql` does. Otherwise the check of existing rows can miss other tenants' rows.
+- **T05, for the Phase 1 review**: `tenants`, `users` and `memberships` have no RLS, because login reads them before a tenant is known. A lint rule limits `@pos/db/platform` to the identity and tenancy modules, but it cannot catch raw SQL.
+- **T05**: status values are not in the spec. Chosen: tenants `active`/`suspended`, users `active`/`disabled`. Memberships also have `active`, because rows that authored records cannot be deleted.
+- **T06**: `request.auth` is set only when the session is live, two-factor is done where required, and a company is chosen. Routes must use it, never tenant or user IDs from the request.
+- **T06**: endpoints added beyond the spec, which the screens need: `GET /session`, `PUT /session/tenant`, `POST /totp/verify`. Status 429 was added for rate limits.
+- **T06**: limits chosen: sessions last 12 hours; 10 logins per account and address, 100 logins per address and 10 codes per user, each per 15 minutes; 1,200 requests per company per minute. Counts are in memory, so they assume one app process.
+- **T06, decided 2026-12-31**: someone who loses their authenticator uses a one-time recovery code (8 are shown at setup) through `POST /totp/recover`, then must set up a new authenticator. The old one stays valid until the new one is confirmed.
+- **T07**: every API route sets `config.access` to `public`, `session`, `platform` or a permission from `packages/shared/src/permissions.ts`. The app does not start if one is missing. Reuse `can()` to hide buttons in the web app.
+- **T07**: every change to a tenant record calls `writeAudit` in its transaction. Nothing uses it yet; T09 is the first. The spec has no endpoint or screen for reading the log.
+- **T07, for T27**: "own shift" depends on the record, so the shift and sales routes must check it in addition to `sell`.
+- **T08**: `packages/db/test/tenant-tables.test.ts` finds every table by itself and tries to cross tenants on it. A table is exempt only if listed in `PLATFORM_TABLES`; review any addition there like a policy change.
+- **T08, for T34**: pg-boss creates its own schema, which this test will report. Decide then how to exempt it.
+- **T09**: endpoints added beyond the spec: `/password-reset/confirm`, `/invitations/lookup`, `/invitations/accept` and `/invitations/{id}/cancel`. Status 503 means an email could not be sent.
+- **T09**: invitation links last 7 days and reset links 1 hour. Passwords need at least 12 characters. `user_tokens` was added to `PLATFORM_TABLES`, because a link is opened before a company is known.
+- **T09, for T34**: emails are sent directly by the app and not retried. Move them to the job queue when it exists.
+- **T13**: signup must handle an email that already has a user row with status `invited`.
+- **T13**: until signup exists, accounts can only be created directly in the database.
+- **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.
