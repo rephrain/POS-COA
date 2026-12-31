@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { itemKindSchema } from './catalog.ts';
 import { nonNegativeDecimalString, positiveDecimalString } from './decimal.ts';
 import { entryDateSchema, noteSchema, versionSchema } from './entries.ts';
 import { documentItem, itemLines, stockDocumentSchema } from './inventory.ts';
@@ -80,23 +81,36 @@ export const createSupplierBillSchema = z.object({
   dueDate: entryDateSchema.nullable(),
   /** Whether the tax can be claimed back. It never can while the company is not registered. */
   taxCreditable: z.boolean(),
+  /** How it was paid at once. Null for a bill that is paid later. */
+  methodId: z.uuid().nullable().default(null),
+  /** Where stock items paid at once arrive. */
+  warehouseId: z.uuid().nullable().default(null),
   note: noteSchema,
   lines: z
     .array(
       z.object({
-        receiptLineId: z.uuid(),
+        /** Goods that were received before, on a bill that is paid later. */
+        receiptLineId: z.uuid().nullable().default(null),
+        /** Anything else: a service, or a stock item that is paid at once. */
+        itemId: z.uuid().nullable().default(null),
+        /** The expense account of a service. Null for Operating Expenses. */
+        accountId: z.uuid().nullable().default(null),
         qty: positiveDecimalString,
         /** Per unit, before tax, also when the tax code is meant for prices that contain it. */
         price: nonNegativeDecimalString,
         taxCodeId: z.uuid(),
       }),
     )
-    .min(1, 'Add goods that were received')
+    .min(1, 'Add what was bought')
     .max(1000, 'Use at most 1000 lines')
     .refine(
-      (lines) => new Set(lines.map(({ receiptLineId }) => receiptLineId)).size === lines.length,
-      'List each received item once',
-    ),
+      (lines) => lines.every((line) => (line.receiptLineId === null) !== (line.itemId === null)),
+      'Each line has either received goods or an item',
+    )
+    .refine((lines) => {
+      const received = lines.flatMap(({ receiptLineId }) => receiptLineId ?? []);
+      return new Set(received).size === received.length;
+    }, 'List each received item once'),
 });
 export const updateSupplierBillSchema = createSupplierBillSchema.extend(versionSchema.shape);
 export const supplierBillSchema = stockDocumentSchema.extend({
@@ -105,14 +119,18 @@ export const supplierBillSchema = stockDocumentSchema.extend({
   supplierRef: z.string().nullable(),
   dueDate: z.string(),
   taxCreditable: z.boolean(),
+  methodId: z.uuid().nullable(),
+  warehouseId: z.uuid().nullable(),
   /** With tax. */
   total: z.string(),
   /** Not yet paid or credited. */
   openAmount: z.string(),
   lines: z.array(
     documentItem.extend({
-      receiptLineId: z.uuid(),
+      kind: itemKindSchema,
+      receiptLineId: z.uuid().nullable(),
       receiptNumber: z.string().nullable(),
+      accountId: z.uuid().nullable(),
       qty: z.string(),
       price: z.string(),
       taxCodeId: z.uuid(),

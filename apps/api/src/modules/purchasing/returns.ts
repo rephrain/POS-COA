@@ -94,7 +94,7 @@ async function loadBilled(tx: Transaction, billId: string, decimals: number): Pr
   const lines = await tx
     .with(returned)
     .select({
-      id: billLines.receiptLineId,
+      id: receiptLines.id,
       itemId: billLines.itemId,
       sku: items.sku,
       name: items.name,
@@ -211,7 +211,7 @@ async function toLines(
 const PURCHASE_RETURN: PayableKind<Return, Fields, Line> = {
   entity: 'purchase_returns',
   path: 'purchase-returns',
-  type: 'purchase_return',
+  typeOf: () => 'purchase_return',
   label: 'purchase return',
   prefix: 'RTS',
   access: 'manage_operations',

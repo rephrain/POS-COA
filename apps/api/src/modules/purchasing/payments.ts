@@ -87,7 +87,7 @@ async function toEvent(tx: Transaction, methodId: string | null, amount: string)
 const SUPPLIER_PAYMENT: PayableKind<Payment, Fields, Allocation> = {
   entity: 'supplier_payments',
   path: 'supplier-payments',
-  type: 'supplier_payment',
+  typeOf: () => 'supplier_payment',
   label: 'supplier payment',
   prefix: 'PAY',
   access: 'pay_suppliers',

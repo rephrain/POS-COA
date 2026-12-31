@@ -2,12 +2,14 @@ import {
   billLines,
   goodsReceipts,
   items,
+  paymentMethods,
   purchaseReturnLines,
   purchaseReturns,
   receiptLines,
   supplierBills,
   suppliers,
   taxCodes,
+  warehouses,
   withTenant,
   type Database,
   type Transaction,
@@ -15,6 +17,7 @@ import {
 import {
   API_PREFIX,
   calculateTax,
+  can,
   createSupplierBillSchema,
   Decimal,
   isTaxRegistered,
@@ -23,6 +26,7 @@ import {
   unbilledQuerySchema,
   unbilledSchema,
   updateSupplierBillSchema,
+  type ItemKind,
 } from '@pos/shared';
 import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -32,7 +36,7 @@ import { requireAuth } from '../../access.ts';
 import { assertUnambiguous } from '../../amounts.ts';
 import type { Auth } from '../../app.ts';
 import { AppError } from '../../errors.ts';
-import { post } from '../accounting/posting/engine.ts';
+import { checkEvent, post } from '../accounting/posting/engine.ts';
 import { assertUsable } from '../catalog/references.ts';
 import { moveStock, reverseStock } from '../inventory/stock.ts';
 import { loadTenantSettings } from '../tenancy/settings.ts';
@@ -153,8 +157,10 @@ export async function lockReceipts(tx: Transaction, receiptLineIds: string[]): P
 async function matchReceived(
   tx: Transaction,
   { supplierId, docDate }: { supplierId: string; docDate: string },
-  lines: { receiptLineId: string; qty: string }[],
+  all: { receiptLineId: string | null; qty: string }[],
 ): Promise<Map<string, Received>> {
+  // Services and goods that are paid at once have no receipt.
+  const lines = all.flatMap(({ receiptLineId, qty }) => (receiptLineId ? { receiptLineId, qty } : []));
   const ids = lines.map(({ receiptLineId }) => receiptLineId);
   const received = new Map(
     (await loadReceived(tx, inArray(receiptLines.id, ids))).map((line) => [line.id, line]),
@@ -189,12 +195,86 @@ async function matchReceived(
 
 // --- Drafts
 
+/**
+ * Finds what is bought without a receipt. Services never touch the stock. Stock items must be
+ * paid at once, because goods on a bill that is paid later have a receipt.
+ */
+async function loadBought(tx: Transaction, { methodId, warehouseId, lines }: Fields) {
+  if (methodId) {
+    await assertUsable(tx, paymentMethods, methodId, 'payment method');
+    if (lines.some(({ receiptLineId }) => receiptLineId)) {
+      throw new AppError(
+        'business_rule',
+        'Goods that were received before are paid with a supplier payment',
+        { code: 'not_direct' },
+      );
+    }
+  }
+  const ids = lines.flatMap(({ itemId }) => itemId ?? []);
+  const rows = await tx.select().from(items).where(inArray(items.id, ids));
+  const bought = new Map(rows.map((item) => [item.id, item]));
+  for (const id of ids) {
+    if (!bought.get(id)?.active) {
+      throw new AppError('business_rule', 'Choose an active item', { code: 'invalid_reference' });
+    }
+  }
+  const stock = rows.find(({ kind }) => kind === 'stock');
+  if (stock && !methodId) {
+    throw new AppError(
+      'business_rule',
+      `Receive ${stock.name} first, then bill the receipt. Or choose how it was paid at once`,
+      { code: 'not_received' },
+    );
+  }
+  if (stock && !warehouseId) {
+    throw new AppError('validation', 'Choose the warehouse where the goods arrive', {
+      code: 'no_warehouse',
+    });
+  }
+  if (stock && warehouseId) await assertUsable(tx, warehouses, warehouseId, 'warehouse');
+  if (lines.some(({ itemId, accountId }) => accountId && bought.get(itemId ?? '')?.kind === 'stock')) {
+    throw new AppError('validation', 'Goods that are kept in stock have no expense account', {
+      code: 'invalid_account',
+    });
+  }
+  // A warehouse without goods for it would only confuse.
+  return { bought, columns: { methodId, warehouseId: stock ? warehouseId : null } };
+}
+
+/** What a line costs, with the tax that cannot be claimed back. */
+const costOf = (
+  { taxCreditable }: Pick<Bill, 'taxCreditable'>,
+  line: Pick<BillLine, 'netAmount' | 'taxAmount'>,
+) => (taxCreditable ? sum([line.netAmount]) : sum([line.netAmount, line.taxAmount]));
+
+const taxOf = (bill: Pick<Bill, 'taxCreditable'>, lines: Pick<BillLine, 'taxAmount'>[]) =>
+  bill.taxCreditable ? sum(lines.map(({ taxAmount }) => taxAmount)) : sum([]);
+
+const expensesOf = (
+  bill: Pick<Bill, 'taxCreditable'>,
+  lines: Pick<BillLine, 'accountId' | 'netAmount' | 'taxAmount'>[],
+) =>
+  lines.map((line) => ({
+    ...(line.accountId && { accountId: line.accountId }),
+    amount: costOf(bill, line),
+  }));
+
+async function paymentsOf(tx: Transaction, methodId: string, amount: string) {
+  const [method] = await tx
+    .select({ accountId: paymentMethods.accountId })
+    .from(paymentMethods)
+    .where(eq(paymentMethods.id, methodId));
+  if (!method) throw new Error('The payment method was not checked');
+  return [{ accountId: method.accountId, amount }];
+}
+
 /** Works out everything that is stored for a bill. Prices never contain tax. */
 async function toRows(tx: Transaction, auth: Auth, input: Fields) {
   const { supplierId, supplierRef, docDate, note } = input;
   await assertUsable(tx, suppliers, supplierId, 'supplier');
   for (const { price } of input.lines) assertUnambiguous(price);
   const received = await matchReceived(tx, input, input.lines);
+  const { bought, columns: direct } = await loadBought(tx, input);
   const codeIds = [...new Set(input.lines.map(({ taxCodeId }) => taxCodeId))].sort();
   for (const id of codeIds) await assertUsable(tx, taxCodes, id, 'tax code');
   const codes = new Map(
@@ -207,7 +287,7 @@ async function toRows(tx: Transaction, auth: Auth, input: Fields) {
 
   const lines = input.lines.map((line) => {
     const code = codes.get(line.taxCodeId);
-    const itemId = received.get(line.receiptLineId)?.itemId;
+    const itemId = line.receiptLineId ? received.get(line.receiptLineId)?.itemId : line.itemId;
     if (!code || !itemId) throw new Error('The line was not checked');
     // The supplier charges tax whether or not this company is registered.
     const { net, base, rate, tax } = calculateTax(
@@ -225,11 +305,12 @@ async function toRows(tx: Transaction, auth: Auth, input: Fields) {
     };
   });
 
+  // Something that is paid at once is due at once.
   const [terms] = await tx
     .select({ dueDate: sql<string>`(${docDate}::date + ${suppliers.paymentTermsDays})::text` })
     .from(suppliers)
     .where(eq(suppliers.id, supplierId));
-  const dueDate = input.dueDate ?? terms?.dueDate ?? docDate;
+  const dueDate = input.methodId ? docDate : (input.dueDate ?? terms?.dueDate ?? docDate);
   if (dueDate < docDate) {
     throw new AppError('validation', 'The due date must not be before the date of the bill', {
       code: 'invalid_date',
@@ -237,10 +318,34 @@ async function toRows(tx: Transaction, auth: Auth, input: Fields) {
   }
   const total = sum(lines.flatMap(({ netAmount, taxAmount }) => [netAmount, taxAmount]));
   const taxCreditable = input.taxCreditable && isTaxRegistered(taxRegistration, docDate);
-  return {
-    columns: { supplierId, supplierRef, docDate, dueDate, taxCreditable, note, total: total.toFixed(4) },
-    lines,
+  const columns = {
+    ...direct,
+    supplierId,
+    supplierRef,
+    docDate,
+    dueDate,
+    taxCreditable,
+    note,
+    total: total.toFixed(4),
   };
+  // Catches an account or payment method that does not fit now, instead of when it is posted.
+  const isStock = ({ itemId }: { itemId: string }) => bought.get(itemId)?.kind === 'stock';
+  const services = lines.filter((line) => !line.receiptLineId && !isStock(line));
+  const expenses = expensesOf(columns, services);
+  if (direct.methodId) {
+    await checkEvent(tx, auth, 'direct_purchase', {
+      payments: await paymentsOf(tx, direct.methodId, columns.total),
+      stock: sum(lines.filter(isStock).map((line) => costOf(columns, line))),
+      expenses,
+      tax: taxOf(columns, lines),
+    });
+  } else {
+    // Only the services, because what the goods clear is not known until they are posted.
+    const none = { received: '0', onHandDifference: '0', goneDifference: '0', tax: '0' };
+    const amount = sum(expenses.map((expense) => expense.amount));
+    await checkEvent(tx, auth, 'supplier_bill', { ...none, expenses, total: amount });
+  }
+  return { columns, lines };
 }
 
 type BillLine = Awaited<ReturnType<typeof toRows>>['lines'][number];
@@ -264,8 +369,10 @@ async function withDetails(tx: Transaction, bills: Bill[]) {
   const lines = await tx
     .select({
       parentId: billLines.parentId,
+      kind: items.kind,
       receiptLineId: billLines.receiptLineId,
       receiptNumber: goodsReceipts.number,
+      accountId: billLines.accountId,
       itemId: billLines.itemId,
       sku: items.sku,
       name: items.name,
@@ -279,8 +386,8 @@ async function withDetails(tx: Transaction, bills: Bill[]) {
     })
     .from(billLines)
     .innerJoin(items, eq(items.id, billLines.itemId))
-    .innerJoin(receiptLines, eq(receiptLines.id, billLines.receiptLineId))
-    .innerJoin(goodsReceipts, eq(goodsReceipts.id, receiptLines.parentId))
+    .leftJoin(receiptLines, eq(receiptLines.id, billLines.receiptLineId))
+    .leftJoin(goodsReceipts, eq(goodsReceipts.id, receiptLines.parentId))
     .where(inArray(billLines.parentId, bills.map(({ id }) => id)))
     .orderBy(asc(billLines.lineNo));
   const byBill = Map.groupBy(lines, ({ parentId }) => parentId);
@@ -306,37 +413,24 @@ async function withDetails(tx: Transaction, bills: Bill[]) {
 
 // --- Posting
 
+type Issue = (date: string) => Promise<string>;
+type PostedLine = typeof billLines.$inferSelect & { kind: ItemKind };
+
 /**
  * Clears GRNI at the cost of the receipt. If the bill differs from that, the units still on hand
- * change the value of the stock, and the rest goes to Purchase Price Variance. Returns the number.
+ * change the value of the stock, and the rest goes to Purchase Price Variance. Services are
+ * expenses.
  */
-async function postBill(
-  tx: Transaction,
-  auth: Auth,
-  bill: Bill,
-  issueNumber: (date: string) => Promise<string>,
-) {
-  const { decimals, today, taxRegistration } = await loadTenantSettings(tx, auth.tenantId);
-  const lines = await tx
-    .select()
-    .from(billLines)
-    .where(eq(billLines.parentId, bill.id))
-    .orderBy(asc(billLines.lineNo));
-  await lockReceipts(tx, lines.map(({ receiptLineId }) => receiptLineId));
+async function postLater(tx: Transaction, auth: Auth, bill: Bill, lines: PostedLine[], issueNumber: Issue) {
+  const { decimals, today } = await loadTenantSettings(tx, auth.tenantId);
+  await lockReceipts(tx, lines.flatMap(({ receiptLineId }) => receiptLineId ?? []));
   const received = await matchReceived(tx, bill, lines);
-  if (bill.taxCreditable && !isTaxRegistered(taxRegistration, bill.docDate)) {
-    throw new AppError(
-      'business_rule',
-      'The company is no longer registered for PPN on this date. Save the draft again first',
-      { code: 'not_registered' },
-    );
-  }
-
-  const costs = lines.map((line) => {
+  const costs = lines.flatMap((line) => {
+    if (!line.receiptLineId) return [];
     const goods = received.get(line.receiptLineId);
     if (!goods) throw new Error('The line was not checked');
     const receivedValue = goods.value(line.qty, decimals);
-    const cost = bill.taxCreditable ? sum([line.netAmount]) : sum([line.netAmount, line.taxAmount]);
+    const cost = costOf(bill, line);
     return { line, goods, receivedValue, difference: cost.minus(receivedValue) };
   });
   for (const { line, receivedValue } of costs) {
@@ -369,7 +463,6 @@ async function postBill(
       { code: 'stock_date' },
     );
   }
-  // After the stock, as everywhere, so that no two documents wait for each other.
   const number = await issueNumber(bill.docDate);
   await post(
     tx,
@@ -379,8 +472,8 @@ async function postBill(
       received: sum(costs.map(({ receivedValue }) => receivedValue)),
       onHandDifference: onHand,
       goneDifference: sum(costs.map(({ difference }) => difference)).minus(onHand),
-      expenses: [],
-      tax: bill.taxCreditable ? sum(lines.map(({ taxAmount }) => taxAmount)) : '0',
+      expenses: expensesOf(bill, lines.filter(({ receiptLineId }) => !receiptLineId)),
+      tax: taxOf(bill, lines),
       total: bill.total,
     },
     {
@@ -390,13 +483,67 @@ async function postBill(
       supplierId: bill.supplierId,
     },
   );
-  return { number };
+  return number;
 }
+
+/** Paid at once: the goods arrive in the stock and the money leaves, without a debt in between. */
+async function postDirect(
+  tx: Transaction,
+  auth: Auth,
+  bill: Bill & { methodId: string },
+  lines: PostedLine[],
+  issueNumber: Issue,
+) {
+  const { today } = await loadTenantSettings(tx, auth.tenantId);
+  const goods = lines.filter(({ kind }) => kind === 'stock');
+  if (goods.length > 0 && bill.docDate !== today) {
+    throw new AppError(
+      'business_rule',
+      `Goods come into the stock today, so date this purchase ${today}`,
+      { code: 'stock_date' },
+    );
+  }
+  const values = await moveStock(
+    tx,
+    auth,
+    'direct_purchase',
+    goods.map((line) => ({
+      sourceLineId: line.id,
+      itemId: line.itemId,
+      warehouseId: bill.warehouseId ?? '',
+      quantity: line.qty,
+      value: costOf(bill, line),
+    })),
+  );
+  const number = await issueNumber(bill.docDate);
+  await post(
+    tx,
+    auth,
+    'direct_purchase',
+    {
+      payments: await paymentsOf(tx, bill.methodId, bill.total),
+      stock: sum(values),
+      expenses: expensesOf(bill, lines.filter(({ kind }) => kind !== 'stock')),
+      tax: taxOf(bill, lines),
+    },
+    { id: bill.id, date: bill.docDate, memo: memo(number, bill.note) },
+  );
+  return number;
+}
+
+/** Money that leaves at once is a payment to a supplier, which not everyone who buys may make. */
+function assertMayPay({ role }: Auth, { methodId }: Bill): void {
+  if (methodId && !can(role, 'pay_suppliers')) {
+    throw new AppError('forbidden', 'Only someone who may pay suppliers can do this');
+  }
+}
+
+const typeOf = ({ methodId }: Bill) => (methodId ? 'direct_purchase' : 'supplier_bill');
 
 const SUPPLIER_BILL: PayableKind<Bill, Fields, BillLine> = {
   entity: 'supplier_bills',
   path: 'supplier-bills',
-  type: 'supplier_bill',
+  typeOf,
   label: 'supplier bill',
   prefix: 'BILL',
   access: 'manage_operations',
@@ -408,15 +555,39 @@ const SUPPLIER_BILL: PayableKind<Bill, Fields, BillLine> = {
   prepare: toRows,
   saveLines,
   withDetails,
-  post: postBill,
-  undo: async (tx, auth, { id, supplierId }) => {
+  post: async (tx, auth, bill, issueNumber) => {
+    assertMayPay(auth, bill);
+    const { taxRegistration } = await loadTenantSettings(tx, auth.tenantId);
+    if (bill.taxCreditable && !isTaxRegistered(taxRegistration, bill.docDate)) {
+      throw new AppError(
+        'business_rule',
+        'The company is no longer registered for PPN on this date. Save the draft again first',
+        { code: 'not_registered' },
+      );
+    }
+    const rows = await tx
+      .select({ line: billLines, kind: items.kind })
+      .from(billLines)
+      .innerJoin(items, eq(items.id, billLines.itemId))
+      .where(eq(billLines.parentId, bill.id))
+      .orderBy(asc(billLines.lineNo));
+    const lines = rows.map(({ line, kind }) => ({ ...line, kind }));
+    const { methodId } = bill;
+    const number = methodId
+      ? await postDirect(tx, auth, { ...bill, methodId }, lines, issueNumber)
+      : await postLater(tx, auth, bill, lines, issueNumber);
+    return { number };
+  },
+  undo: async (tx, auth, bill) => {
+    const { id, supplierId } = bill;
+    assertMayPay(auth, bill);
     await lockSupplier(tx, supplierId);
     await assertUnsettled(tx, id);
     const lines = await tx
       .select({ id: billLines.id })
       .from(billLines)
       .where(eq(billLines.parentId, id));
-    return reverseStock(tx, auth, 'supplier_bill', lines.map((line) => line.id));
+    return reverseStock(tx, auth, typeOf(bill), lines.map((line) => line.id));
   },
 };
 

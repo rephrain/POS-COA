@@ -29,8 +29,8 @@ type Columns = Record<string, string | boolean | null>;
 export interface PayableKind<Row extends Document, Input extends object, Line extends object> {
   entity: string;
   path: string;
-  /** Also the source type of its journal entry. */
-  type: 'supplier_bill' | 'supplier_payment' | 'purchase_return';
+  /** The source type of its journal entry. */
+  typeOf: (row: Row) => 'supplier_bill' | 'direct_purchase' | 'supplier_payment' | 'purchase_return';
   label: string;
   prefix: string;
   /** Who may draft, post and reverse it. */
@@ -78,7 +78,7 @@ export function registerPayable<Row extends Document, Input extends object, Line
   kind: PayableKind<Row, Input, Line>,
 ): void {
   const app = root.withTypeProvider<ZodTypeProvider>();
-  const { entity, table, type, label, prefix, schema, access } = kind;
+  const { entity, table, label, prefix, schema, access } = kind;
   const path = `${API_PREFIX}/${kind.path}`;
 
   const one = async (tx: Transaction, row: Document) => {
@@ -275,7 +275,7 @@ export function registerPayable<Row extends Document, Input extends object, Line
         }
         const number = await nextNumber(tx, auth, prefix, Number(date.slice(0, 4)));
         const note = `Reversal of ${original.number ?? ''}`;
-        await reverse(tx, auth, type, original.id, { date, memo: memo(number, note) });
+        await reverse(tx, auth, kind.typeOf(original), original.id, { date, memo: memo(number, note) });
         const { id, version, ...copied } = original;
         const [reversal] = await tx
           .insert(table)

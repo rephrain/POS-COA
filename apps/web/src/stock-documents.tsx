@@ -36,7 +36,7 @@ const stockList = listResponseSchema(stockSchema);
 const PAGE = 50;
 const MATCHES = 10;
 
-interface Item {
+export interface Item {
   itemId: string;
   sku: string;
   name: string;
@@ -55,13 +55,20 @@ export function showCost(cost: string): string {
   return /\.\d{3}$/.test(trimmed) ? `${trimmed}0` : trimmed;
 }
 
+const findStock = async (path: string) => (await loadFirst(path, stockList, MATCHES)).items;
+
 /** Finds an item by scanning or typing. One match, or the exact SKU, is added at once. */
-function AddItem({ onAdd }: { onAdd: (item: Item) => void }) {
+export function AddItem<T extends Item>(props: {
+  onAdd: (item: T) => void;
+  /** Loads the matches, at most ten. */
+  find: (wanted: string) => Promise<T[]>;
+}) {
+  const { onAdd } = props;
   const { busy, error, run } = useAction();
   const [q, setQ] = useState('');
-  const [found, setFound] = useState<Item[] | null>(null);
-  const add = ({ itemId, sku, name }: Item) => {
-    onAdd({ itemId, sku, name });
+  const [found, setFound] = useState<T[] | null>(null);
+  const add = (item: T) => {
+    onAdd(item);
     setQ('');
     setFound(null);
   };
@@ -69,8 +76,7 @@ function AddItem({ onAdd }: { onAdd: (item: Item) => void }) {
     const wanted = q.trim();
     if (!wanted || busy) return;
     void run(async () => {
-      const path = `/stock?q=${encodeURIComponent(wanted)}`;
-      const { items } = await loadFirst(path, stockList, MATCHES);
+      const items = await props.find(wanted);
       const exact = items.find(({ sku }) => sku.toLowerCase() === wanted.toLowerCase());
       const only = exact ?? (items.length === 1 ? items[0] : undefined);
       if (only) add(only);
@@ -97,7 +103,7 @@ function AddItem({ onAdd }: { onAdd: (item: Item) => void }) {
         <button type="button" disabled={busy} onClick={find}>Add item</button>
       </div>
       {error && <p role="alert">{error}</p>}
-      {found?.length === 0 && <p role="status">No stock item found.</p>}
+      {found?.length === 0 && <p role="status">No item found.</p>}
       {found && found.length > 0 && (
         <div className="row" role="group" aria-label="Items found">
           {found.map((item) => (
@@ -179,6 +185,7 @@ export function DocumentForm(props: {
       </div>
       {!fixedItems && (
         <AddItem
+          find={(wanted) => findStock(`/stock?q=${encodeURIComponent(wanted)}`)}
           onAdd={({ itemId, sku, name }) => {
             setLines((now) =>
               now.some((line) => line.itemId === itemId)

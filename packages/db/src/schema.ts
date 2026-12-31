@@ -224,12 +224,15 @@ export const supplierBills = pgTable('supplier_bills', {
   supplierRef: text('supplier_ref'),
   dueDate: date('due_date').notNull(),
   taxCreditable: boolean('tax_creditable').notNull(),
+  methodId: uuid('method_id'),
+  warehouseId: uuid('warehouse_id'),
   total: numeric({ precision: 19, scale: 4 }).notNull(),
 });
 export const billLines = pgTable('bill_lines', {
   ...documentLine,
-  receiptLineId: uuid('receipt_line_id').notNull(),
+  receiptLineId: uuid('receipt_line_id'),
   itemId: uuid('item_id').notNull(),
+  accountId: uuid('account_id'),
   qty: numeric({ precision: 19, scale: 4 }).notNull(),
   price: numeric({ precision: 19, scale: 4 }).notNull(),
   taxCodeId: uuid('tax_code_id').notNull(),

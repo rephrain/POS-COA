@@ -38,7 +38,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T20 Purchase orders and goods receipts
 - [x] T21 Supplier bills and price differences
 - [x] T22 Supplier payments, returns and credits
-- [ ] T23 Direct cash and service purchases
+- [x] T23 Direct cash and service purchases
 
 ## Phase 5: Sales
 
@@ -173,5 +173,12 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T22**: undo in the opposite order: a bill cannot be reversed while a payment or return settles it, nor a return whose credit was used.
 - **T22, open**: money paid to a supplier before there is a bill (an advance) is refused, as the architecture leaves it out of version 1.
 - **T22, for T33**: opening bills must be included in `loadBills`, which they are once they are posted `supplier_bills`.
+- **T23, spec changed**: a purchase that is paid at once is a supplier bill with a payment method (`method_id`), and the warehouse where its goods arrive. A bill line for a service has an item and optionally an expense account (`account_id`), and no receipt line.
+- **T23**: paid at once, a purchase posts `direct_purchase`: no receipt, GRNI or Accounts Payable. It is never open, and `payables.ts` leaves it out. Goods that were received before are paid with a supplier payment instead.
+- **T23**: stock items on a bill to pay later need a receipt. Services and non-stock items go to Operating Expenses or a chosen expense account, and never move stock.
+- **T23**: with stock items, a purchase paid at once is dated today. With only services, it can have any date in an open period.
+- **T23**: posting or reversing a purchase paid at once needs the right to change purchasing and to pay suppliers, which only the owner has. A manager can prepare the draft.
+- **T23, open**: goods paid at once cannot be returned with a purchase return, because it points to a receipt. The whole purchase can be reversed while the goods are there.
+- **T23, for T31**: input tax and purchases of both kinds are in `bill_lines`.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

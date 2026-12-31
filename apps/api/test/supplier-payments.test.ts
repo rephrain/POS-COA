@@ -76,9 +76,9 @@ async function newCompany(): Promise<void> {
 }
 beforeEach(newCompany);
 
-async function addItem(name = 'Kopi'): Promise<string> {
+async function addItem(name = 'Kopi', kind: 'stock' | 'service' = 'stock'): Promise<string> {
   const id = randomUUID();
-  const item = { id, kind: 'stock' as const, name, sku: id, price: '0', taxCodeId: noTax };
+  const item = { id, kind, name, sku: id, price: '0', taxCodeId: noTax };
   await inTenant((tx) =>
     tx.insert(items).values({ ...item, tenantId: auth.tenantId, createdBy: auth.userId }),
   );
@@ -558,7 +558,7 @@ test('the database keeps posted payments and returns as they are', async () => {
 
 const step = fc.record({
   kind: fc.constantFrom(
-    'receive', 'bill', 'pay', 'pay', 'return', 'return', 'unbilled', 'credit', 'credit', 'refund', 'refund', 'undo',
+    'receive', 'direct', 'service', 'bill', 'pay', 'pay', 'return', 'return', 'unbilled', 'credit', 'credit', 'refund', 'refund', 'undo',
   ),
   units: fc.integer({ min: 1, max: 50_000 }),
   cost: fc.integer({ min: 1, max: 5_000_000 }),
@@ -586,6 +586,7 @@ test('random purchases: AP equals open bills less credits, whatever happens', as
       // Everything of this run belongs to one new supplier and item.
       jaya = await addSupplier('PT Baru');
       const kopi = await addItem();
+      const service = await addItem('Kurir', 'service');
       const start = await ledger();
       const change = async (role: string) => new Decimal((await ledger())[role] ?? 0).minus(start[role] ?? 0);
       const bills: { bill: SupplierBill; line: string }[] = [];
@@ -609,6 +610,12 @@ test('random purchases: AP equals open bills less credits, whatever happens', as
           const made = await bill({ [line]: [qty, price] }, lines);
           bills.push({ bill: made, line });
           done.push({ path: 'supplier-bills', id: made.id });
+        } else if (kind === 'direct' || kind === 'service') {
+          const price = new Decimal(cost).div(10_000).toFixed(4);
+          const itemId = kind === 'direct' ? kopi : service;
+          const line = { itemId, qty: '2.5', price, taxCodeId: taxed ? ppn : noTax };
+          const way = kind === 'direct' ? { methodId: transfer, warehouseId: shop } : {};
+          done.push({ path: 'supplier-bills', id: (await bill({}, { ...way, lines: [line] })).id });
         } else if (kind === 'pay' && target) {
           done.push({ path: 'supplier-payments', id: (await pay({ [target.id]: part(target.openAmount) })).id });
         } else if (kind === 'credit' && target && new Decimal(payable.credit).gt(0)) {
@@ -634,7 +641,7 @@ test('random purchases: AP equals open bills less credits, whatever happens', as
           const response = await undo(target.path, target);
           did = response.statusCode === 201;
           if (did) done.splice(done.indexOf(target), 1);
-          else expect(['settled', 'no_credit', 'stock_value']).toContain(result(response)[1]);
+          else expect(['settled', 'no_credit', 'stock_value', 'insufficient_stock']).toContain(result(response)[1]);
         } else continue;
         if (did) seen.set(kind, (seen.get(kind) ?? 0) + 1);
 
@@ -653,7 +660,7 @@ test('random purchases: AP equals open bills less credits, whatever happens', as
     { numRuns: 15 },
   );
   // Otherwise the test would say nothing about them.
-  for (const kind of ['bill', 'pay', 'return', 'unbilled', 'credit', 'refund', 'undo']) {
+  for (const kind of ['direct', 'service', 'bill', 'pay', 'return', 'unbilled', 'credit', 'refund', 'undo']) {
     expect(seen.get(kind) ?? 0, kind).toBeGreaterThan(0);
   }
 }, 60_000);

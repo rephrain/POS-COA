@@ -1186,11 +1186,15 @@ test('bills received goods, corrects the price and posts', async () => {
     supplierRef: 'INV-7',
     dueDate: '2027-01-14',
     taxCreditable: false,
+    methodId: null,
+    warehouseId: null,
     total: '133200.0000',
     openAmount: '133200.0000',
     lines: [
       {
         ...goods,
+        kind: 'stock',
+        accountId: null,
         qty: '10.0000',
         price: '12000.0000',
         netAmount: '120000.0000',
@@ -1205,6 +1209,9 @@ test('bills received goods, corrects the price and posts', async () => {
     'GET /session': () => Response.json(ready),
     'GET /suppliers': () => list(jaya),
     'GET /tax-codes': () => list(noTax),
+    'GET /payment-methods': () => list(transfer),
+    'GET /warehouses': () => list(toko),
+    'GET /accounts': () => list(cash),
     'GET /supplier-bills': () => list(...saved),
     'GET /supplier-bills/unbilled': () =>
       Response.json({
@@ -1242,8 +1249,12 @@ test('bills received goods, corrects the price and posts', async () => {
     docDate: '2026-12-31',
     dueDate: null,
     taxCreditable: false,
+    methodId: null,
+    warehouseId: null,
     note: '',
-    lines: [{ receiptLineId, qty: '10', price: '12000', taxCodeId: noTax.id }],
+    lines: [
+      { receiptLineId, itemId: null, accountId: null, qty: '10', price: '12000', taxCodeId: noTax.id },
+    ],
   });
   expect(post).toMatchObject({ body: { version: 1 }, key: `post-${draft.id}-1` });
 });
@@ -1353,5 +1364,51 @@ test('returns some goods of a bill', async () => {
     billId,
     note: '',
     lines: [{ receiptLineId: kopi.receiptLineId, qty: '2', creditPrice: '9000' }],
+  });
+});
+
+test('buys goods and a service that are paid at once', async () => {
+  const rent = { ...cash, id: crypto.randomUUID(), code: '6100', name: 'Rent', type: 'expense', role: null, parentId: null };
+  const cleaning = { ...coffee, id: crypto.randomUUID(), sku: 'BERSIH', name: 'Kebersihan', kind: 'service' };
+  const fetch = openWith('/supplier-bills', {
+    'GET /session': () => Response.json(ready),
+    'GET /suppliers': () => list(jaya),
+    'GET /tax-codes': () => list(noTax),
+    'GET /payment-methods': () => list(transfer),
+    'GET /warehouses': () => list(toko),
+    'GET /accounts': () => list(cash, rent),
+    'GET /supplier-bills': () => list(),
+    'GET /supplier-bills/unbilled': () => Response.json({ items: [] }),
+    'GET /items': () => list(coffee, cleaning),
+    'POST /supplier-bills': () => failure(422, 'Not today'),
+  });
+  await screen.findByRole('option', { name: 'S1 PT Jaya' });
+  type('Supplier', jaya.id);
+  type('Date', '2026-12-31');
+  // To pay later, only the service fits. Goods come from a receipt.
+  type('Add an item by SKU, barcode or name', 'k');
+  await click('Add item');
+  await screen.findByLabelText('Unit price of Kebersihan');
+  expect(screen.queryByLabelText('Unit price of Kopi')).toBeNull();
+  type('Payment', transfer.id);
+  expect(screen.queryByLabelText(/^Due date/)).toBeNull();
+  type('Add an item by SKU, barcode or name', 'KOPI');
+  await click('Add item');
+  await screen.findByLabelText('Unit price of Kopi');
+  expect(screen.queryByLabelText('Expense account of Kopi')).toBeNull();
+  type('Unit price of Kopi', '12000');
+  type('Unit price of Kebersihan', '50000');
+  type('Expense account of Kebersihan', rent.id);
+  await click('Save draft');
+  await screen.findByText('Not today');
+  const line = { receiptLineId: null, taxCodeId: noTax.id, qty: '1' };
+  expect(requests(fetch)[0]?.body).toMatchObject({
+    methodId: transfer.id,
+    warehouseId: toko.id,
+    dueDate: null,
+    lines: [
+      { ...line, itemId: cleaning.id, accountId: rent.id, price: '50000' },
+      { ...line, itemId: coffee.id, accountId: null, price: '12000' },
+    ],
   });
 });

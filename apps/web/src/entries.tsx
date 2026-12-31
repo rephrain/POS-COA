@@ -132,7 +132,7 @@ const KIND: Record<MoneyKind, { label: string; from: string; to: string }> = {
 };
 
 /** Expense accounts, except the system ones that only automatic posting uses. */
-function expenseAccounts(accounts: Account[]): Account[] {
+export function expenseAccounts(accounts: Account[]): Account[] {
   const byId = new Map(accounts.map((account) => [account.id, account]));
   // As in the posting engine, an account counts as the nearest one above it with a role.
   const roleOf = ({ role, parentId }: Account): Account['role'] => {

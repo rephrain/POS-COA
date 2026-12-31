@@ -5,12 +5,13 @@ import { AppError } from '../../errors.ts';
 
 /**
  * What a supplier is owed. Accounts Payable always equals the open bills less the supplier credit:
- * - a bill is open for its total, less payments and the part of returns that lowered it
+ * - a bill is open for its total, less payments and the part of returns that lowered it. A bill
+ *   that was paid at once was never owed
  * - a return of goods that were paid already leaves a credit, for a later bill or a refund
  *
  * Reversals are posted documents too, so they are left out by `reverses_id`.
  */
-export const openAmount = sql<string>`(supplier_bills.total
+export const openAmount = sql<string>`(CASE WHEN supplier_bills.method_id IS NULL THEN supplier_bills.total ELSE 0 END
   - coalesce((SELECT sum(a.amount) FROM payment_allocations a
       JOIN supplier_payments p ON p.id = a.parent_id
       WHERE a.bill_id = supplier_bills.id AND p.status = 'posted'), 0)
@@ -47,6 +48,7 @@ export async function loadBills(tx: Transaction, supplierId: string) {
       and(
         eq(supplierBills.supplierId, supplierId),
         eq(supplierBills.status, 'posted'),
+        isNull(supplierBills.methodId),
         isNull(supplierBills.reversesId),
       ),
     )
