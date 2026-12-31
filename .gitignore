@@ -1,5 +1,6 @@
 # Node
 node_modules/
+dist/
 *.tsbuildinfo
 
 # Local configuration and secrets

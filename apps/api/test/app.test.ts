@@ -10,7 +10,7 @@ let app: Awaited<ReturnType<typeof buildApp>>;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  app = await buildApp({ db: database.db });
+  app = await buildApp({ db: database.db, secretKey: Buffer.alloc(32) });
   app.post('/api/v1/test/echo', { schema: { body: z.object({ name: z.string() }) } }, (r) => r.body);
   app.get('/api/v1/test/rule', () => {
     throw new AppError('business_rule', 'Out of stock', { details: { item: 'A' } });

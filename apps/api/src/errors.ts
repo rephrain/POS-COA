@@ -5,6 +5,7 @@ const STATUS = {
   not_found: 404,
   conflict: 409,
   business_rule: 422,
+  rate_limited: 429,
 } as const;
 
 /** An expected failure that is safe to show to the caller. */

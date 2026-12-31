@@ -1,14 +1,20 @@
-import { healthSchema } from '@pos/shared';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, Outlet, Route, Routes } from 'react-router';
-import { api } from './api.ts';
+import { SessionGate, useSession } from './session.tsx';
 
 function Layout() {
+  const { email, tenant, signOut } = useSession();
+  const [failed, setFailed] = useState(false);
   return (
     <>
       <header>
-        <Link to="/">POS</Link>
+        <Link to="/">{tenant.name}</Link>
+        <span>{email}</span>
+        <button type="button" onClick={() => { signOut().catch(() => { setFailed(true); }); }}>
+          Sign out
+        </button>
       </header>
+      {failed && <p role="alert">Could not sign out. Try again.</p>}
       <main>
         <Outlet />
       </main>
@@ -17,17 +23,11 @@ function Layout() {
 }
 
 function Home() {
-  const [status, setStatus] = useState('Connecting to the server…');
-  useEffect(() => {
-    api('/health', healthSchema).then(
-      () => { setStatus('Connected to the server'); },
-      () => { setStatus('Cannot reach the server. Reload to try again.'); },
-    );
-  }, []);
+  const { tenant } = useSession();
   return (
     <>
-      <h1>Welcome</h1>
-      <p role="status">{status}</p>
+      <h1>{tenant.name}</h1>
+      <p>You are signed in as {tenant.role}.</p>
     </>
   );
 }
@@ -43,11 +43,13 @@ function NotFound() {
 
 export function App() {
   return (
-    <Routes>
-      <Route element={<Layout />}>
-        <Route index element={<Home />} />
-        <Route path="*" element={<NotFound />} />
-      </Route>
-    </Routes>
+    <SessionGate>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route index element={<Home />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </SessionGate>
   );
 }

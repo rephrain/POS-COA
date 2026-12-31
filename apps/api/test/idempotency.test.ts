@@ -19,7 +19,7 @@ beforeAll(async () => {
   await database.owner.query(`
     CREATE TABLE posted (id serial, amount numeric(19,4));
     GRANT ALL ON posted, posted_id_seq TO pos_app`);
-  app = await buildApp({ db: database.db });
+  app = await buildApp({ db: database.db, secretKey: Buffer.alloc(32) });
   // Stands in for the session lookup.
   app.addHook('onRequest', (request, _reply, done) => {
     request.auth = auth;

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   customType,
   date,
@@ -36,6 +37,8 @@ export const users = pgTable('users', {
   email: text().notNull(),
   passwordHash: text('password_hash').notNull(),
   totpSecret: bytea('totp_secret'),
+  totpEnabledAt: timestamp('totp_enabled_at', { withTimezone: true }),
+  totpLastStep: bigint('totp_last_step', { mode: 'number' }),
   isPlatformAdmin: boolean('is_platform_admin').notNull().default(false),
   status: text({ enum: ['active', 'disabled'] }).notNull().default('active'),
 });
@@ -48,4 +51,15 @@ export const memberships = pgTable('memberships', {
   userId: uuid('user_id').notNull(),
   role: text({ enum: ['owner', 'accountant', 'manager', 'cashier'] }).notNull(),
   active: boolean().notNull().default(true),
+});
+
+export const sessions = pgTable('sessions', {
+  id: id(),
+  createdAt: createdAt(),
+  userId: uuid('user_id').notNull(),
+  tenantId: uuid('tenant_id'),
+  tokenHash: bytea('token_hash').notNull(),
+  totpVerifiedAt: timestamp('totp_verified_at', { withTimezone: true }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
 });

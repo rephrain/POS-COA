@@ -5,9 +5,13 @@ const url = process.env['DATABASE_URL'];
 if (!url) throw new Error('DATABASE_URL is required');
 const webRoot = process.env['WEB_ROOT'];
 
+const secretKey = Buffer.from(process.env['APP_SECRET_KEY'] ?? '', 'base64');
+if (secretKey.length !== 32) throw new Error('APP_SECRET_KEY must be 32 bytes in base64');
+const secureCookies = process.env['INSECURE_COOKIES'] !== 'true';
+
 const { db, pool } = createDatabase(url);
 await assertRestrictedRole(db);
-const app = await buildApp({ db, logger: true, ...(webRoot && { webRoot }) });
+const app = await buildApp({ db, secretKey, secureCookies, logger: true, ...(webRoot && { webRoot }) });
 pool.on('error', (error) => {
   app.log.error(error, 'Idle database connection failed');
 });

@@ -12,6 +12,8 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import { AppError } from './errors.ts';
+import { registerIdentity } from './modules/identity/routes.ts';
+import type { Session } from './modules/identity/sessions.ts';
 
 export interface Auth {
   tenantId: string;
@@ -22,21 +24,34 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** Set from the session only, never from request input. Null when signed out. */
     auth: Auth | null;
+    /** The signed-in session, even when two-factor or a company is still missing. */
+    session: Session | null;
   }
 }
 
 interface Options {
   db: Database;
+  /** 32 bytes that encrypt stored two-factor secrets. */
+  secretKey: Buffer;
+  /** Turn off only for local HTTP. */
+  secureCookies?: boolean;
   /** Directory of the built web app. Omit to serve only the API. */
   webRoot?: string;
   logger?: boolean;
 }
 
-export async function buildApp({ db, webRoot, logger = false }: Options) {
+export async function buildApp({
+  db,
+  secretKey,
+  secureCookies = true,
+  webRoot,
+  logger = false,
+}: Options) {
   const app = fastify({ logger }).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   app.decorateRequest('auth', null);
+  app.decorateRequest('session', null);
 
   app.setErrorHandler<FastifyError | AppError>((error, request, reply) => {
     if (error instanceof AppError) {
@@ -85,6 +100,8 @@ export async function buildApp({ db, webRoot, logger = false }: Options) {
       return { status: 'ok' as const };
     },
   );
+
+  await registerIdentity(app, { db, secretKey, secureCookies });
 
   return app;
 }

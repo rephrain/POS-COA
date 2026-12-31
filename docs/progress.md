@@ -12,7 +12,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 ## Phase 1: Identity and tenancy
 
 - [x] T05 Database roles, tenant tables, RLS helper
-- [ ] T06 Login, sessions, TOTP, rate limit
+- [x] T06 Login, sessions, TOTP, rate limit
 - [ ] T07 Role permissions and audit log
 - [ ] T08 Automatic isolation test over all tenant tables
 - [ ] T09 Users, invitations, password reset, email
@@ -72,5 +72,10 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T05**: to add a foreign key to an existing tenant table, lift FORCE RLS around it as `0002_tenancy.sql` does. Otherwise the check of existing rows can miss other tenants' rows.
 - **T05, for the Phase 1 review**: `tenants`, `users` and `memberships` have no RLS, because login reads them before a tenant is known. A lint rule limits `@pos/db/platform` to the identity and tenancy modules, but it cannot catch raw SQL.
 - **T05**: status values are not in the spec. Chosen: tenants `active`/`suspended`, users `active`/`disabled`. Memberships also have `active`, because rows that authored records cannot be deleted.
-- **T04**: `request.auth` is always null until T06 fills it from the session, so posting requests return 401.
+- **T06**: `request.auth` is set only when the session is live, two-factor is done where required, and a company is chosen. Routes must use it, never tenant or user IDs from the request.
+- **T06**: endpoints added beyond the spec, which the screens need: `GET /session`, `PUT /session/tenant`, `POST /totp/verify`. Status 429 was added for rate limits.
+- **T06**: limits chosen: sessions last 12 hours; 10 logins per account and address, 100 logins per address and 10 codes per user, each per 15 minutes; 1,200 requests per company per minute. Counts are in memory, so they assume one app process.
+- **T06, open**: the spec has no way back in for someone who loses their authenticator. Decide before T09.
+- **T13**: until signup exists, accounts can only be created directly in the database.
+- **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.
