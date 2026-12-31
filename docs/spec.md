@@ -1,0 +1,83 @@
+Build specification
+This is the contract for tables, statuses, API and screens. An agent may add indexes and internal columns, but changes to anything listed here need approval.
+Conventions
+• Tenant tables have id, tenant_id, created_at, created_by. Master data also has active and version.
+• Documents also have number, status, doc_date, posted_at, reverses_id, reversed_by_id.
+• Line tables have parent_id and line_no.
+• Master data is deactivated, never deleted. Edits send version; a stale version returns 409.
+• Drafts may be edited. Posted documents change only through a reversal.
+Tables
+Table	Main columns beyond the conventions
+tenants	name, slug, timezone, currency, decimals, cash_rounding_step, status, go_live_date
+users	email, password_hash, totp_secret (encrypted), is_platform_admin, status
+memberships	user_id, tenant_id, role
+sessions, user_tokens	user_id, token_hash, expires_at, revoked_at, purpose
+audit_log	user_id, action, entity, entity_id, before, after
+idempotency_keys	key, request_hash, response, expires_at
+accounts	code, name, type, parent_id, is_system, is_control
+account_roles	role, account_id
+tax_codes	name, rate, inclusive
+payment_methods	name, kind (cash, bank, clearing), account_id
+periods	starts_on, ends_on, status
+number_sequences	doc_type, year, next_value
+units, categories	name
+items	sku, barcode, name, kind (stock, service, non_stock), unit_id, category_id, price, tax_code_id, reorder_point, reorder_qty, preferred_supplier_id
+customers, suppliers	code, name, phone, email, tax_number, payment_terms_days, credit_limit (customers)
+warehouses, registers	name; registers have warehouse_id
+cash_shifts	register_id, user_id, opened_at, closed_at, opening_cash, counted_cash, expected_cash
+sales	customer_id, register_id, shift_id, subtotal, discount, tax, rounding, total, due_date, is_opening
+sale_lines	item_id, qty, price, discount, tax_code_id, tax_amount, unit_cost
+sale_payments	sale_id, method_id, amount, reference, settlement_id
+customer_receipts, receipt_allocations	customer_id, method_id, amount; sale_id, amount
+sales_returns, sales_return_lines	sale_id, refund_method_id; sale_line_id, qty, restock
+purchase_orders, po_lines	supplier_id; item_id, qty, price
+goods_receipts, receipt_lines	po_id, supplier_id, warehouse_id; po_line_id, item_id, qty, cost
+supplier_bills, bill_lines	supplier_id, supplier_ref, due_date, total, is_opening; receipt_line_id, item_id, qty, price, tax_amount
+supplier_payments, payment_allocations	supplier_id, method_id, amount; bill_id, amount
+purchase_returns, purchase_return_lines	supplier_id, bill_id; receipt_line_id, qty, credit_price
+stock_movements	item_id, warehouse_id, qty, value, source_type, source_line_id
+stock_balances	item_id, warehouse_id, quantity, total_value
+stock_counts, transfers and their lines	warehouse_id or from/to; item_id, expected_qty, counted_qty or qty
+money_entries	kind (expense, cash transfer, capital, drawings, supplier refund, bad debt), from_account_id, to_account_id, amount, supplier_id, sale_id, note
+settlements	method_id, bank_account_id, gross, fee, net
+bank_reconciliations, reconciliation_lines	account_id, statement_date, statement_balance; journal_line_id
+tax_settlements	from_date, to_date, output, input, paid, bank_account_id
+journal_entries	entry_date, period_id, source_type, source_id, rule_version, is_closing, memo
+journal_lines	entry_id, account_id, debit, credit, customer_id, supplier_id
+Statuses are draft, posted and reversed. Purchase orders use draft, approved, partial, closed and cancelled. Paid state on invoices and bills is derived from allocations. Periods are open or closed.
+API
+• REST under /api/v1, JSON, with money and quantities as strings.
+• Lists use cursor, limit, from, to and q.
+• Every posting request requires an Idempotency-Key header. Reusing a key with a different body returns 409.
+• Errors use 400 validation, 401, 403, 404, 409 conflict and 422 business rule.
+• Zod schemas in packages/shared define requests and responses and generate OpenAPI.
+Module	Endpoints
+Identity	/signup, /login, /logout, /password-reset, /totp, /users, /invitations
+Catalog	/items, /units, /categories, /customers, /suppliers, /warehouses, /registers, /imports
+Sales	/shifts, /sales, /sales/{id}/void, /sales-returns, /customer-receipts, /settlements
+Purchasing	/purchase-orders, /goods-receipts, /supplier-bills, /supplier-payments, /purchase-returns
+Inventory	/stock, /stock-counts, /transfers
+Accounting	/accounts, /periods, /journals, /money-entries, /bank-reconciliations, /tax-settlements
+Reports	/reports/{name} with format=json or csv
+Platform	/platform/tenants with suspend, export and delete actions
+Documents are posted with POST /{resource}/{id}/post and reversed with /reverse. A POS sale posts in one request.
+Screens
+Area	Screens
+Access	Signup, login, password reset, two-factor, users
+Setup	Company settings, accounts, tax codes, payment methods, periods, warehouses, registers
+Catalog	Items, partners, CSV import
+POS	Open shift, sell, receipt, return, close shift
+Sales	Sales list, invoices, customer receipts, settlements
+Purchasing	Orders, receipts, bills, payments, returns
+Inventory	Stock list and card, counts, transfers
+Accounting	Journals, money entries, bank reconciliation, tax settlement, reports
+Platform	Tenant list and actions
+Permissions
+Action	Owner	Accountant	Manager	Cashier
+Sell, own shift, draft return	Yes	No	Yes	Yes
+Approve return, void sale	Yes	No	Yes	No
+Items, partners, purchasing, stock	Yes	View	Yes	View items
+Journals, money entries, periods, tax, bank	Yes	Yes	No	No
+Financial reports	Yes	Yes	No	No
+Users and company settings	Yes	No	No	No
+Supplier payments need Owner or Accountant. Platform administrators manage tenants and cannot read tenant business data through the app.

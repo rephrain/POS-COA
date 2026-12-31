@@ -1,0 +1,13 @@
+# Rules
+- Follow docs/architecture.md, docs/spec.md and docs/plan.md. If unclear or conflicting, ask.
+- Do one task only. Add no unrequested features or services.
+- Only the posting engine writes journal tables. Only the inventory module writes stock tables.
+- Each business event is one database transaction and takes an idempotency key.
+- Every tenant table has tenant_id, forced RLS, composite foreign keys and an isolation test.
+- Set the tenant with set_config('app.tenant_id', $1, true) inside the transaction, from the session.
+- Never use floating point for money or quantity.
+- Never update or delete posted records. Reverse them.
+- Never edit an applied migration. Add a new one.
+- Never weaken, skip or delete a test to make it pass.
+- Never touch production data or secrets. Never deploy without approval.
+- Done means: typecheck, lint and tests pass, and docs/progress.md is updated.

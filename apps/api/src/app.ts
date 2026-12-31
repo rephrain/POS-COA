@@ -1,0 +1,90 @@
+import fastifyStatic from '@fastify/static';
+import swagger from '@fastify/swagger';
+import type { Database } from '@pos/db';
+import { API_PREFIX, healthSchema, type ApiError } from '@pos/shared';
+import { sql } from 'drizzle-orm';
+import fastify, { type FastifyError } from 'fastify';
+import {
+  hasZodFastifySchemaValidationErrors,
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+import { AppError } from './errors.ts';
+
+export interface Auth {
+  tenantId: string;
+  userId: string;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** Set from the session only, never from request input. Null when signed out. */
+    auth: Auth | null;
+  }
+}
+
+interface Options {
+  db: Database;
+  /** Directory of the built web app. Omit to serve only the API. */
+  webRoot?: string;
+  logger?: boolean;
+}
+
+export async function buildApp({ db, webRoot, logger = false }: Options) {
+  const app = fastify({ logger }).withTypeProvider<ZodTypeProvider>();
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+  app.decorateRequest('auth', null);
+
+  app.setErrorHandler<FastifyError | AppError>((error, request, reply) => {
+    if (error instanceof AppError) {
+      const { status, code, message, details } = error;
+      return reply.status(status).send({ code, message, details } satisfies ApiError);
+    }
+    if (hasZodFastifySchemaValidationErrors(error)) {
+      return reply.status(400).send({
+        code: 'validation',
+        message: 'The request is not valid',
+        details: error.validation.map((issue) => ({
+          path: `${error.validationContext ?? 'request'}${issue.instancePath}`,
+          message: issue.message,
+        })),
+      } satisfies ApiError);
+    }
+    // Errors raised by Fastify itself, such as malformed JSON.
+    if (error.statusCode && error.statusCode < 500) {
+      const body: ApiError = { code: error.code.toLowerCase(), message: error.message };
+      return reply.status(error.statusCode).send(body);
+    }
+    request.log.error(error);
+    return reply
+      .status(500)
+      .send({ code: 'internal', message: 'Something went wrong' } satisfies ApiError);
+  });
+
+  if (webRoot) await app.register(fastifyStatic, { root: webRoot });
+  app.setNotFoundHandler((request, reply) => {
+    const isPage = request.method === 'GET' && !request.url.startsWith('/api/');
+    if (webRoot && isPage) return reply.sendFile('index.html');
+    return reply.status(404).send({ code: 'not_found', message: 'Not found' } satisfies ApiError);
+  });
+
+  await app.register(swagger, {
+    openapi: { info: { title: 'POS API', version: '1' } },
+    transform: jsonSchemaTransform,
+  });
+  app.get(`${API_PREFIX}/openapi.json`, { schema: { hide: true } }, () => app.swagger());
+
+  app.get(
+    `${API_PREFIX}/health`,
+    { schema: { response: { 200: healthSchema } } },
+    async () => {
+      await db.execute(sql`SELECT 1`);
+      return { status: 'ok' as const };
+    },
+  );
+
+  return app;
+}

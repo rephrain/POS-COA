@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2024"], "types": ["node"], "allowJs": true },
+  "include": ["apps/api", "packages", "*.ts", "eslint.config.js"],
+  "exclude": ["**/node_modules"]
+}
