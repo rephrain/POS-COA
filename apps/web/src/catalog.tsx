@@ -5,6 +5,7 @@ import {
   listResponseSchema,
   namedSchema,
   registerSchema,
+  supplierSchema,
   taxCodeSchema,
   type Item,
   type ItemKind,
@@ -23,6 +24,7 @@ const namedList = listResponseSchema(namedSchema);
 const registerList = listResponseSchema(registerSchema);
 const itemList = listResponseSchema(itemSchema);
 const taxCodeList = listResponseSchema(taxCodeSchema);
+const supplierList = listResponseSchema(supplierSchema);
 
 // --- Units, categories, warehouses and registers
 
@@ -225,15 +227,17 @@ const KIND_SHORT: Record<ItemKind, string> = {
   non_stock: 'Not in stock',
 };
 
-async function loadItems(q: string, count: number) {
+async function loadItems(q: string, count: number, canEdit: boolean) {
   const path = q ? `/items?q=${encodeURIComponent(q)}` : '/items';
-  const [{ items, hasMore }, units, categories, taxCodes] = await Promise.all([
+  const [{ items, hasMore }, units, categories, taxCodes, suppliers] = await Promise.all([
     loadFirst(path, itemList, count),
     loadAll('/units', namedList),
     loadAll('/categories', namedList),
     loadAll('/tax-codes', taxCodeList),
+    // Only the form needs them, and cashiers may not read them.
+    canEdit ? loadAll('/suppliers', supplierList) : [],
   ]);
-  return { items, hasMore, units, categories, taxCodes };
+  return { items, hasMore, units, categories, taxCodes, suppliers };
 }
 
 /** The API checks the fields. The name is also shown once saved. */
@@ -251,6 +255,7 @@ const editable = (item: Item) => ({
   taxCodeId: item.taxCodeId,
   reorderPoint: item.reorderPoint,
   reorderQty: item.reorderQty,
+  preferredSupplierId: item.preferredSupplierId,
   active: item.active,
   version: item.version,
 });
@@ -261,11 +266,12 @@ function ItemForm(props: {
   units: Named[];
   categories: Named[];
   taxCodes: TaxCode[];
+  suppliers: Named[];
   busy: boolean;
   onSave: (body: ItemBody) => void;
   onCancel: () => void;
 }) {
-  const { item, units, categories, taxCodes, busy, onSave, onCancel } = props;
+  const { item, units, categories, taxCodes, suppliers, busy, onSave, onCancel } = props;
   const [kind, setKind] = useState<ItemKind>(item?.kind ?? 'stock');
   const quantity = { inputMode: 'decimal', pattern: AMOUNT_PATTERN, title: AMOUNT_TITLE } as const;
   return (
@@ -289,6 +295,7 @@ function ItemForm(props: {
           taxCodeId: text(form, 'taxCodeId'),
           reorderPoint: amount('reorderPoint'),
           reorderQty: amount('reorderQty'),
+          preferredSupplierId: optional('preferredSupplierId'),
           ...(item ? { active: item.active, version: item.version } : { kind }),
         });
       }}
@@ -347,6 +354,13 @@ function ItemForm(props: {
           <NameOptions records={choices(categories, item?.categoryId)} />
         </select>
       </label>
+      <label>
+        Preferred supplier
+        <select name="preferredSupplierId" defaultValue={item?.preferredSupplierId ?? ''}>
+          <option value="">None</option>
+          <NameOptions records={choices(suppliers, item?.preferredSupplierId)} />
+        </select>
+      </label>
       {kind === 'stock' && (
         <>
           <label>
@@ -378,7 +392,7 @@ export function Items() {
   const canEdit = can(tenant.role, 'manage_operations');
   const [q, setQ] = useState('');
   const [count, setCount] = useState(PAGE);
-  const load = useMemo(() => () => loadItems(q, count), [q, count]);
+  const load = useMemo(() => () => loadItems(q, count, canEdit), [q, count, canEdit]);
   const { busy, error, notice, data, change } = useRecords(load);
   const [editing, setEditing] = useState<Item | null>(null);
   // Changes after each save, which empties the form.
@@ -411,6 +425,7 @@ export function Items() {
             units={data.units}
             categories={data.categories}
             taxCodes={data.taxCodes}
+            suppliers={data.suppliers}
             busy={busy}
             onSave={(body) => { save(editing, body, startOver); }}
             onCancel={startOver}

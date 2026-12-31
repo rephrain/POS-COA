@@ -7,3 +7,4 @@ export * from './money.ts';
 export * from './entries.ts';
 export * from './tax.ts';
 export * from './catalog.ts';
+export * from './partners.ts';

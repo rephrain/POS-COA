@@ -11,6 +11,7 @@ import {
   ResetPassword,
   SignUp,
 } from './email-links.tsx';
+import { Customers, Suppliers } from './partners.tsx';
 import { SessionGate, useSession } from './session.tsx';
 import { Users } from './users.tsx';
 
@@ -22,6 +23,12 @@ function Layout() {
       <header>
         <Link to="/" className="brand">{tenant.name}</Link>
         <Link to="/items">Items</Link>
+        {can(tenant.role, 'view_operations') && (
+          <>
+            <Link to="/customers">Customers</Link>
+            <Link to="/suppliers">Suppliers</Link>
+          </>
+        )}
         {can(tenant.role, 'manage_operations') && (
           <>
             <Link to="/units">Units and categories</Link>
@@ -82,6 +89,8 @@ export function App() {
       <Route element={<SessionGate><Layout /></SessionGate>}>
         <Route index element={<Home />} />
         <Route path="items" element={<Items />} />
+        <Route path="customers" element={<Customers />} />
+        <Route path="suppliers" element={<Suppliers />} />
         <Route path="units" element={<UnitsAndCategories />} />
         <Route path="warehouses" element={<Warehouses />} />
         <Route path="money-entries" element={<MoneyEntries />} />

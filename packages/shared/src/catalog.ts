@@ -23,15 +23,16 @@ export const updateRegisterSchema = createRegisterSchema.extend(editSchema);
 export const itemKindSchema = z.enum(['stock', 'service', 'non_stock']);
 export type ItemKind = z.infer<typeof itemKindSchema>;
 
-const code = (max: number) =>
+/** A short code without spaces, such as a SKU. */
+export const codeWithin = (max: number) =>
   z
     .string()
     .trim()
     .regex(new RegExp(`^[!-~]{1,${max}}$`), `Use up to ${max} letters, digits or signs, without spaces`);
 
 const itemFields = {
-  sku: code(40),
-  barcode: code(64).nullable(),
+  sku: codeWithin(40),
+  barcode: codeWithin(64).nullable(),
   name: nameSchema,
   unitId: z.uuid().nullable(),
   categoryId: z.uuid().nullable(),
@@ -41,6 +42,7 @@ const itemFields = {
   /** Stock items only: at or below this quantity, order `reorderQty` more. */
   reorderPoint: nonNegativeDecimalString.nullable(),
   reorderQty: positiveDecimalString.nullable(),
+  preferredSupplierId: z.uuid().nullable(),
 };
 export const createItemSchema = z.object({ ...itemFields, kind: itemKindSchema });
 /** The kind is fixed once created. */
@@ -57,6 +59,7 @@ export const itemSchema = z.object({
   taxCodeId: z.uuid(),
   reorderPoint: z.string().nullable(),
   reorderQty: z.string().nullable(),
+  preferredSupplierId: z.uuid().nullable(),
   ...editSchema,
 });
 export type Item = z.infer<typeof itemSchema>;

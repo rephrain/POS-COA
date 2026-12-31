@@ -87,6 +87,20 @@ export const registers = pgTable('registers', {
   warehouseId: uuid('warehouse_id').notNull(),
 });
 
+const partner = {
+  ...masterData,
+  code: text().notNull(),
+  phone: text(),
+  email: text(),
+  taxNumber: text('tax_number'),
+  paymentTermsDays: integer('payment_terms_days').notNull().default(0),
+};
+export const suppliers = pgTable('suppliers', partner);
+export const customers = pgTable('customers', {
+  ...partner,
+  creditLimit: numeric('credit_limit', { precision: 19, scale: 4 }),
+});
+
 export const items = pgTable('items', {
   ...masterData,
   sku: text().notNull(),
@@ -98,6 +112,7 @@ export const items = pgTable('items', {
   taxCodeId: uuid('tax_code_id').notNull(),
   reorderPoint: numeric('reorder_point', { precision: 19, scale: 4 }),
   reorderQty: numeric('reorder_qty', { precision: 19, scale: 4 }),
+  preferredSupplierId: uuid('preferred_supplier_id'),
 });
 
 export const periods = pgTable('periods', {

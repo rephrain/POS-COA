@@ -28,7 +28,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 ## Phase 3: Catalog and inventory
 
 - [x] T15 Items, services, units, warehouses, registers; extend provisioning
-- [ ] T16 Customers and suppliers
+- [x] T16 Customers and suppliers
 - [ ] T17 Stock ledger and average costing
 - [ ] T18 Counts, adjustments, transfers
 - [ ] T19 CSV import and opening stock, cash and bank
@@ -93,7 +93,6 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T12**: a sale's revenue and cost lines go into one entry. A reversal is stored as `<type>_reversal` with the same source ID, so an event can be reversed only once.
 - **T12**: chosen accounts are checked. Money must move through Cash, Bank or Clearing or their sub-accounts, as each rule allows. Expenses may use Operating Expenses, its sub-accounts, or an expense account the tenant added.
 - **T12, for the accountant**: the expected journal lines for each row of the posting table are in `apps/api/test/posting-rules.test.ts`.
-- **T11, for T16**: add `customer_id` and `supplier_id` to `journal_lines` together with their foreign keys.
 - **T11, for T17**: use `forbid_change()` on stock movements.
 - **T11, for T35**: triggers stop even the table owner from deleting journals. Deleting a tenant needs a reviewed way around them.
 - **T13**: signup first sends a link to the email address (valid 1 day), then creates the company from it. Otherwise someone could register another person's address and receive their later invitations. Endpoints added: `/signup/lookup` and `/signup/complete`.
@@ -121,10 +120,12 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **PPN, for the tax adviser**: the base is rounded before the tax is worked out, and per line. Confirm this matches the tax invoice.
 - **T15**: signup also creates a main warehouse and a first register, and migration `0013` adds them to existing companies.
 - **T15**: an item's kind is fixed once created. Unit and category are optional; a tax code is required. SKUs differ by more than case, and barcodes are unique, also among inactive items.
-- **T15, for T16**: `preferred_supplier_id` is not on `items` yet. Add it with the suppliers table and its foreign key.
 - **T15, for T17**: refuse to deactivate a warehouse that still has stock. Now only an active register blocks it.
 - **T15, for T24**: an item can still have a tax code that was deactivated. Decide whether selling it is refused or only warned about.
 - **T15, for T25**: the barcode of one item can equal the SKU of another. A scan should look for a barcode first.
 - **T15, for T27**: a register can move to another warehouse. Refuse that while it has an open shift.
+- **T16**: customers and suppliers have a code that is unique per company, ignoring case. Cashiers cannot read them, as the permission table says. T30 must decide how a cashier picks the customer of a credit sale.
+- **T16, for T30**: a credit limit of null means no limit, and 0 means no credit. Payment terms count days from the invoice date; 0 means due at once.
+- **T16, for T20 to T30**: pass `customerId` or `supplierId` to `post`, and the receivable or payable lines carry it. Reversals copy it. It is optional in the engine, so each document must have its own test that it is set.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

@@ -635,10 +635,25 @@ const coffee = named('Kopi', {
   taxCodeId: noTax.id,
   reorderPoint: '5.0000',
   reorderQty: null,
+  preferredSupplierId: null,
+});
+
+const jaya = named('PT Jaya', {
+  code: 'S1',
+  phone: null,
+  email: null,
+  taxNumber: null,
+  paymentTermsDays: 14,
 });
 
 test('adds an item, then deactivates it', async () => {
-  const lists = (...items: object[]) => [list(...items), list(pcs), list(), list(noTax)];
+  const lists = (...items: object[]) => [
+    list(...items),
+    list(pcs),
+    list(),
+    list(noTax),
+    list(jaya),
+  ];
   const off = { ...coffee, active: false, version: 2 };
   const fetch = open(
     '/items',
@@ -658,6 +673,7 @@ test('adds an item, then deactivates it', async () => {
   type('Price', '20000');
   type('Unit', pcs.id);
   type('Reorder at', '5');
+  type('Preferred supplier', jaya.id);
   await click('Add item');
   expect(await screen.findByText('20,000 / pcs')).toBeTruthy();
   await click('Deactivate Kopi');
@@ -671,15 +687,16 @@ test('adds an item, then deactivates it', async () => {
     categoryId: null,
     price: '20000',
     taxCodeId: noTax.id,
+    preferredSupplierId: jaya.id,
   };
   expect(requests(fetch).map(({ body }) => body)).toEqual([
     { ...fields, reorderPoint: '5', reorderQty: null, kind: 'stock' },
-    { ...fields, reorderPoint: '5.0000', reorderQty: null, active: false, version: 1 },
+    { ...fields, reorderPoint: '5.0000', reorderQty: null, preferredSupplierId: null, active: false, version: 1 },
   ]);
 });
 
 test('a service has no reorder fields, and searching asks the server', async () => {
-  const lists = (...items: object[]) => [list(...items), list(), list(), list(noTax)];
+  const lists = (...items: object[]) => [list(...items), list(), list(), list(noTax), list()];
   const fetch = open('/items', Response.json(ready), ...lists(), ...lists(coffee));
   await screen.findByLabelText('Reorder at');
   type('Kind', 'service');
@@ -687,7 +704,7 @@ test('a service has no reorder fields, and searching asks the server', async () 
   type('Find by name, SKU or barcode', 'kopi & teh');
   await click('Find');
   expect(await screen.findByText('20,000')).toBeTruthy();
-  expect(fetch.mock.calls[5]?.[0]).toBe('/api/v1/items?q=kopi%20%26%20teh&limit=50');
+  expect(fetch.mock.calls[6]?.[0]).toBe('/api/v1/items?q=kopi%20%26%20teh&limit=50');
 });
 
 test('a cashier sees items but cannot change them', async () => {
@@ -719,4 +736,60 @@ test('moves a register to another warehouse', async () => {
   expect(await screen.findByText('Saved Register 1')).toBeTruthy();
   const body = { name: 'Register 1', warehouseId: second.id, active: true, version: 1 };
   expect(requests(fetch)[0]?.body).toEqual(body);
+});
+
+test('adds a customer, edits the credit limit and deactivates them', async () => {
+  const budi = { ...jaya, name: 'Budi', code: 'C1', creditLimit: '5000000.0000', paymentTermsDays: 0 };
+  const strict = { ...budi, creditLimit: '0.0000', version: 2 };
+  const off = { ...strict, active: false, version: 3 };
+  const fetch = open(
+    '/customers',
+    Response.json(ready),
+    list(),
+    Response.json(budi, { status: 201 }),
+    list(budi),
+    Response.json(strict),
+    list(strict),
+    Response.json(off),
+    list(off),
+  );
+  await screen.findByText('There are no customers yet.');
+  type('Code', 'C1');
+  type('Name', 'Budi');
+  type('Credit limit', '5000000');
+  await click('Add customer');
+  expect(await screen.findByText('pays at once, credit up to 5,000,000')).toBeTruthy();
+  await click('Edit Budi');
+  expect(screen.getByLabelText<HTMLInputElement>('Credit limit').value).toBe('5000000');
+  type('Credit limit', '0');
+  await click('Save customer');
+  expect(await screen.findByText('pays at once, no credit')).toBeTruthy();
+  await click('Deactivate Budi');
+  expect(await screen.findByText('pays at once, no credit, inactive')).toBeTruthy();
+
+  const fields = {
+    code: 'C1',
+    name: 'Budi',
+    phone: null,
+    email: null,
+    taxNumber: null,
+    paymentTermsDays: 0,
+  };
+  expect(requests(fetch).map(({ body }) => body)).toEqual([
+    { ...fields, creditLimit: '5000000' },
+    { ...fields, creditLimit: '0', active: true, version: 1 },
+    { ...fields, creditLimit: '0', active: false, version: 2 },
+  ]);
+});
+
+test('suppliers have no credit limit, and an accountant only looks', async () => {
+  const tenant = { ...shop, role: 'accountant' as const };
+  open('/suppliers', Response.json({ ...ready, tenant }), list(jaya));
+  expect(await screen.findByText('14 days to pay')).toBeTruthy();
+  expect(screen.queryByLabelText('Code')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Edit PT Jaya' })).toBeNull();
+  cleanup();
+  open('/suppliers', Response.json(ready), list(jaya));
+  expect(await screen.findByLabelText('Days to pay')).toBeTruthy();
+  expect(screen.queryByLabelText('Credit limit')).toBeNull();
 });

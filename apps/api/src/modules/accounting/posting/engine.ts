@@ -17,6 +17,14 @@ interface ResolvedLine {
   accountId: string;
   debit: Decimal;
   credit: Decimal;
+  customerId?: string | null | undefined;
+  supplierId?: string | null | undefined;
+}
+
+/** Whose receivable or payable the event changes. */
+interface Partner {
+  customerId?: string;
+  supplierId?: string;
 }
 
 interface Entry {
@@ -35,6 +43,7 @@ async function prepare<T extends EventType>(
   auth: Auth,
   type: T,
   event: PostingEvents[T],
+  { customerId, supplierId }: Partner = {},
 ) {
   const settings = await loadTenantSettings(tx, auth.tenantId);
   const resolve = await accountResolver(tx);
@@ -43,7 +52,13 @@ async function prepare<T extends EventType>(
     if (debit.plus(credit).decimalPlaces() > settings.decimals) {
       throw new Error(`Amounts of ${type} must be rounded to ${settings.decimals} decimals`);
     }
-    return { accountId: resolve(target), debit, credit };
+    return {
+      accountId: resolve(target),
+      debit,
+      credit,
+      ...(target === 'AR' && { customerId }),
+      ...(target === 'AP' && { supplierId }),
+    };
   });
   return { settings, lines };
 }
@@ -68,9 +83,9 @@ export async function post<T extends EventType>(
   auth: Auth,
   type: T,
   event: PostingEvents[T],
-  source: { id: string; date?: string; memo?: string; number?: string },
+  source: { id: string; date?: string; memo?: string; number?: string } & Partner,
 ): Promise<string | null> {
-  const { settings, lines } = await prepare(tx, auth, type, event);
+  const { settings, lines } = await prepare(tx, auth, type, event, source);
   if (lines.length === 0) return null;
   return insertEntry(tx, auth, lines, {
     date: source.date ?? settings.today,
@@ -116,8 +131,10 @@ export async function reverse(
     insertEntry(
       tx,
       auth,
-      lines.map(({ accountId, debit, credit }) => ({
+      lines.map(({ accountId, debit, credit, customerId, supplierId }) => ({
         accountId,
+        customerId,
+        supplierId,
         debit: new Decimal(credit),
         credit: new Decimal(debit),
       })),
@@ -212,13 +229,15 @@ async function insertEntry(
     .returning({ id: journalEntries.id });
   if (!created) throw new Error('Journal entry was not created');
   await tx.insert(journalLines).values(
-    lines.map(({ accountId, debit, credit }, index) => ({
+    lines.map(({ accountId, debit, credit, customerId, supplierId }, index) => ({
       ...owned,
       entryId: created.id,
       lineNo: index + 1,
       accountId,
       debit: debit.toFixed(4),
       credit: credit.toFixed(4),
+      customerId,
+      supplierId,
     })),
   );
   return created.id;

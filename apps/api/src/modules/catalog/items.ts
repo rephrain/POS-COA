@@ -1,4 +1,13 @@
-import { categories, items, taxCodes, units, withTenant, type Database, type Transaction } from '@pos/db';
+import {
+  categories,
+  items,
+  suppliers,
+  taxCodes,
+  units,
+  withTenant,
+  type Database,
+  type Transaction,
+} from '@pos/db';
 import {
   API_PREFIX,
   createItemSchema,
@@ -36,10 +45,11 @@ const fieldsOf = (item: Item) => ({
   taxCodeId: item.taxCodeId,
   reorderPoint: item.reorderPoint,
   reorderQty: item.reorderQty,
+  preferredSupplierId: item.preferredSupplierId,
   active: item.active,
 });
 
-/** An item may keep a unit, category or tax code that was deactivated, but not take one. */
+/** An item may keep a unit or other record that was deactivated, but not take one. */
 async function assertValid(
   tx: Transaction,
   auth: Auth,
@@ -61,6 +71,9 @@ async function assertValid(
   }
   if (item.taxCodeId !== before?.taxCodeId) {
     await assertUsable(tx, taxCodes, item.taxCodeId, 'tax code');
+  }
+  if (item.preferredSupplierId && item.preferredSupplierId !== before?.preferredSupplierId) {
+    await assertUsable(tx, suppliers, item.preferredSupplierId, 'supplier');
   }
 }
 

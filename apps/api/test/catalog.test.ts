@@ -63,6 +63,7 @@ const fields = (change: object = {}) => ({
   taxCodeId,
   reorderPoint: '5',
   reorderQty: '20.5',
+  preferredSupplierId: null,
   ...change,
 });
 const addItem = (change: object = {}) => created<Item>('/items', fields(change));

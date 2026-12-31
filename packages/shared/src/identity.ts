@@ -36,7 +36,7 @@ export const sessionSchema = z.object({
 });
 export type SessionState = z.infer<typeof sessionSchema>;
 
-const emailSchema = loginSchema.shape.email;
+export const emailSchema = loginSchema.shape.email;
 export const newPasswordSchema = z.string().min(12, 'Use at least 12 characters').max(200);
 const linkTokenSchema = z.string().min(1).max(200);
 
