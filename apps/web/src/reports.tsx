@@ -2,24 +2,43 @@ import {
   balanceSheetSchema,
   ledgerSchema,
   profitAndLossSchema,
+  reportTableSchema,
   trialBalanceSchema,
+  API_PREFIX,
   type Account,
   type Ledger,
+  type ReportTable,
   type ReportSection,
 } from '@pos/shared';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { capitalize, loadAccounts, text } from './accounting-setup.tsx';
 import { api } from './api.ts';
 import { showAmount, showDate, today } from './entries.tsx';
 import { useRecords } from './records.ts';
 
 const PAGE = 200;
+/** Reports that the server gives as a table. The others have a layout of their own. */
+const TABLES: Record<string, { title: string; hasFrom: boolean; about: string }> = {
+  'cash-flow': { title: 'Cash flow', hasFrom: true, about: 'Money that went in and out of cash and bank accounts. Card and QR sales count when they are settled.' },
+  journal: { title: 'Journal', hasFrom: true, about: 'Every line that was posted, the oldest first.' },
+  'receivables-aging': { title: 'Customers owe', hasFrom: false, about: 'Unpaid invoices, by how late they were on that day.' },
+  'payables-aging': { title: 'Owed to suppliers', hasFrom: false, about: 'Unpaid bills, by how late they were on that day. Unused credit lowers the total.' },
+  'stock-valuation': { title: 'Stock value', hasFrom: false, about: 'Quantity and value of every item, over all warehouses.' },
+  'sales-summary': { title: 'Sales by item', hasFrom: true, about: 'Sales before tax, less discounts and returns. A voided sale is taken off on the day it was voided.' },
+  'purchase-summary': { title: 'Purchases by supplier', hasFrom: true, about: 'Bills and purchases that were paid at once, less returns.' },
+  'tax-summary': { title: 'Tax', hasFrom: true, about: 'Tax on sales, and tax on purchases that can be credited.' },
+  'stock-card': { title: 'Stock card', hasFrom: true, about: 'Every movement of the item in all warehouses.' },
+};
 const REPORTS = [
   ['/reports/profit-and-loss', 'Profit and loss'],
   ['/reports/balance-sheet', 'Balance sheet'],
   ['/reports/trial-balance', 'Trial balance'],
   ['/reports/ledger', 'General ledger'],
+  ...Object.entries(TABLES)
+    // It needs an item, so it is reached from the stock value.
+    .filter(([name]) => name !== 'stock-card')
+    .map(([name, { title }]) => [`/reports/${name}`, title] as const),
 ] as const;
 
 /** The days of a report are in the address, so going back shows the same report again. */
@@ -73,6 +92,10 @@ function Days(props: { from?: string; to: string; onShow: (form: FormData) => vo
   );
 }
 
+const Export = ({ path }: { path: string }) => (
+  <p><a href={`${API_PREFIX}${path}&format=csv`} download>Download as CSV</a></p>
+);
+
 /** Loads one report. Key it by its path, so an old report never stands under new dates. */
 function Report<T>(props: { load: () => Promise<T>; children: (data: T) => ReactNode }) {
   const { error, data } = useRecords(props.load);
@@ -110,6 +133,7 @@ export function ProfitAndLossReport() {
   return (
     <Frame title="Profit and loss">
       <Days from={from} to={to} onShow={(form) => { setParams({ from: text(form, 'from'), to: text(form, 'to') }); }} />
+      <Export path={path} />
       <Report key={path} load={load}>
         {({ netSales, costOfSales, grossProfit, otherIncome, expenses, netProfit }) => (
           <table className="lines report">
@@ -138,6 +162,7 @@ export function BalanceSheetReport() {
   return (
     <Frame title="Balance sheet">
       <Days to={to} onShow={(form) => { setParams({ to: text(form, 'to') }); }} />
+      <Export path={path} />
       <Report key={path} load={load}>
         {(sheet) => (
           <table className="lines report">
@@ -179,6 +204,7 @@ export function TrialBalanceReport() {
   return (
     <Frame title="Trial balance">
       <Days to={to} onShow={(form) => { setParams({ to: text(form, 'to') }); }} />
+      <Export path={path} />
       <Report key={path} load={load}>
         {({ accounts, debit, credit }) => (
           <div className="scroll">
@@ -272,6 +298,7 @@ function LedgerChoice({ accounts }: { accounts: Account[] }) {
           </select>
         </label>
       </Days>
+      <Export path={path} />
       <LedgerTable key={path} path={path} from={from} />
     </>
   );
@@ -281,3 +308,92 @@ export const LedgerReport = () => (
     <Report load={loadAccounts}>{(accounts) => <LedgerChoice accounts={accounts} />}</Report>
   </Frame>
 );
+
+// --- Reports as tables
+
+function Check({ name, report, ledger }: ReportTable['checks'][number]) {
+  return report === ledger
+    ? <p>The same as in the ledger: {name} {showAmount(ledger)}.</p>
+    : (
+      <p role="alert">
+        {name} is {showAmount(ledger)} in the ledger, but {showAmount(report)} here. This is a mistake in the app, not
+        in your books. Please report it.
+      </p>
+    );
+}
+
+function TableRows({ table, from, to }: { table: ReportTable; from: string; to: string }) {
+  const { columns, rows } = table;
+  const show = (cell: string | null, type: ReportTable['columns'][number]['type']) =>
+    cell && (type === 'number' ? showAmount(cell) : type === 'date' ? showDate(cell) : cell);
+  return (
+    <div className="scroll">
+      <table className="lines table">
+        <thead>
+          <tr>{columns.map(({ name, type }) => <th key={name} className={type}>{name}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map(({ kind, cells, itemId }, index) => (
+            <tr key={index} className={kind === 'total' ? 'sum' : kind === 'heading' ? 'head' : undefined}>
+              {cells.map((cell, at) => (
+                <td key={at} className={columns[at]?.type}>
+                  {itemId && at === 0 ? (
+                    <Link to={`/reports/stock-card?${new URLSearchParams({ itemId, from, to }).toString()}`}>{cell}</Link>
+                  ) : show(cell, columns[at]?.type ?? 'text')}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function TableReport({ path, from, to }: { path: string; from: string; to: string }) {
+  const [pages, setPages] = useState(1);
+  const load = useMemo(() => async () => {
+    let table = await api(path, reportTableSchema);
+    for (let page = 1; page < pages && table.nextCursor; page += 1) {
+      const next: ReportTable = await api(`${path}&cursor=${table.nextCursor}`, reportTableSchema);
+      table = { ...next, rows: [...table.rows, ...next.rows] };
+    }
+    return table;
+  }, [path, pages]);
+  const { busy, error, data } = useRecords(load);
+  if (error) return <p role="alert">{error}</p>;
+  if (!data) return <p aria-busy>Loading…</p>;
+  return (
+    <>
+      {data.subject && <h2>{data.subject}</h2>}
+      {data.rows.length === 0 ? <p>Nothing was posted on these days.</p> : <TableRows table={data} from={from} to={to} />}
+      {data.nextCursor && (
+        <button type="button" disabled={busy} onClick={() => { setPages(pages + 1); }}>Show more</button>
+      )}
+      {data.checks.map((check) => <Check key={check.name} {...check} />)}
+    </>
+  );
+}
+
+export function OtherReport() {
+  const { name = '' } = useParams();
+  const report = TABLES[name];
+  const { from, to, params, setParams } = useDays(`${today().slice(0, 7)}-01`);
+  const itemId = params.get('itemId');
+  if (!report) return <Navigate to="/reports/profit-and-loss" replace />;
+  const { title, hasFrom, about } = report;
+  const fixed = itemId ? { itemId } : {};
+  const path = `/reports/${name}?${new URLSearchParams({ ...fixed, ...(hasFrom && { from }), to }).toString()}`;
+  return (
+    <Frame title={title}>
+      <p>{about}</p>
+      <Days
+        {...(hasFrom && { from })}
+        to={to}
+        onShow={(form) => { setParams({ ...fixed, ...(hasFrom && { from: text(form, 'from') }), to: text(form, 'to') }); }}
+      />
+      <Export path={path} />
+      <TableReport key={path} path={path} from={hasFrom ? from : `${to.slice(0, 4)}-01-01`} to={to} />
+    </Frame>
+  );
+}

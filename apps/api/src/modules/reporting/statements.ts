@@ -25,15 +25,18 @@ interface Balance extends Record<string, unknown> {
   recent: string;
 }
 
+/** A recursive CTE: the role of each account, or of the nearest one above it with a role. */
+export const ROLES = sql`roles (id, role) AS (
+  SELECT account_id, role FROM account_roles
+  UNION ALL
+  SELECT a.id, roles.role FROM accounts a JOIN roles ON a.parent_id = roles.id
+  WHERE NOT EXISTS (SELECT FROM account_roles r WHERE r.account_id = a.id)
+)`;
+
 /** Balances of the lines that match, by account code, without accounts that had none. */
 async function loadBalances(tx: Transaction, where: SQL, recentFrom: string): Promise<Balance[]> {
   const { rows } = await tx.execute<Balance>(sql`
-    WITH RECURSIVE roles (id, role) AS (
-      SELECT account_id, role FROM account_roles
-      UNION ALL
-      SELECT a.id, roles.role FROM accounts a JOIN roles ON a.parent_id = roles.id
-      WHERE NOT EXISTS (SELECT FROM account_roles r WHERE r.account_id = a.id)
-    ), sums AS (
+    WITH RECURSIVE ${ROLES}, sums AS (
       SELECT l.account_id, sum(l.debit - l.credit) AS amount,
         coalesce(sum(l.debit - l.credit) FILTER (WHERE e.entry_date >= ${recentFrom}), 0) AS recent
       FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id

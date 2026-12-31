@@ -9,6 +9,7 @@ import {
   type SupplierBill,
   type SupplierPayment,
   type Unbilled,
+  type ReportTable,
 } from '@pos/shared';
 import { sql } from 'drizzle-orm';
 import * as fc from 'fast-check';
@@ -16,7 +17,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Auth } from '../src/app.ts';
 import { createAccountingSetup } from '../src/modules/accounting/template.ts';
 import { moveStock } from '../src/modules/inventory/stock.ts';
-import { createApp } from './helpers.ts';
+import { checkReports, createApp } from './helpers.ts';
 
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
 let app: Awaited<ReturnType<typeof createApp>>;
@@ -578,6 +579,28 @@ const START = (['bill', 'pay', 'return', 'bill', 'receive', 'unbilled'] as const
   pick: 0,
 }));
 
+test('reports split a bill and its return by tax code and supplier', async () => {
+  await register('2000-01-01');
+  const [kopi, other] = [await addItem(), await addItem()];
+  const { line } = await receive({ [kopi]: ['10', '1000'], [other]: ['4', '500'] });
+  const [taxed, free] = [line(kopi), line(other)];
+  const day = await today();
+  const { id } = await bill({}, {
+    lines: [...withTax({ [taxed]: ['10', '1000'] }), { receiptLineId: free, qty: '4', price: '500', taxCodeId: noTax }],
+  });
+  await sendBack(id, { [taxed]: ['3'], [free]: ['1'] });
+  const rows = async (name: string) =>
+    (await ok<ReportTable>(send('GET', `reports/${name}?from=${day}&to=${day}`))).rows.map(({ cells }) =>
+      cells.slice(2).map((cell) => cell && new Decimal(cell).toFixed()),
+    );
+  // Bought for 10,000 with 1,100 tax and 2,000 without. Back went 3,000 with 330 and 500 without.
+  expect((await rows('purchase-summary'))[0]).toEqual(['12000', '3500', '770', '9270']);
+  const purchases = (await rows('tax-summary')).slice(3, 5);
+  expect(purchases).toHaveLength(2);
+  expect(purchases).toEqual(expect.arrayContaining([['7000', '770'], ['1500', '0']]));
+  await checkReports((path) => send('GET', path), [day]);
+});
+
 test('random purchases: AP equals open bills less credits, whatever happens', async () => {
   await register('2020-01-01');
   const seen = new Map<string, number>();
@@ -656,6 +679,7 @@ test('random purchases: AP equals open bills less credits, whatever happens', as
         // With everything billed or sent back, nothing may stay behind.
         if ((await unbilled()).length === 0) expect((await change('GRNI')).toFixed()).toBe('0');
       }
+      await checkReports((path) => send('GET', path), [await today()]);
     }),
     { numRuns: 15 },
   );

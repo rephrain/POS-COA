@@ -382,3 +382,18 @@ button.primary {
   width: 9rem;
   text-align: end;
 }
+.lines.table :is(th, td):is(.text, .date) {
+  width: auto;
+  text-align: start;
+}
+.lines.table :is(th, td).date,
+.lines.table td.number {
+  white-space: nowrap;
+}
+.lines.table :is(th, td).number {
+  width: 7rem;
+}
+.lines.table .head > * {
+  padding-top: 0.75rem;
+  font-weight: 600;
+}

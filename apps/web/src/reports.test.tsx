@@ -1,4 +1,4 @@
-import type { BalanceSheet, Ledger, ProfitAndLoss, Role, SessionState, TrialBalance } from '@pos/shared';
+import type { BalanceSheet, Ledger, ProfitAndLoss, ReportTable, Role, SessionState, TrialBalance } from '@pos/shared';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -144,4 +144,60 @@ test('managers and cashiers have no reports in the menu', async () => {
   openWith('manager', '/');
   await screen.findByRole('link', { name: 'Sales' });
   expect(screen.queryByRole('link', { name: 'Reports' })).toBeNull();
+});
+
+const table = (change: Partial<ReportTable> = {}): ReportTable => ({
+  subject: null,
+  columns: [{ name: 'SKU', type: 'text' }, { name: 'Moved', type: 'date' }, { name: 'Value', type: 'number' }],
+  rows: [
+    { kind: 'line', cells: ['K-1', '2026-05-01', '36000.0000'], itemId: sales },
+    { kind: 'total', cells: ['Total', null, '-36000.0000'] },
+  ],
+  checks: [{ name: 'Inventory', report: '36000.0000', ledger: '36000.0000' }],
+  nextCursor: null,
+  ...change,
+});
+
+test('a table report shows its cells by type, agrees with the ledger, and leads to the stock card', async () => {
+  answers['/reports/stock-valuation'] = () => Response.json(table());
+  answers['/reports/stock-card'] = (query) => Response.json(table({
+    subject: 'K-1 Kopi', checks: [], ...(query.get('cursor') ? {} : { nextCursor: cash }),
+  }));
+  openWith('accountant', '/reports/stock-valuation?to=2026-12-31');
+  expect(await rowOf('K-1')).toBe('K-1May 1, 202636,000');
+  expect(await rowOf('Total')).toBe('Total-36,000');
+  expect(screen.getByText('The same as in the ledger: Inventory 36,000.')).toBeTruthy();
+  expect(screen.queryByLabelText('From')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Download as CSV' }).getAttribute('href')).toBe(
+    '/api/v1/reports/stock-valuation?to=2026-12-31&format=csv',
+  );
+  fireEvent.click(screen.getByRole('link', { name: 'K-1' }));
+  expect(await screen.findByRole('heading', { name: 'K-1 Kopi' })).toBeTruthy();
+  expect(asked.at(-1)).toBe(`/reports/stock-card?itemId=${sales}&from=2026-01-01&to=2026-12-31`);
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  await waitFor(() => { expect(screen.getAllByText('K-1')).toHaveLength(2); });
+  // Other days are of the same item.
+  type('From', '2026-06-01');
+  fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+  await waitFor(() => { expect(asked.at(-1)).toBe(`/reports/stock-card?itemId=${sales}&from=2026-06-01&to=2026-12-31`); });
+});
+
+test('a difference with the ledger is shown as a mistake', async () => {
+  answers['/reports/receivables-aging'] = () =>
+    Response.json(table({ checks: [{ name: 'Accounts Receivable', report: '5.0000', ledger: '7.0000' }] }));
+  openWith('owner', '/reports/receivables-aging');
+  expect((await screen.findByRole('alert')).textContent).toContain('Accounts Receivable is 7 in the ledger, but 5 here.');
+});
+
+test('every report is in the list, and an unknown one leads to the first', async () => {
+  answers['/reports/journal'] = () => Response.json(table({ rows: [], checks: [] }));
+  openWith('owner', '/reports/nothing');
+  await screen.findByText('Net profit');
+  const names = [...screen.getByRole('navigation', { name: 'Reports' }).children].map(({ textContent }) => textContent);
+  expect(names).toEqual([
+    'Profit and loss', 'Balance sheet', 'Trial balance', 'General ledger', 'Cash flow', 'Journal', 'Customers owe',
+    'Owed to suppliers', 'Stock value', 'Sales by item', 'Purchases by supplier', 'Tax',
+  ]);
+  fireEvent.click(screen.getByRole('link', { name: 'Journal' }));
+  expect(await screen.findByText('Nothing was posted on these days.')).toBeTruthy();
 });

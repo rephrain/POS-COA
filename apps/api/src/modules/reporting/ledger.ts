@@ -1,15 +1,22 @@
 import { accounts, type Transaction } from '@pos/db';
-import type { Ledger, ledgerQuerySchema } from '@pos/shared';
+import type { Ledger } from '@pos/shared';
 import { eq, sql } from 'drizzle-orm';
-import type { z } from 'zod';
 import { AppError } from '../../errors.ts';
 import { toPage } from '../../list.ts';
+
+/** Part of a list of lines, the oldest first. */
+export interface Page {
+  from: string;
+  to: string;
+  cursor?: string | undefined;
+  limit: number;
+}
 
 type Totals = Pick<Ledger, 'opening' | 'debit' | 'credit' | 'closing' | 'items'>;
 
 export async function ledger(
   tx: Transaction,
-  { accountId, from, to, cursor, limit }: z.infer<typeof ledgerQuerySchema>,
+  { accountId, from, to, cursor, limit }: Page & { accountId: string },
 ): Promise<Ledger> {
   const [account] = await tx
     .select({ id: accounts.id, code: accounts.code, name: accounts.name, type: accounts.type })

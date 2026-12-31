@@ -1,8 +1,9 @@
 import type { Database } from '@pos/db';
 import { memberships, users } from '@pos/db/platform';
 import { createTenant } from '@pos/db/testing';
-import type { Role } from '@pos/shared';
+import { Decimal, type BalanceSheet, type ReportTable, type Role } from '@pos/shared';
 import { eq } from 'drizzle-orm';
+import { expect } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import type { Mailer } from '../src/mail.ts';
 import { hashPassword } from '../src/modules/identity/password.ts';
@@ -22,4 +23,32 @@ export async function createUser(db: Database, role: Role = 'cashier') {
   await db.update(users).set({ passwordHash }).where(eq(users.id, userId));
   await db.update(memberships).set({ role }).where(eq(memberships.userId, userId));
   return { tenantId, userId, email: `${userId}@example.com` };
+}
+
+/** Every report that adds up documents agrees with the ledger, on each day and over all of them. */
+export async function checkReports(
+  get: (path: string) => Promise<{ statusCode: number; body: string }>,
+  days: string[],
+  /** For tests that move stock without a journal entry. */
+  without: string[] = [],
+): Promise<void> {
+  const load = async <T>(path: string) => {
+    const response = await get(`reports/${path}`);
+    expect(response.statusCode, response.body).toBe(200);
+    return JSON.parse(response.body) as T;
+  };
+  const spans = [...days.map((day) => [day, day]), ['2000-01-01', '2099-12-31']];
+  for (const [from = '', to = ''] of spans) {
+    for (const name of ['receivables-aging', 'payables-aging', 'stock-valuation', 'sales-summary', 'purchase-summary', 'tax-summary']) {
+      const { checks } = await load<ReportTable>(`${name}?${name.endsWith('summary') ? `from=${from}&` : ''}to=${to}`);
+      expect(checks.length).toBeGreaterThan(0);
+      for (const { name: account, report, ledger } of checks) {
+        if (!without.includes(account)) expect(report, `${name} from ${from} to ${to}: ${account}`).toBe(ledger);
+      }
+    }
+    const { rows } = await load<ReportTable>(`cash-flow?from=${from}&to=${to}`);
+    const { assets } = await load<BalanceSheet>(`balance-sheet?to=${to}`);
+    const money = assets.accounts.filter(({ code }) => ['1100', '1110'].includes(code)).map(({ amount }) => amount);
+    expect(rows.at(-1)?.cells[1]).toBe(Decimal.sum(0, ...money).toFixed(4));
+  }
 }

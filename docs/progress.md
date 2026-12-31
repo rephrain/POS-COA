@@ -53,7 +53,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 ## Phase 6: Reports and automation
 
 - [x] T31 Ledger, trial balance, P&L, balance sheet
-- [ ] T32 Cash flow, aging, stock and summary reports, CSV
+- [x] T32 Cash flow, aging, stock and summary reports, CSV
 - [ ] T33 Tax settlement, year-end close, opening invoices and bills
 - [ ] T34 Reconciliation, reorder, period jobs and alerts
 
@@ -232,8 +232,18 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T30**: lock order: shift, sale, customer, then items and stock as before.
 - **T30, open**: ask the accountant whether a debt that is paid after its year was closed may be recovered by reversing the write-off, and how output tax on bad debts is treated. Bad debt now posts the whole open amount, including tax.
 - **T30, for T33**: `sales.is_opening` still has to be added.
-- **T31**: reports are in `modules/reporting`. They read journal lines only, with plain SQL, and store nothing. The server decides the layout, so the CSV of T32 can use the same functions. `format=csv` is not there yet.
+- **T31**: reports are in `modules/reporting`. They read journal lines only, with plain SQL, and store nothing. The server decides the layout, so the CSV of T32 can use the same functions.
 - **T31**: an account belongs to the group of its role, or of the nearest account above it with a role. Revenue without a sales role is other income, and expenses without a cost role are expenses. Interest and income tax are ordinary expenses, because their accounts have no role.
 - **T31**: Profit and Loss leaves out entries with `is_closing`; all other reports include them. T33 must set `is_closing` on the year-end entry and move revenue, expenses and drawings into Retained Earnings. `reports.test.ts` checks this with a hand-made closing entry.
 - **T31**: the year is the calendar year. The Balance Sheet shows results of earlier years separately until they are closed.
 - **T31**: ledger balances are positive on the normal side of the account type, so contra accounts are negative. Its lines and totals come from one statement.
+- **T32, spec changed**: nine more report names in `docs/spec.md`, each with `format=json` or `csv`. All need `view_reports`.
+- **T32**: aging, summaries and stock are added up from documents and movements, not from the journal, and each report compares itself with its control accounts in `checks`. The screen shows a difference as a mistake in the app. `checkReports` in `apps/api/test/helpers.ts` compares all of them; call it in tests of new documents.
+- **T32**: a document counts on its own date and its reversal on the date of the reversal, so undoing something later does not change a report of an earlier day. Only a document with an earlier date does.
+- **T32**: aging counts days past the due date, per partner. Credit with a supplier that no bill used yet has its own column.
+- **T32**: cash flow uses the direct method. Money between cash and bank accounts is no flow, card sales count once settled, and a manual journal is split over the accounts it was for. So loans and equipment are listed by account under Other.
+- **T32**: the summaries follow the documents. Journals typed in by hand and bad debts are not in them.
+- **T32**: stock movements always have the date of their journal entry. Keep that so, or the valuation of an earlier day no longer matches.
+- **T32**: a CSV has all lines, also of paged reports. It uses commas and decimal points, and text that a spreadsheet would run as a formula gets a leading quote.
+- **T32, open**: Excel with Indonesian settings expects semicolons and decimal commas, so it may need the import dialog.
+- **T32, for T33**: opening invoices and bills must be in the aging reports, but not in the sales, purchase and tax summaries. The checks there look only at the events of sales and purchases. Add tax settlement to `ACTIVITIES` if it gets a new event.

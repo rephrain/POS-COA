@@ -19,6 +19,7 @@ import {
   type Invoice,
   type ProfitAndLoss,
   type ReportSection,
+  type ReportTable,
   type TrialBalance,
   type MoneyEntry,
   type Role,
@@ -32,7 +33,7 @@ import * as fc from 'fast-check';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Auth } from '../src/app.ts';
 import { createAccountingSetup } from '../src/modules/accounting/template.ts';
-import { createApp } from './helpers.ts';
+import { checkReports, createApp } from './helpers.ts';
 
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
 let app: Awaited<ReturnType<typeof createApp>>;
@@ -229,6 +230,23 @@ async function checkReceivables(): Promise<void> {
   );
 }
 
+/** The rows of a report, with amounts as short as possible. */
+const rowsOf = async (path: string) => {
+  const { columns, rows } = await ok<ReportTable>(send('GET', `reports/${path}`));
+  return rows.map(({ cells }) =>
+    cells.map((cell, index) => (cell !== null && columns[index]?.type === 'number' ? plain(cell) : cell)),
+  );
+};
+const get = (path: string) => send('GET', path);
+/** Moves the company to a time zone where it is one or two days later than on day 1. */
+async function setDay(day: 1 | 2): Promise<void> {
+  const zone = day === 1 ? 'Etc/GMT+12' : 'Pacific/Kiritimati';
+  await query(`UPDATE tenants SET timezone = '${zone}' WHERE id = '${auth.tenantId}'`);
+  today = (await query<{ d: string }>(`SELECT (now() AT TIME ZONE '${zone}')::date::text AS d`))[0]?.d ?? '';
+}
+const later = async (days: number) =>
+  (await query<{ d: string }>(`SELECT ('${today}'::date + ${days})::text AS d`))[0]?.d ?? '';
+
 // --- The golden scenario of docs/plan.md, with the figures typed from there
 
 test('the full golden scenario', async () => {
@@ -332,6 +350,212 @@ test('the full golden scenario', async () => {
   expect(amounts(sheet.equity)).toEqual(['0']);
   expect([sheet.earlierEarnings, sheet.currentYearEarnings, sheet.totalEquity].map(plain)).toEqual(['0', '211905', '211905']);
   expect(plain(sheet.totalLiabilitiesAndEquity)).toBe('581500');
+
+  const days = `from=${today}&to=${today}`;
+  expect(await rowsOf(`cash-flow?${days}`)).toEqual([
+    ['Cash and bank at the start', '0'],
+    ['Business', null], ['Received from customers', '545500'], ['Cash from the business', '545500'],
+    ['Owner', null], ['Cash from the owner', '0'], ['Other', null], ['Other cash', '0'],
+    ['Change', '545500'], ['Cash and bank at the end', '545500'],
+  ]);
+  expect(await rowsOf(`receivables-aging?to=${today}`)).toEqual([[null, 'Total', '0', '0', '0', '0', '0', '0']]);
+  expect(await rowsOf(`payables-aging?to=${today}`)).toEqual([
+    ['S-1', 'PT Jaya', '320000', '0', '0', '0', '0', '0', '320000'],
+    [null, 'Total', '320000', '0', '0', '0', '0', '0', '320000'],
+  ]);
+  expect(await rowsOf(`stock-valuation?to=${today}`)).toEqual([
+    [kopi, 'Kopi', null, '3', '12000', '36000'], [null, 'Total', null, null, null, '36000'],
+  ]);
+  expect(await rowsOf(`sales-summary?${days}`)).toEqual([
+    [kopi, 'Kopi', '26', '1', '495950', '276000', '219950'],
+    [null, 'Total', null, null, '495950', '276000', '219950'],
+  ]);
+  expect(await rowsOf(`purchase-summary?${days}`)).toEqual([
+    ['S-1', 'PT Jaya', '340000', '20000', '0', '320000'], [null, 'Total', '340000', '20000', '0', '320000'],
+  ]);
+  expect(await rowsOf(`tax-summary?${days}`)).toEqual([
+    ['Sales', null, null, null], ['plus10', '10', '459950', '45995'], ['with10', '10', '36000', '3600'],
+    ['Output tax', null, '495950', '49595'],
+    ['Purchases with tax that can be credited', null, null, null], ['none', '0', '320000', '0'],
+    ['Input tax', null, '320000', '0'], ['Output tax less input tax', null, null, '49595'],
+  ]);
+  const card = await rowsOf(`stock-card?itemId=${kopi}&${days}`);
+  expect(card[0]).toEqual([today, 'Stock at the start', null, null, null, '0', '0']);
+  expect(card.at(-1)).toEqual([today, 'Sale', 'Toko', '-1', '-12000', '3', '36000']);
+  await checkReports(get, [today]);
+});
+
+// --- Reports on earlier days
+
+test('what is late moves through the columns of the aging report', async () => {
+  const ani = await addCustomer('Ani', { code: 'A-1', paymentTermsDays: 0 });
+  await lend('500', ani);
+  const sale = await lend('1000');
+  await receive({ [sale.id]: '100' });
+  const columnOf = async (days: number) => {
+    const [first, second] = await rowsOf(`receivables-aging?to=${await later(days)}`);
+    expect(first?.slice(0, 2)).toEqual(['A-1', 'Ani']);
+    expect(second?.slice(0, 2)).toEqual(['C-1', 'Budi']);
+    expect(second?.at(-1)).toBe('900');
+    return second?.indexOf('900', 2);
+  };
+  // Due after 30 days.
+  expect(await Promise.all([0, 30, 31, 60, 61, 90, 91, 120, 121].map(columnOf))).toEqual([2, 2, 3, 3, 4, 4, 5, 5, 6]);
+  expect(await rowsOf(`receivables-aging?to=${await later(-1)}`)).toHaveLength(1);
+});
+
+test('a report of an earlier day shows what was true then', async () => {
+  await setDay(1);
+  const first = today;
+  const kopi = await addItem(plus10, 'stock');
+  const supply = async <T>(path: string, body: object) => {
+    const draft = await ok<{ id: string; version: number }>(send('POST', path, body));
+    return ok<T>(send('POST', `${path}/${draft.id}/post`, { version: draft.version }));
+  };
+  await supply('goods-receipts', {
+    poId: null, supplierId: jaya, warehouseId: shop, note: null, lines: [{ itemId: kopi, qty: '10', cost: '1000' }],
+  });
+  const voided = await sell([[kopi, '1', '2000']], [], '2200');
+  const returned = await sell([[kopi, '2', '2000']], [], '4400');
+  const paid = await sell([[kopi, '1', '2000']], [], '2200');
+  const receipt = await receive({ [paid.id]: '2200' });
+  const early = await giveBack(returned, '1');
+  const lost = await writeOff(await lend('70'), '70');
+  const before = [await rowsOf(`receivables-aging?to=${first}`), await rowsOf(`sales-summary?from=${first}&to=${first}`)];
+  expect(before[0]?.at(-1)?.at(-1)).toBe('4400');
+
+  await setDay(2);
+  expect(today > first).toBe(true);
+  await ok(voidSale(voided));
+  await ok(undoReturn(early));
+  await ok(undo(receipt));
+  await ok(undoEntry(lost));
+  await giveBack(returned, '2');
+  // Entered today, but the bill has the date of the first day.
+  const { items: waiting } = await ok<{ items: Unbilled[] }>(send('GET', `supplier-bills/unbilled?supplierId=${jaya}`));
+  await supply('supplier-bills', {
+    supplierId: jaya, supplierRef: null, docDate: first, dueDate: null, taxCreditable: true, note: null,
+    lines: [{ receiptLineId: waiting[0]?.receiptLineId, qty: '10', price: '1000', taxCodeId: plus10 }],
+  });
+
+  expect(await rowsOf(`receivables-aging?to=${first}`)).toEqual(before[0]);
+  expect(await rowsOf(`sales-summary?from=${first}&to=${first}`)).toEqual(before[1]);
+  const [now] = await rowsOf(`receivables-aging?to=${today}`);
+  expect(now?.at(-1)).toBe('2270');
+  // The second day has only what was undone, less what came back.
+  expect((await rowsOf(`sales-summary?from=${today}&to=${today}`)).find(([, name]) => name === 'Kopi')?.slice(2, 5)).toEqual(['-1', '1', '-4000']);
+  await checkReports(get, [first, today]);
+});
+
+test('cash flow names every movement, and leaves out money that only changes place', async () => {
+  const accounts = await query<{ code: string; id: string }>('SELECT code, id FROM accounts');
+  const id = (code: string) => accounts.find((account) => account.code === code)?.id ?? '';
+  const enter = async (kind: string, amount: string, from: string | null, to: string | null) =>
+    ok(postEntry(await ok<MoneyEntry>(send('POST', 'money-entries', {
+      kind, docDate: today, amount, fromAccountId: from && id(from), toAccountId: to && id(to), note: null,
+    }))));
+  await enter('capital', '10000', null, '1100');
+  await enter('cash_transfer', '4000', '1100', '1110');
+  await enter('expense', '300', '1100', '6100');
+  await enter('drawings', '200', '1110', null);
+  await ok(send('POST', 'journals', { date: today, memo: null, lines: [
+    { accountId: id('1110'), debit: '4500', credit: '0' },
+    { accountId: id('7100'), debit: '500', credit: '0' },
+    { accountId: id('2300'), debit: '0', credit: '5000' },
+  ] }));
+  // Without cash, so it is no cash flow.
+  await ok(send('POST', 'journals', { date: today, memo: null, lines: [
+    { accountId: id('6500'), debit: '90', credit: '0' }, { accountId: id('1590'), debit: '0', credit: '90' },
+  ] }));
+  expect(await rowsOf(`cash-flow?from=${today}&to=${today}`)).toEqual([
+    ['Cash and bank at the start', '0'],
+    ['Business', null], ['Expenses', '-300'], ['Cash from the business', '-300'],
+    ['Owner', null], ['Put in by the owner', '10000'], ['Taken out by the owner', '-200'], ['Cash from the owner', '9800'],
+    ['Other', null], ['2300 Loans', '5000'], ['7100 Interest Expense', '-500'], ['Other cash', '4500'],
+    ['Change', '14000'], ['Cash and bank at the end', '14000'],
+  ]);
+  const next = await later(1);
+  const after = await rowsOf(`cash-flow?from=${next}&to=${next}`);
+  expect([after[0], after.at(-1)]).toEqual([['Cash and bank at the start', '14000'], ['Cash and bank at the end', '14000']]);
+});
+
+test('every report can be exported, whole and safe to open in a spreadsheet', async () => {
+  const kopi = await addItem();
+  await query(`UPDATE items SET name = '=1+1, "Kopi"', sku = 'K-1' WHERE id = '${kopi}'`);
+  await sell([[kopi, '2', '1500']], [[cash, '3000']]);
+  await sell([[kopi, '1', '0']], [[cash, '0']]);
+  const [account] = await query<{ id: string }>(`SELECT account_id AS id FROM account_roles WHERE role = 'SALES'`);
+  const days = `from=${today}&to=${today}`;
+  const csv = async (path: string) => {
+    const response = await send('GET', `reports/${path}&format=csv`);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.headers['content-type']).toBe('text/csv; charset=utf-8');
+    return response;
+  };
+  const summary = await csv(`sales-summary?${days}`);
+  expect(summary.headers['content-disposition']).toBe(`attachment; filename="sales-summary_${today}_${today}.csv"`);
+  expect(summary.body).toBe(
+    '\uFEFFSKU,Item,Sold,Returned,Net sales,Cost,Gross profit\r\n' +
+    `K-1,"'=1+1, ""Kopi""",3,0,3000,0,3000\r\n,Total,,,3000,0,3000\r\n`,
+  );
+  expect((await csv(`profit-and-loss?${days}`)).body).toContain('\r\n4100,Sales Revenue,3000\r\n,Net sales,3000\r\n');
+  expect((await csv(`trial-balance?to=${today}`)).body).toContain('1100,Cash on Hand,3000,0\r\n');
+  expect((await csv(`balance-sheet?to=${today}`)).body).toContain(',Total liabilities and equity,3000\r\n');
+  expect((await csv(`ledger?accountId=${account?.id ?? ''}&${days}&limit=1`)).body).toContain(',Total and closing balance,,,0,3000,3000\r\n');
+  // Not only the first page.
+  expect((await csv(`journal?${days}&limit=1`)).body.trim().split('\r\n')).toHaveLength(3);
+  for (const path of [`cash-flow?${days}`, `receivables-aging?to=${today}`, `payables-aging?to=${today}`, `stock-valuation?to=${today}`,
+    `stock-card?itemId=${kopi}&${days}`, `purchase-summary?${days}`, `tax-summary?${days}`]) {
+    expect((await csv(path)).body.split('\r\n').length).toBeGreaterThan(1);
+  }
+  expect((await send('GET', `reports/trial-balance?to=${today}&format=pdf`)).statusCode).toBe(400);
+});
+
+test('the journal and the stock card come in pages, without gaps', async () => {
+  const kopi = await addItem(none, 'stock');
+  await ok(send('POST', 'goods-receipts', {
+    poId: null, supplierId: jaya, warehouseId: shop, note: null, lines: [{ itemId: kopi, qty: '5', cost: '1000' }],
+  }).then(async (draft) => {
+    const { id, version } = draft.json<{ id: string; version: number }>();
+    return send('POST', `goods-receipts/${id}/post`, { version });
+  }));
+  for (let n = 0; n < 2; n += 1) await sell([[kopi, '1', '2000']], [[cash, '2000']]);
+  for (const path of [`journal?from=${today}&to=${today}`, `stock-card?itemId=${kopi}&from=${today}&to=${today}`]) {
+    const all = await ok<ReportTable>(send('GET', `reports/${path}`));
+    expect(all.nextCursor).toBeNull();
+    const rows: ReportTable['rows'] = [];
+    let cursor = '';
+    do {
+      const page = await ok<ReportTable>(send('GET', `reports/${path}&limit=1${cursor}`));
+      rows.push(...page.rows);
+      cursor = page.nextCursor ? `&cursor=${page.nextCursor}` : '';
+    } while (cursor && rows.length < 50);
+    expect(rows).toEqual(all.rows);
+    expect(rows.length).toBeGreaterThan(3);
+  }
+});
+
+test('the new reports are for owners and accountants, of their own company', async () => {
+  const kopi = await addItem();
+  await sell([[kopi, '1', '1000']], [], '1000');
+  const span = `from=${today}&to=${today}`;
+  const paths = [
+    `journal?${span}`, `cash-flow?${span}`, `receivables-aging?to=${today}`, `payables-aging?to=${today}`, `stock-valuation?to=${today}`,
+    `sales-summary?${span}`, `purchase-summary?${span}`, `tax-summary?${span}`, `stock-card?itemId=${kopi}&${span}`,
+  ];
+  for (const [role, status] of [['accountant', 200], ['manager', 403], ['cashier', 403]] as const) {
+    await as(role, async () => {
+      for (const path of paths) expect((await send('GET', `reports/${path}`)).statusCode, path).toBe(status);
+      expect((await send('GET', `reports/${paths[0] ?? ''}&format=csv`)).statusCode).toBe(status);
+    });
+  }
+  await newCompany();
+  for (const path of paths.slice(0, -1)) {
+    const { rows } = await ok<ReportTable>(send('GET', `reports/${path}`));
+    expect(JSON.stringify(rows)).not.toContain('1000');
+  }
+  expect((await send('GET', `reports/${paths.at(-1) ?? ''}`)).statusCode).toBe(404);
+  expect((await send('GET', `reports/journal?from=${today}&to=2000-01-01`)).statusCode).toBe(400);
 });
 
 // --- Selling on credit
@@ -716,7 +940,10 @@ test('random trading on credit: receivables match the invoices, and the drawer m
       const kopi = await addItem(plus10);
       const [sold, receipts, returns, entries]: [Sale[], CustomerReceipt[], SalesReturn[], MoneyEntry[]] = [[], [], [], []];
       const chosen = <T>(from: T[], pick: number) => from[pick % from.length];
-      for (const { act, pick, qty, price, share, inCash, step: rounding } of steps) {
+      await setDay(1);
+      const first = today;
+      for (const [index, { act, pick, qty, price, share, inCash, step: rounding }] of steps.entries()) {
+        if (index === Math.floor(steps.length / 2)) await setDay(2);
         const sale = chosen(sold, pick);
         const drawer = inCash ? intoDrawer() : {};
         let sent: Awaited<ReturnType<typeof send>> | undefined;
@@ -760,6 +987,7 @@ test('random trading on credit: receivables match the invoices, and the drawer m
       }
       await checkReceivables();
       expect(Object.values(await open('')).every((amount) => !amount.startsWith('-'))).toBe(true);
+      await checkReports(get, [first, today]);
       const { CASH = '0' } = await ledger();
       const closed = await send('POST', `shifts/${shift}/close`, { countedCash: CASH.replace('-', ''), version: 1 });
       expect(plain(closed.json<Shift>().expectedCash ?? undefined)).toBe(CASH);

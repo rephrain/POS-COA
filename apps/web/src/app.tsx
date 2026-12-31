@@ -20,7 +20,7 @@ import { SupplierPayments } from './payments.tsx';
 import { Sell } from './pos.tsx';
 import { GoodsReceipts, PurchaseOrders } from './purchasing.tsx';
 import { CustomerReceipts, Invoices } from './receivables.tsx';
-import { BalanceSheetReport, LedgerReport, ProfitAndLossReport, TrialBalanceReport } from './reports.tsx';
+import { BalanceSheetReport, LedgerReport, OtherReport, ProfitAndLossReport, TrialBalanceReport } from './reports.tsx';
 import { PurchaseReturns } from './returns.tsx';
 import { SalesReturns } from './sales-returns.tsx';
 import { Sales } from './sales.tsx';
@@ -156,6 +156,7 @@ export function App() {
         <Route path="reports/profit-and-loss" element={<ProfitAndLossReport />} />
         <Route path="reports/balance-sheet" element={<BalanceSheetReport />} />
         <Route path="reports/trial-balance" element={<TrialBalanceReport />} />
+        <Route path="reports/:name" element={<OtherReport />} />
         <Route path="reports/ledger" element={<LedgerReport />} />
         <Route path="company-settings" element={<CompanySettings />} />
         <Route path="users" element={<Users />} />
