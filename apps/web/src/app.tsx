@@ -11,6 +11,7 @@ import {
   ResetPassword,
   SignUp,
 } from './email-links.tsx';
+import { CompanySettings } from './company-settings.tsx';
 import { Import, OpeningBalances } from './opening.tsx';
 import { Customers, Suppliers } from './partners.tsx';
 import { SupplierBills } from './bills.tsx';
@@ -58,7 +59,12 @@ function Layout() {
             <Link to="/payment-methods">Payment methods</Link>
           </>
         )}
-        {can(tenant.role, 'administer') && <Link to="/users">Users</Link>}
+        {can(tenant.role, 'administer') && (
+          <>
+            <Link to="/company-settings">Company settings</Link>
+            <Link to="/users">Users</Link>
+          </>
+        )}
         <span>{email}</span>
         <button type="button" onClick={() => { signOut().catch(() => { setFailed(true); }); }}>
           Sign out
@@ -123,6 +129,7 @@ export function App() {
         <Route path="accounts" element={<Accounts />} />
         <Route path="tax-codes" element={<TaxCodes />} />
         <Route path="payment-methods" element={<PaymentMethods />} />
+        <Route path="company-settings" element={<CompanySettings />} />
         <Route path="users" element={<Users />} />
         <Route path="*" element={<NotFound />} />
       </Route>

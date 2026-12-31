@@ -351,6 +351,18 @@ test('a manager prepares a purchase that is paid at once, but does not pay it', 
   expect((await reverseBill(draft)).statusCode).toBe(403);
 });
 
+test('posting waits for a change of the PPN dates that is being saved', async () => {
+  await register('2000-01-01');
+  const draft = await draftBill({ [await addItem()]: ['1', '10000'] }, now(), ppn);
+  let posting: ReturnType<typeof postBill> | undefined;
+  await inTenant(async (tx) => {
+    await tx.execute(sql`UPDATE tenants SET tax_registered_from = NULL WHERE id = ${auth.tenantId}`);
+    posting = postBill(draft);
+    await Promise.race([posting, new Promise((resolve) => setTimeout(resolve, 500))]);
+  });
+  expect((await posting)?.json()).toMatchObject({ code: 'not_registered' });
+});
+
 test('companies cannot use the items, methods, warehouses or accounts of another', async () => {
   const [kopi, kurir] = [await addItem(), await addItem('Kurir', 'service')];
   const theirs = { kopi, kurir, method: transfer, warehouse: shop, account: await expenseAccount() };

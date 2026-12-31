@@ -22,7 +22,7 @@ export const isTaxRegistered = (
   date: string,
 ): boolean => from !== null && from <= date && (until === null || date <= until);
 
-interface TaxRule {
+export interface TaxRule {
   /** Percent, so "12" means 12%. */
   rate: string;
   inclusive: boolean;

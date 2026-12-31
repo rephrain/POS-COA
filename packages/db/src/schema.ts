@@ -269,3 +269,31 @@ export const purchaseReturnLines = pgTable('purchase_return_lines', {
   netAmount: numeric('net_amount', { precision: 19, scale: 4 }).notNull(),
   taxAmount: numeric('tax_amount', { precision: 19, scale: 4 }).notNull(),
 });
+export const sales = pgTable('sales', {
+  ...stockDocument,
+  registerId: uuid('register_id').notNull(),
+  subtotal: numeric({ precision: 19, scale: 4 }).notNull(),
+  discount: numeric({ precision: 19, scale: 4 }).notNull(),
+  tax: numeric({ precision: 19, scale: 4 }).notNull(),
+  rounding: numeric({ precision: 19, scale: 4 }).notNull(),
+  total: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const saleLines = pgTable('sale_lines', {
+  ...documentLine,
+  itemId: uuid('item_id').notNull(),
+  qty: numeric({ precision: 19, scale: 4 }).notNull(),
+  price: numeric({ precision: 19, scale: 4 }).notNull(),
+  discount: numeric({ precision: 19, scale: 4 }).notNull(),
+  taxCodeId: uuid('tax_code_id').notNull(),
+  netAmount: numeric('net_amount', { precision: 19, scale: 4 }).notNull(),
+  taxBase: numeric('tax_base', { precision: 19, scale: 4 }).notNull(),
+  taxRate: numeric('tax_rate', { precision: 7, scale: 4 }).notNull(),
+  taxAmount: numeric('tax_amount', { precision: 19, scale: 4 }).notNull(),
+  unitCost: numeric('unit_cost', { precision: 19, scale: 4 }),
+});
+export const salePayments = pgTable('sale_payments', {
+  ...documentLine,
+  methodId: uuid('method_id').notNull(),
+  amount: numeric({ precision: 19, scale: 4 }).notNull(),
+  reference: text(),
+});

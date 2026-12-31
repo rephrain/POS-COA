@@ -11,3 +11,4 @@ export * from './partners.ts';
 export * from './inventory.ts';
 export * from './imports.ts';
 export * from './purchasing.ts';
+export * from './sales.ts';

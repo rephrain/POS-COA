@@ -1412,3 +1412,24 @@ test('buys goods and a service that are paid at once', async () => {
     ],
   });
 });
+
+test('the owner sets the cash rounding, and others only read it', async () => {
+  const settings = (cashRoundingStep: string, version: number) =>
+    Response.json({
+      name: 'Shop A', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep, version,
+    });
+  const fetch = open(
+    '/company-settings',
+    Response.json(ready), settings('0.0000', 1), settings('100.0000', 2), settings('100.0000', 2),
+  );
+  await screen.findByText(/^Cash totals are not rounded/);
+  type('Round cash to the nearest (0 for no rounding)', '100');
+  await click('Save');
+  expect(await screen.findByText(/^Cash totals are rounded to the nearest 100\./)).toBeTruthy();
+  expect(requests(fetch).map(({ body }) => body)).toEqual([{ cashRoundingStep: '100', version: 1 }]);
+  cleanup();
+  const tenant = { ...shop, role: 'cashier' as const };
+  open('/company-settings', Response.json({ ...ready, tenant }), settings('100.0000', 2));
+  await screen.findByText(/^Cash totals are rounded/);
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+});

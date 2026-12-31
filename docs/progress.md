@@ -42,7 +42,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 ## Phase 5: Sales
 
-- [ ] T24 Sale API: price, discount, tax, rounding, stock, journal
+- [x] T24 Sale API: price, discount, tax, rounding, stock, journal
 - [ ] T25 POS screen with barcode input
 - [ ] T26 Receipt printing, 58 and 80 mm
 - [ ] T27 Cash shifts and sale void
@@ -96,7 +96,6 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T11, for T35**: triggers stop even the table owner from deleting journals. Deleting a tenant needs a reviewed way around them.
 - **T13**: signup first sends a link to the email address (valid 1 day), then creates the company from it. Otherwise someone could register another person's address and receive their later invitations. Endpoints added: `/signup/lookup` and `/signup/complete`.
 - **T13**: `provisionTenant` creates everything in one transaction. T15 adds the warehouse and register there. Number sequences start by themselves with the first document.
-- **T13, open**: the spec has a company settings screen, but no task or endpoint for it. It is needed for the cash rounding step (T24). The go-live date is on the Opening balances screen (T19).
 - **T14**: periods are calendar months. A new one must be next to an existing one, so there are no gaps. A closed period can be opened again; T33 must decide whether that still holds after the year-end close.
 - **T14, for T34**: a new company starts with only the current month. Until T34 opens periods automatically, someone must open each new month on the Periods screen, or posting stops.
 - **T14**: a manual journal posts in one request, because the spec has no table that could hold a draft. Money entries are drafted, edited, posted and reversed like other documents.
@@ -115,11 +114,9 @@ Tick a task only when its "Passes when" condition in plan.md is met.
   - No task yet: second approval above an amount, limits on manual posting to 3200 and 3900, equity accounts for a PT, regional restaurant tax.
 - **PPN settings, approved 2026-12-31** (migration `0012`, before T15): tax codes have a taxable base as a fraction, and the company has PPN registration dates. The dates are on the Tax codes screen, because there is no company settings screen yet. Owners change them; everyone can read them.
 - **PPN, for T21 and T24**: use `calculateTax` with `isTaxRegistered(taxRegistration, docDate)` for every line, and store its net, base, rate and tax. It charges no tax when the company is not registered; tax on a purchase is then still billed and goes into cost.
-- **PPN, for T24**: registration dates can change freely now. Once taxed sales exist, refuse a change that would alter the tax status of posted documents.
 - **PPN, for the tax adviser**: the base is rounded before the tax is worked out, and per line. Confirm this matches the tax invoice.
 - **T15**: signup also creates a main warehouse and a first register, and migration `0013` adds them to existing companies.
 - **T15**: an item's kind is fixed once created. Unit and category are optional; a tax code is required. SKUs differ by more than case, and barcodes are unique, also among inactive items.
-- **T15, for T24**: an item can still have a tax code that was deactivated. Decide whether selling it is refused or only warned about.
 - **T15, for T25**: the barcode of one item can equal the SKU of another. A scan should look for a barcode first.
 - **T15, for T27**: a register can move to another warehouse. Refuse that while it has an open shift.
 - **T16**: customers and suppliers have a code that is unique per company, ignoring case. Cashiers cannot read them, as the permission table says. T30 must decide how a cashier picks the customer of a credit sale.
@@ -180,5 +177,16 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T23**: posting or reversing a purchase paid at once needs the right to change purchasing and to pay suppliers, which only the owner has. A manager can prepare the draft.
 - **T23, open**: goods paid at once cannot be returned with a purchase return, because it points to a receipt. The whole purchase can be reversed while the goods are there.
 - **T23, for T31**: input tax and purchases of both kinds are in `bill_lines`.
+- **T24, spec changed**: added `GET` and `PUT /company-settings`, with a screen for the cash rounding step. Every role reads it, the owner changes it. The other company settings are only shown.
+- **T24**: `POST /sales` creates and posts a sale in one request, dated today, with a number like INV-2026-000001. There are no saved drafts. Stock leaves the warehouse of the register.
+- **T24**: `priceLine` and `cashDue` in `packages/shared/src/sales.ts` work out a line and the cash rounding. The POS screen (T25) must use them too, or its total can differ from the server.
+- **T24**: `price` and `discount` of a line are what the customer sees, so with tax if the price contains tax. `subtotal`, `discount` and `net_amount` of the sale are before tax, as posted. The discount is for the whole line.
+- **T24**: only the part paid in cash is rounded, half up to the step. Payments are without change given back, and must match the total exactly until credit sales exist (T30).
+- **T24, to confirm**: a cashier sells at the price of the item. Only an owner or manager can change a price or give a discount. The permission table does not mention it.
+- **T24**: an item with a deactivated tax code cannot be sold.
+- **T24**: PPN registration dates cannot change in a way that alters the tax status of a day with posted sales of taxed items, or with bills whose input tax was claimed.
+- **T24**: a cashier sees only their own sales. Sales never show costs. `sale_lines.unit_cost` is rounded; returns (T29) must use the value of the stock movement.
+- **T24, for T27**: add `shift_id`. Voiding a sale can use `reverse` and `reverseStock` with the type `sale`, and the reversal columns exist.
+- **T24, for T28, T30 and T33**: `settlement_id`, then `customer_id` and `due_date`, then `is_opening` still have to be added.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

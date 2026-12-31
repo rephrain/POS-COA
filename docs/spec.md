@@ -62,7 +62,7 @@ Catalog	/items, /units, /categories, /customers, /suppliers, /warehouses, /regis
 Sales	/shifts, /sales, /sales/{id}/void, /sales-returns, /customer-receipts, /settlements
 Purchasing	/purchase-orders, /goods-receipts, /supplier-bills, /supplier-bills/unbilled, /supplier-payments, /supplier-payments/open, /purchase-returns, /purchase-returns/returnable
 Inventory	/stock, /stock-counts, /transfers, /opening-stock
-Accounting	/accounts, /tax-codes, /tax-registration, /go-live, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /tax-settlements
+Accounting	/accounts, /tax-codes, /tax-registration, /go-live, /company-settings, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /tax-settlements
 Reports	/reports/{name} with format=json or csv
 Platform	/platform/tenants with suspend, export and delete actions
 Documents are posted with POST /{resource}/{id}/post and reversed with /reverse. A POS sale posts in one request.
