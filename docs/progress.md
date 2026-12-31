@@ -35,10 +35,10 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 ## Phase 4: Purchasing
 
-- [ ] T20 Purchase orders and goods receipts
-- [ ] T21 Supplier bills and price differences
-- [ ] T22 Supplier payments, returns and credits
-- [ ] T23 Direct cash and service purchases
+- [x] T20 Purchase orders and goods receipts
+- [x] T21 Supplier bills and price differences
+- [x] T22 Supplier payments, returns and credits
+- [x] T23 Direct cash and service purchases
 
 ## Phase 5: Sales
 
@@ -143,5 +143,42 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T19**: imports only add records, and never change existing ones. The file is checked completely first; then everything is saved in one transaction, or nothing. Units, categories, tax codes and suppliers must exist. Opening stock becomes a draft.
 - **T19**: a quantity or cost such as `1.250` is refused in a file, because it can mean 1250. So are numbers that Excel shortened, such as `8,99E+12`.
 - **T19, for T33**: opening invoices, bills, tax and unbilled receipts are still to be built. Date them with `openingDate`. An overdrawn bank account needs a manual journal, because amounts are positive.
+- **T20**: a purchase order posts nothing. It gets its number (`PO`) and date when approved, and cannot be edited after that. It can be cancelled until something is received; after that it can only be closed, for when the rest will not come.
+- **T20**: posting or reversing a receipt sets the order to approved, partial or closed. Reversing a receipt therefore also reopens an order that was closed by hand.
+- **T20**: a receipt (`GR`) takes only ordered items, up to the open quantity, but its cost may differ from the order. Extra or unordered goods need a receipt without an order. An item appears once per order and per receipt.
+- **T20**: receipts are dated the day they are posted, like all stock. Goods entered late are therefore dated late.
+- **T20, for T21**: prices and costs are per unit and without tax that can be claimed back. The value of a receipt line is `roundMoney(qty × cost)`, the same as its stock movement and its part of GRNI. Bill lines point to `receipt_lines.id`.
+- **T20, for T21 and T22**: a receipt can still be reversed at any time. Refuse that once it is billed or partly returned, and lock the receipt before checking.
+- **T20, for T23**: orders and receipts take stock items only. Services are bought with a bill.
+- **T20, for T34**: low stock can create an order as a draft; use the checks in `modules/purchasing/orders.ts`.
+- **T21, spec changed**: `supplier_bills` has `tax_creditable`, `bill_lines` has `tax_code_id` (like `sale_lines`) and the internal `received_value`. Added `GET /supplier-bills/unbilled`, the received goods of a supplier that are still to be billed.
+- **T21**: a bill takes received goods only, from one or more receipts of one supplier, whole or in part. Prices on a bill never contain tax, also when the tax code is for prices that do.
+- **T21**: tax that cannot be claimed back goes into the cost of the goods, split over units on hand and gone like a price difference. That is the case when the box on the bill is not ticked, or the company is not registered for PPN on the date of the bill.
+- **T21**: a price difference counts the units in the warehouse of the receipt. Units transferred elsewhere count as gone, so their share goes to PPV. A lower price never takes out more than the stock is worth; the rest goes to PPV too.
+- **T21**: a bill can have any date in an open period, but not before its goods were received. If it changes the value of stock, it must be dated today, because stock cannot be backdated. The same holds for its reversal.
+- **T21**: bills for a part take a share of what is left of the receipt, so GRNI ends at exactly zero. A billed receipt cannot be reversed; reverse the bill first.
+- **T21, open**: a bill with a price difference cannot be reversed while the stock that took the difference is gone (`stock_value`). It can again once there is enough stock of the item.
+- **T21, open**: tax is rounded per line, so a total can be a rupiah off from a tax invoice that rounds once. Decide with the tax adviser whether the tax of a bill can be typed in.
+- **T21, open, for the accountant**: tax invoice number, date and status, and the deadline for claiming input tax. A bill keeps the supplier's number, but not yet these.
+- **T21, for T22**: refuse reversing a bill once it is paid or its goods were returned. An unbilled return must lower the open quantity in `loadReceived` in `modules/purchasing/bills.ts`.
+- **T21, for T23**: bills for services need `receipt_line_id` to be optional; the posting rule takes `expenses` already.
+- **T22, spec changed**: returns store their total, item, net price and tax per line. Added `GET /supplier-payments/open` (open bills and credit of a supplier) and `GET /purchase-returns/returnable` (goods of a bill that can still go back).
+- **T22**: Accounts Payable always equals open bills less supplier credit. `modules/purchasing/payables.ts` works both out from posted documents; nothing stores a balance. T31 can use it for the payables report.
+- **T22**: everything that changes what a supplier is owed calls `lockSupplier` first, then locks receipts, then stock, then takes the number. Keep this order, or two documents can wait for each other.
+- **T22**: a return lowers its bill first, up to what is open. The rest is credit. A payment whose bills add up to more than the money takes the difference from the credit; with no money at all it has no payment method and posts no journal.
+- **T22**: goods go back at their current average cost, from the warehouse that received them. A difference with the credit goes to PPV. The credit per unit cannot be more than the price on the bill.
+- **T22**: a return is dated the day it is posted, like all stock. A payment can have any date in an open period, but not before its bills.
+- **T22**: tax goes back in proportion. Returning everything in parts credits exactly what was billed.
+- **T22**: a refund is a money entry of the kind `supplier_refund`, and never more than the credit. Bad debt (T30) still has to be added there.
+- **T22**: undo in the opposite order: a bill cannot be reversed while a payment or return settles it, nor a return whose credit was used.
+- **T22, open**: money paid to a supplier before there is a bill (an advance) is refused, as the architecture leaves it out of version 1.
+- **T22, for T33**: opening bills must be included in `loadBills`, which they are once they are posted `supplier_bills`.
+- **T23, spec changed**: a purchase that is paid at once is a supplier bill with a payment method (`method_id`), and the warehouse where its goods arrive. A bill line for a service has an item and optionally an expense account (`account_id`), and no receipt line.
+- **T23**: paid at once, a purchase posts `direct_purchase`: no receipt, GRNI or Accounts Payable. It is never open, and `payables.ts` leaves it out. Goods that were received before are paid with a supplier payment instead.
+- **T23**: stock items on a bill to pay later need a receipt. Services and non-stock items go to Operating Expenses or a chosen expense account, and never move stock.
+- **T23**: with stock items, a purchase paid at once is dated today. With only services, it can have any date in an open period.
+- **T23**: posting or reversing a purchase paid at once needs the right to change purchasing and to pay suppliers, which only the owner has. A manager can prepare the draft.
+- **T23, open**: goods paid at once cannot be returned with a purchase return, because it points to a receipt. The whole purchase can be reversed while the goods are there.
+- **T23, for T31**: input tax and purchases of both kinds are in `bill_lines`.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

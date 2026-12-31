@@ -4,6 +4,7 @@ import type {
   DocumentStatus,
   ItemKind,
   MoneyKind,
+  OrderStatus,
   PaymentKind,
 } from '@pos/shared';
 import { sql } from 'drizzle-orm';
@@ -147,10 +148,11 @@ export const moneyEntries = pgTable('money_entries', {
   fromAccountId: uuid('from_account_id'),
   toAccountId: uuid('to_account_id'),
   amount: numeric({ precision: 19, scale: 4 }).notNull(),
+  supplierId: uuid('supplier_id'),
   note: text(),
 });
 
-/** The columns that stock counts and transfers share. */
+/** The columns that most documents share. */
 const stockDocument = { ...document, note: text() };
 export type StockDocumentTable = ReturnType<typeof pgTable<string, typeof stockDocument>>;
 
@@ -184,4 +186,86 @@ export const transferLines = pgTable('transfer_lines', {
   ...documentLine,
   itemId: uuid('item_id').notNull(),
   qty: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+
+export const purchaseOrders = pgTable('purchase_orders', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  version: integer().notNull().default(1),
+  number: text(),
+  status: text().$type<OrderStatus>().notNull().default('draft'),
+  docDate: date('doc_date').notNull(),
+  supplierId: uuid('supplier_id').notNull(),
+  note: text(),
+});
+export const poLines = pgTable('po_lines', {
+  ...documentLine,
+  itemId: uuid('item_id').notNull(),
+  qty: numeric({ precision: 19, scale: 4 }).notNull(),
+  price: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const goodsReceipts = pgTable('goods_receipts', {
+  ...stockDocument,
+  poId: uuid('po_id'),
+  supplierId: uuid('supplier_id').notNull(),
+  warehouseId: uuid('warehouse_id').notNull(),
+});
+export const receiptLines = pgTable('receipt_lines', {
+  ...documentLine,
+  poLineId: uuid('po_line_id'),
+  itemId: uuid('item_id').notNull(),
+  qty: numeric({ precision: 19, scale: 4 }).notNull(),
+  cost: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const supplierBills = pgTable('supplier_bills', {
+  ...stockDocument,
+  supplierId: uuid('supplier_id').notNull(),
+  supplierRef: text('supplier_ref'),
+  dueDate: date('due_date').notNull(),
+  taxCreditable: boolean('tax_creditable').notNull(),
+  methodId: uuid('method_id'),
+  warehouseId: uuid('warehouse_id'),
+  total: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const billLines = pgTable('bill_lines', {
+  ...documentLine,
+  receiptLineId: uuid('receipt_line_id'),
+  itemId: uuid('item_id').notNull(),
+  accountId: uuid('account_id'),
+  qty: numeric({ precision: 19, scale: 4 }).notNull(),
+  price: numeric({ precision: 19, scale: 4 }).notNull(),
+  taxCodeId: uuid('tax_code_id').notNull(),
+  netAmount: numeric('net_amount', { precision: 19, scale: 4 }).notNull(),
+  taxBase: numeric('tax_base', { precision: 19, scale: 4 }).notNull(),
+  taxRate: numeric('tax_rate', { precision: 7, scale: 4 }).notNull(),
+  taxAmount: numeric('tax_amount', { precision: 19, scale: 4 }).notNull(),
+  receivedValue: numeric('received_value', { precision: 19, scale: 4 }),
+});
+export const supplierPayments = pgTable('supplier_payments', {
+  ...stockDocument,
+  supplierId: uuid('supplier_id').notNull(),
+  methodId: uuid('method_id'),
+  amount: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const paymentAllocations = pgTable('payment_allocations', {
+  ...documentLine,
+  billId: uuid('bill_id').notNull(),
+  amount: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const purchaseReturns = pgTable('purchase_returns', {
+  ...stockDocument,
+  supplierId: uuid('supplier_id').notNull(),
+  billId: uuid('bill_id'),
+  total: numeric({ precision: 19, scale: 4 }).notNull(),
+  appliedAmount: numeric('applied_amount', { precision: 19, scale: 4 }).notNull().default('0'),
+});
+export const purchaseReturnLines = pgTable('purchase_return_lines', {
+  ...documentLine,
+  receiptLineId: uuid('receipt_line_id').notNull(),
+  itemId: uuid('item_id').notNull(),
+  qty: numeric({ precision: 19, scale: 4 }).notNull(),
+  creditPrice: numeric('credit_price', { precision: 19, scale: 4 }).notNull(),
+  netAmount: numeric('net_amount', { precision: 19, scale: 4 }).notNull(),
+  taxAmount: numeric('tax_amount', { precision: 19, scale: 4 }).notNull(),
 });

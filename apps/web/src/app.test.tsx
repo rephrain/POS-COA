@@ -406,6 +406,7 @@ const moneyEntry = (extra: object = {}) => ({
   kind: 'expense',
   amount: '1250000.0000',
   fromAccountId: cash.id,
+  supplierId: null,
   toAccountId: rent.id,
   note: 'March',
   reversesId: null,
@@ -467,6 +468,7 @@ test('drafts an expense, then posts it with a key that a retry reuses', async ()
     docDate: '2027-03-10',
     amount: '1250000',
     fromAccountId: cash.id,
+    supplierId: null,
     toAccountId: rent.id,
     note: 'March',
   });
@@ -504,6 +506,7 @@ test('asks only for the accounts that a kind needs, and edits a draft in place',
   expect(requests(fetch)[0]?.body).toMatchObject({
     kind: 'capital',
     fromAccountId: null,
+    supplierId: null,
     toAccountId: bank.id,
     version: 1,
   });
@@ -1052,4 +1055,360 @@ test('an opening balance has no date field, because it is dated at go-live', asy
   type('Kind', 'opening_balance');
   expect(screen.queryByLabelText('Date')).toBeNull();
   expect(optionsOf('Balance of')).toEqual(['1100 Account 1100', '1110 Account 1110']);
+});
+
+/** Answers by method and address, for screens that load several things at once. */
+function openWith(path: string, answers: Record<string, () => Response>) {
+  const fetch = vi.fn((url: string, init: RequestInit) => {
+    const [address = ''] = url.replace('/api/v1', '').split('?');
+    const answer = answers[`${init.method ?? 'GET'} ${address}`];
+    return Promise.resolve(answer?.() ?? failure(404, `No answer for ${address}`));
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
+  return fetch;
+}
+const orderOf = (extra: object = {}) => {
+  const { itemId, sku, name } = inStock('Kopi', 'KOPI');
+  return {
+    id: crypto.randomUUID(),
+    number: null as string | null,
+    status: 'draft',
+    docDate: '2026-12-31',
+    supplierId: jaya.id,
+    supplierName: 'PT Jaya',
+    note: null,
+    version: 1,
+    lines: [{ itemId, sku, name, qty: '10.0000', price: '1.1250', receivedQty: '0' }],
+    ...extra,
+  };
+};
+
+test('drafts an order and approves it', async () => {
+  const draft = orderOf();
+  const approved = { ...draft, status: 'approved', number: 'PO-2026-000001', version: 2 };
+  let current: object[] = [];
+  const [line] = draft.lines;
+  const fetch = openWith('/purchase-orders', {
+    'GET /session': () => Response.json(ready),
+    'GET /suppliers': () => list(jaya),
+    'GET /purchase-orders': () => list(...current),
+    'GET /stock': () => list({ ...inStock('Kopi', 'KOPI'), itemId: line?.itemId }),
+    'POST /purchase-orders': () => {
+      current = [draft];
+      return Response.json(draft, { status: 201 });
+    },
+    [`POST /purchase-orders/${draft.id}/approve`]: () => {
+      current = [approved];
+      return Response.json(approved);
+    },
+  });
+  await screen.findByRole('option', { name: 'S1 PT Jaya' });
+  type('Supplier', jaya.id);
+  type('Add an item by SKU, barcode or name', 'kopi');
+  await click('Add item');
+  await screen.findByLabelText('Unit price of Kopi');
+  type('Quantity of Kopi', '10');
+  type('Unit price of Kopi', '1,1250');
+  await click('Save draft');
+  expect(await screen.findByRole('row', { name: 'KOPI Kopi 10 1.125' })).toBeTruthy();
+  // A price that could be read as 1125 keeps its last zero in the form.
+  await click('Edit draft for PT Jaya');
+  expect(screen.getByLabelText<HTMLInputElement>('Unit price of Kopi').value).toBe('1.1250');
+  await click('Approve: draft for PT Jaya');
+  expect(await screen.findByText('Approved PO-2026-000001')).toBeTruthy();
+  expect(await screen.findByRole('link', { name: 'Receive goods of PO-2026-000001' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Edit PO-2026-000001' })).toBeNull();
+  expect(requests(fetch)[0]?.body).toEqual({
+    supplierId: jaya.id,
+    note: '',
+    lines: [{ itemId: line?.itemId, qty: '10', price: '1.1250' }],
+  });
+});
+
+test('receives what is still open on an order', async () => {
+  const order = orderOf({ status: 'partial', number: 'PO-2026-000001', version: 3 });
+  const [line] = order.lines;
+  const open = { ...order, lines: [{ ...line, receivedQty: '4.0000' }] };
+  const receipt = stockDocument({
+    poId: order.id,
+    poNumber: order.number,
+    supplierId: jaya.id,
+    supplierName: 'PT Jaya',
+    warehouseId: toko.id,
+    lines: [{ itemId: line?.itemId, sku: 'KOPI', name: 'Kopi', qty: '5.0000', cost: '1.1250' }],
+  });
+  let saved: object[] = [];
+  const fetch = openWith(`/goods-receipts?order=${order.id}`, {
+    'GET /session': () => Response.json(ready),
+    'GET /suppliers': () => list(jaya),
+    'GET /warehouses': () => list(toko),
+    'GET /goods-receipts': () => list(...saved),
+    [`GET /purchase-orders/${order.id}`]: () => Response.json(open),
+    'POST /goods-receipts': () => {
+      saved = [receipt];
+      return Response.json(receipt, { status: 201 });
+    },
+  });
+  await screen.findByText('For order PO-2026-000001 from PT Jaya');
+  expect(screen.getByLabelText<HTMLInputElement>('Received of Kopi').value).toBe('6');
+  // Only ordered items can be received on an order.
+  expect(screen.queryByRole('button', { name: 'Add item' })).toBeNull();
+  type('Received of Kopi', '5');
+  await click('Save draft');
+  expect(await screen.findByText(/PT Jaya, order PO-2026-000001, into Toko/)).toBeTruthy();
+  expect(requests(fetch)[0]?.body).toEqual({
+    poId: order.id,
+    supplierId: jaya.id,
+    warehouseId: toko.id,
+    note: '',
+    lines: [{ itemId: line?.itemId, qty: '5', cost: '1.1250' }],
+  });
+  // Afterwards the form is empty, for goods without an order.
+  expect(await screen.findByLabelText('Supplier')).toBeTruthy();
+  expect(screen.queryByLabelText('Received of Kopi')).toBeNull();
+});
+
+test('bills received goods, corrects the price and posts', async () => {
+  const receiptLineId = crypto.randomUUID();
+  const goods = {
+    receiptLineId,
+    receiptNumber: 'GR-2026-000001',
+    itemId: crypto.randomUUID(),
+    sku: 'KOPI',
+    name: 'Kopi',
+    taxCodeId: noTax.id,
+  };
+  const draft = stockDocument({
+    docDate: '2026-12-31',
+    supplierId: jaya.id,
+    supplierName: 'PT Jaya',
+    supplierRef: 'INV-7',
+    dueDate: '2027-01-14',
+    taxCreditable: false,
+    methodId: null,
+    warehouseId: null,
+    total: '133200.0000',
+    openAmount: '133200.0000',
+    lines: [
+      {
+        ...goods,
+        kind: 'stock',
+        accountId: null,
+        qty: '10.0000',
+        price: '12000.0000',
+        netAmount: '120000.0000',
+        taxBase: '110000.0000',
+        taxRate: '12.0000',
+        taxAmount: '13200.0000',
+      },
+    ],
+  });
+  let saved: object[] = [];
+  const fetch = openWith('/supplier-bills', {
+    'GET /session': () => Response.json(ready),
+    'GET /suppliers': () => list(jaya),
+    'GET /tax-codes': () => list(noTax),
+    'GET /payment-methods': () => list(transfer),
+    'GET /warehouses': () => list(toko),
+    'GET /accounts': () => list(cash),
+    'GET /supplier-bills': () => list(...saved),
+    'GET /supplier-bills/unbilled': () =>
+      Response.json({
+        items: [{ ...goods, receivedOn: '2026-12-30', openQty: '10.0000', cost: '11000.0000' }],
+      }),
+    'POST /supplier-bills': () => {
+      saved = [draft];
+      return Response.json(draft, { status: 201 });
+    },
+    [`POST /supplier-bills/${draft.id}/post`]: () => {
+      saved = [{ ...draft, status: 'posted', number: 'BILL-2026-000001', version: 2 }];
+      return Response.json(saved[0]);
+    },
+  });
+  await screen.findByRole('option', { name: 'S1 PT Jaya' });
+  type('Supplier', jaya.id);
+  await click('Add GR-2026-000001 of Dec 30, 2026');
+  // Each receipt is added once.
+  expect(screen.queryByRole('button', { name: /^Add GR/ })).toBeNull();
+  expect(screen.getByLabelText<HTMLInputElement>('Quantity of Kopi on GR-2026-000001').value).toBe('10');
+  type('Unit price of Kopi on GR-2026-000001', '12000');
+  type('Number on their bill', 'INV-7');
+  type('Date', '2026-12-31');
+  fireEvent.click(screen.getByRole('checkbox'));
+  await click('Save draft');
+  expect(await screen.findByText(/the bill also says 133,200/)).toBeTruthy();
+  expect(screen.getByRole('row', { name: 'Tax, part of the cost 13,200' })).toBeTruthy();
+  expect(screen.getByText('Dec 31, 2026, due Jan 14, 2027')).toBeTruthy();
+  await click('Post draft for PT Jaya');
+  expect(await screen.findByText('Posted BILL-2026-000001')).toBeTruthy();
+  const [create, post] = requests(fetch);
+  expect(create?.body).toEqual({
+    supplierId: jaya.id,
+    supplierRef: 'INV-7',
+    docDate: '2026-12-31',
+    dueDate: null,
+    taxCreditable: false,
+    methodId: null,
+    warehouseId: null,
+    note: '',
+    lines: [
+      { receiptLineId, itemId: null, accountId: null, qty: '10', price: '12000', taxCodeId: noTax.id },
+    ],
+  });
+  expect(post).toMatchObject({ body: { version: 1 }, key: `post-${draft.id}-1` });
+});
+
+const transfer = {
+  id: crypto.randomUUID(),
+  name: 'Transfer',
+  kind: 'bank',
+  accountId: crypto.randomUUID(),
+  active: true,
+  version: 1,
+};
+
+test('pays a bill with supplier credit and money', async () => {
+  const billId = crypto.randomUUID();
+  const payment = stockDocument({
+    docDate: '2026-12-31',
+    supplierId: jaya.id,
+    supplierName: 'PT Jaya',
+    methodId: transfer.id,
+    amount: '70000.0000',
+    allocations: [{ billId, billNumber: 'BILL-2026-000001', supplierRef: 'INV-7', amount: '100000.0000' }],
+  });
+  let saved: object[] = [];
+  const fetch = openWith('/supplier-payments', {
+    'GET /session': () => Response.json(ready),
+    'GET /suppliers': () => list(jaya),
+    'GET /payment-methods': () => list(transfer, { ...transfer, id: crypto.randomUUID(), name: 'QRIS', kind: 'clearing' }),
+    'GET /supplier-payments': () => list(...saved),
+    'GET /supplier-payments/open': () =>
+      Response.json({
+        credit: '30000.0000',
+        bills: [
+          {
+            id: billId,
+            number: 'BILL-2026-000001',
+            supplierRef: 'INV-7',
+            docDate: '2026-12-30',
+            dueDate: '2027-01-14',
+            total: '100000.0000',
+            openAmount: '100000.0000',
+          },
+        ],
+      }),
+    'POST /supplier-payments': () => {
+      saved = [payment];
+      return Response.json(payment, { status: 201 });
+    },
+  });
+  await screen.findByRole('option', { name: 'S1 PT Jaya' });
+  // Suppliers are not paid through card or QRIS clearing.
+  expect(screen.queryByRole('option', { name: 'QRIS' })).toBeNull();
+  type('Supplier', jaya.id);
+  await click('Pay BILL-2026-000001 in full');
+  type('Supplier credit used', '100000');
+  // Nothing is left to pay with money.
+  expect(screen.queryByLabelText('Paid from')).toBeNull();
+  type('Supplier credit used', '30000');
+  type('Paid from', transfer.id);
+  type('Date', '2026-12-31');
+  await click('Save draft');
+  expect(await screen.findByRole('row', { name: 'Supplier credit used -30,000' })).toBeTruthy();
+  expect(requests(fetch)[0]?.body).toEqual({
+    supplierId: jaya.id,
+    docDate: '2026-12-31',
+    methodId: transfer.id,
+    amount: '70000',
+    note: '',
+    allocations: [{ billId, amount: '100000' }],
+  });
+});
+
+test('returns some goods of a bill', async () => {
+  const billId = crypto.randomUUID();
+  const goods = (name: string) => ({
+    receiptLineId: crypto.randomUUID(),
+    receiptNumber: 'GR-2026-000001',
+    itemId: crypto.randomUUID(),
+    sku: name.toUpperCase(),
+    name,
+    openQty: '10.0000',
+    price: '10000.0000',
+  });
+  const [kopi, teh] = [goods('Kopi'), goods('Teh')];
+  const fetch = openWith(`/purchase-returns?bill=${billId}`, {
+    'GET /session': () => Response.json(ready),
+    'GET /suppliers': () => list(jaya),
+    'GET /purchase-returns': () => list(),
+    'GET /purchase-returns/returnable': () =>
+      Response.json({
+        supplierId: jaya.id,
+        supplierName: 'PT Jaya',
+        billNumber: 'BILL-2026-000001',
+        items: [kopi, teh],
+      }),
+    'POST /purchase-returns': () => failure(422, 'Only 1 of Kopi can go back'),
+  });
+  await screen.findByText('Goods of BILL-2026-000001 from PT Jaya');
+  type('Return of Kopi on GR-2026-000001', '2');
+  type('Credit for Kopi on GR-2026-000001', '9000');
+  await click('Save draft');
+  expect(await screen.findByText('Only 1 of Kopi can go back')).toBeTruthy();
+  // What was typed is still there.
+  expect(screen.getByLabelText<HTMLInputElement>('Return of Kopi on GR-2026-000001').value).toBe('2');
+  expect(requests(fetch)[0]?.body).toEqual({
+    supplierId: jaya.id,
+    billId,
+    note: '',
+    lines: [{ receiptLineId: kopi.receiptLineId, qty: '2', creditPrice: '9000' }],
+  });
+});
+
+test('buys goods and a service that are paid at once', async () => {
+  const rent = { ...cash, id: crypto.randomUUID(), code: '6100', name: 'Rent', type: 'expense', role: null, parentId: null };
+  const cleaning = { ...coffee, id: crypto.randomUUID(), sku: 'BERSIH', name: 'Kebersihan', kind: 'service' };
+  const fetch = openWith('/supplier-bills', {
+    'GET /session': () => Response.json(ready),
+    'GET /suppliers': () => list(jaya),
+    'GET /tax-codes': () => list(noTax),
+    'GET /payment-methods': () => list(transfer),
+    'GET /warehouses': () => list(toko),
+    'GET /accounts': () => list(cash, rent),
+    'GET /supplier-bills': () => list(),
+    'GET /supplier-bills/unbilled': () => Response.json({ items: [] }),
+    'GET /items': () => list(coffee, cleaning),
+    'POST /supplier-bills': () => failure(422, 'Not today'),
+  });
+  await screen.findByRole('option', { name: 'S1 PT Jaya' });
+  type('Supplier', jaya.id);
+  type('Date', '2026-12-31');
+  // To pay later, only the service fits. Goods come from a receipt.
+  type('Add an item by SKU, barcode or name', 'k');
+  await click('Add item');
+  await screen.findByLabelText('Unit price of Kebersihan');
+  expect(screen.queryByLabelText('Unit price of Kopi')).toBeNull();
+  type('Payment', transfer.id);
+  expect(screen.queryByLabelText(/^Due date/)).toBeNull();
+  type('Add an item by SKU, barcode or name', 'KOPI');
+  await click('Add item');
+  await screen.findByLabelText('Unit price of Kopi');
+  expect(screen.queryByLabelText('Expense account of Kopi')).toBeNull();
+  type('Unit price of Kopi', '12000');
+  type('Unit price of Kebersihan', '50000');
+  type('Expense account of Kebersihan', rent.id);
+  await click('Save draft');
+  await screen.findByText('Not today');
+  const line = { receiptLineId: null, taxCodeId: noTax.id, qty: '1' };
+  expect(requests(fetch)[0]?.body).toMatchObject({
+    methodId: transfer.id,
+    warehouseId: toko.id,
+    dueDate: null,
+    lines: [
+      { ...line, itemId: cleaning.id, accountId: rent.id, price: '50000' },
+      { ...line, itemId: coffee.id, accountId: null, price: '12000' },
+    ],
+  });
 });

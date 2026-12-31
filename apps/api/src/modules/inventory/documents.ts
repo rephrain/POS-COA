@@ -53,15 +53,15 @@ interface Fields {
   lines: { itemId: string }[];
 }
 
-/** What differs between the documents that move stock without a customer or supplier. */
-interface Kind<Row extends Document, Input extends Fields, Line extends { parentId: string }> {
-  entity: 'stock_counts' | 'transfers';
+/** What differs between the documents that are drafted, and move stock when posted. */
+export interface StockDocumentKind<Row extends Document, Input extends Fields, Line extends { parentId: string }> {
+  entity: string;
   path: string;
   /** Also the source type of its movements, and of its journal entry if it has one. */
-  type: 'stock_count' | 'transfer' | 'opening_balance';
+  type: 'stock_count' | 'transfer' | 'opening_balance' | 'goods_receipt';
   label: string;
   prefix: string;
-  /** The real table, typed as the columns that both have. */
+  /** The real table, typed as the columns that all have. */
   table: StockDocumentTable;
   /** Tells apart kinds that share a table: which rows are of this kind, and how to make one. */
   where?: SQL;
@@ -69,12 +69,21 @@ interface Kind<Row extends Document, Input extends Fields, Line extends { parent
   createSchema: z.ZodType<Input>;
   updateSchema: z.ZodType<Input & { version: number }>;
   schema: z.ZodType;
-  /** The warehouse columns. */
-  warehousesOf: (input: Input) => Record<string, string>;
+  /** The columns of the document itself, apart from the note. */
+  columnsOf: (input: Input) => Record<string, string | null>;
+  warehousesOf: (input: Input) => string[];
+  /** Further checks of a draft, before it is saved. */
+  check?: (tx: Transaction, input: Input) => Promise<void>;
   /** Replaces the lines of a draft. `before` is the draft before this edit. */
   saveLines: (tx: Transaction, auth: Auth, id: string, input: Input, before?: Row) => Promise<void>;
   loadLines: (tx: Transaction, ids: string[]) => Promise<(Line & { id: string })[]>;
   movements: (row: Row, lines: (Line & { id: string })[], decimals: number) => StockLine[];
+  /** Fields to show that belong to other records, by document ID. */
+  extras?: (tx: Transaction, ids: string[]) => Promise<Map<string, object>>;
+  /** Runs before stock moves. Locks what the document belongs to, always before the stock. */
+  before?: (tx: Transaction, row: Row, action: 'post' | 'reverse', lines: Line[]) => Promise<void>;
+  /** Runs after the document was posted or reversed. */
+  after?: (tx: Transaction, auth: Auth, row: Row) => Promise<void>;
   /** Posts the journal entry for the values that were moved. */
   postJournal?: (
     tx: Transaction,
@@ -90,28 +99,34 @@ const total = (values: Decimal[]) => Decimal.sum(0, ...values);
 const memo = (number: string, note: string | null) => (note ? `${number}: ${note}` : number);
 
 async function withLines<R extends Document, I extends Fields, L extends { parentId: string }>(
-  kind: Kind<R, I, L>,
+  kind: StockDocumentKind<R, I, L>,
   tx: Transaction,
   rows: Document[],
 ) {
   const lines = await kind.loadLines(tx, rows.map(({ id }) => id));
   const byDocument = Map.groupBy(lines, ({ parentId }) => parentId);
-  return rows.map((row) => ({ ...row, lines: byDocument.get(row.id) ?? [] }));
+  const extras = await kind.extras?.(tx, rows.map(({ id }) => id));
+  return rows.map((row) => ({
+    ...row,
+    ...extras?.get(row.id),
+    lines: byDocument.get(row.id) ?? [],
+  }));
 }
 
 async function assertValid<R extends Document, I extends Fields, L extends { parentId: string }>(
-  kind: Kind<R, I, L>,
+  kind: StockDocumentKind<R, I, L>,
   tx: Transaction,
   input: I,
 ): Promise<void> {
-  for (const id of Object.values(kind.warehousesOf(input)).sort()) {
+  for (const id of kind.warehousesOf(input).sort()) {
     await assertUsable(tx, warehouses, id, 'warehouse');
   }
   await stockItemNames(tx, input.lines);
+  await kind.check?.(tx, input);
 }
 
 async function createDraft<R extends Document, I extends Fields, L extends { parentId: string }>(
-  kind: Kind<R, I, L>,
+  kind: StockDocumentKind<R, I, L>,
   tx: Transaction,
   auth: Auth,
   input: I,
@@ -125,7 +140,7 @@ async function createDraft<R extends Document, I extends Fields, L extends { par
     .insert(kind.table)
     .values({
       ...kind.fixed,
-      ...kind.warehousesOf(input),
+      ...kind.columnsOf(input),
       note: input.note,
       docDate,
       tenantId: auth.tenantId,
@@ -138,16 +153,16 @@ async function createDraft<R extends Document, I extends Fields, L extends { par
     action: 'create',
     entity: kind.entity,
     entityId: row.id,
-    after: { ...kind.warehousesOf(input), note: input.note, lines: input.lines },
+    after: { ...kind.columnsOf(input), note: input.note, lines: input.lines },
   });
   return row;
 }
 
-function registerStockDocument<
+export function registerStockDocument<
   Row extends Document,
   Input extends Fields,
   Line extends { parentId: string },
->(root: FastifyInstance, db: Database, kind: Kind<Row, Input, Line>): void {
+>(root: FastifyInstance, db: Database, kind: StockDocumentKind<Row, Input, Line>): void {
   const app = root.withTypeProvider<ZodTypeProvider>();
   const { entity, table, type, label, prefix, schema } = kind;
   const path = `${API_PREFIX}/${kind.path}`;
@@ -236,7 +251,7 @@ function registerStockDocument<
         const old = await one(tx, before);
         const [after] = await tx
           .update(table)
-          .set({ ...kind.warehousesOf(edited), note: edited.note, version: version + 1 })
+          .set({ ...kind.columnsOf(edited), note: edited.note, version: version + 1 })
           .where(eq(table.id, before.id))
           .returning();
         if (!after) throw new Error(`The ${label} was not updated`);
@@ -248,7 +263,7 @@ function registerStockDocument<
           entity,
           entityId: before.id,
           before: Object.fromEntries(fields),
-          after: { ...kind.warehousesOf(edited), note: edited.note, lines: edited.lines },
+          after: { ...kind.columnsOf(edited), note: edited.note, lines: edited.lines },
         });
         return one(tx, after);
       });
@@ -273,6 +288,7 @@ function registerStockDocument<
         assertDraft(draft);
         assertVersion(draft, request.body.version);
         const lines = await kind.loadLines(tx, [draft.id]);
+        await kind.before?.(tx, draft, 'post', lines);
         const { today, decimals } = await loadTenantSettings(tx, auth.tenantId);
         const opening = isOpening ? await openingDate(tx, auth.tenantId) : undefined;
         const date = opening ?? today;
@@ -294,6 +310,7 @@ function registerStockDocument<
           .where(eq(table.id, draft.id))
           .returning();
         if (!posted) throw new Error(`The ${label} was not posted`);
+        await kind.after?.(tx, auth, draft);
         await writeAudit(tx, auth, {
           action: 'post',
           entity,
@@ -330,6 +347,7 @@ function registerStockDocument<
           );
         }
         const lines = await kind.loadLines(tx, [original.id]);
+        await kind.before?.(tx, original, 'reverse', lines);
         // Opening stock is undone on its own date, as if it had never been there.
         const opening = isOpening ? original.docDate : undefined;
         const date = opening ?? (await loadTenantSettings(tx, auth.tenantId)).today;
@@ -358,6 +376,7 @@ function registerStockDocument<
           .update(table)
           .set({ status: 'reversed', reversedById: reversal.id, version: version + 1 })
           .where(eq(table.id, id));
+        await kind.after?.(tx, auth, original);
         await writeAudit(tx, auth, {
           action: 'reverse',
           entity,
@@ -409,7 +428,7 @@ async function saveCountLines(
   );
 }
 
-const OPENING_STOCK: Kind<
+const OPENING_STOCK: StockDocumentKind<
   typeof stockCounts.$inferSelect,
   z.infer<typeof createOpeningStockSchema>,
   OpeningStock['lines'][number] & { parentId: string }
@@ -425,7 +444,8 @@ const OPENING_STOCK: Kind<
   createSchema: createOpeningStockSchema,
   updateSchema: updateOpeningStockSchema,
   schema: openingStockSchema,
-  warehousesOf: ({ warehouseId }) => ({ warehouseId }),
+  columnsOf: ({ warehouseId }) => ({ warehouseId }),
+  warehousesOf: ({ warehouseId }) => [warehouseId],
   saveLines: async (tx, auth, parentId, { lines }) => {
     await tx.delete(stockCountLines).where(eq(stockCountLines.parentId, parentId));
     await tx.insert(stockCountLines).values(
@@ -500,7 +520,8 @@ export function registerStockDocuments(root: FastifyInstance, db: Database): voi
     createSchema: createStockCountSchema,
     updateSchema: updateStockCountSchema,
     schema: stockCountSchema,
-    warehousesOf: ({ warehouseId }) => ({ warehouseId }),
+    columnsOf: ({ warehouseId }) => ({ warehouseId }),
+    warehousesOf: ({ warehouseId }) => [warehouseId],
     saveLines: saveCountLines,
     loadLines: (tx, ids) =>
       tx
@@ -555,7 +576,8 @@ export function registerStockDocuments(root: FastifyInstance, db: Database): voi
     createSchema: createTransferSchema,
     updateSchema: updateTransferSchema,
     schema: transferSchema,
-    warehousesOf: ({ fromWarehouseId, toWarehouseId }) => ({ fromWarehouseId, toWarehouseId }),
+    columnsOf: ({ fromWarehouseId, toWarehouseId }) => ({ fromWarehouseId, toWarehouseId }),
+    warehousesOf: ({ fromWarehouseId, toWarehouseId }) => [fromWarehouseId, toWarehouseId],
     saveLines: async (tx, auth, parentId, { lines }) => {
       await tx.delete(transferLines).where(eq(transferLines.parentId, parentId));
       const owned = { tenantId: auth.tenantId, createdBy: auth.userId, parentId };

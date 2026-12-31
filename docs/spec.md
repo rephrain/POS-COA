@@ -32,9 +32,9 @@ customer_receipts, receipt_allocations	customer_id, method_id, amount; sale_id, 
 sales_returns, sales_return_lines	sale_id, refund_method_id; sale_line_id, qty, restock
 purchase_orders, po_lines	supplier_id; item_id, qty, price
 goods_receipts, receipt_lines	po_id, supplier_id, warehouse_id; po_line_id, item_id, qty, cost
-supplier_bills, bill_lines	supplier_id, supplier_ref, due_date, total, is_opening; receipt_line_id, item_id, qty, price, net_amount, tax_base, tax_rate, tax_amount
+supplier_bills, bill_lines	supplier_id, supplier_ref, due_date, tax_creditable, method_id and warehouse_id (paid at once), total, is_opening; receipt_line_id (goods received before), item_id, account_id (services), qty, price, tax_code_id, net_amount, tax_base, tax_rate, tax_amount
 supplier_payments, payment_allocations	supplier_id, method_id, amount; bill_id, amount
-purchase_returns, purchase_return_lines	supplier_id, bill_id; receipt_line_id, qty, credit_price
+purchase_returns, purchase_return_lines	supplier_id, bill_id, total; receipt_line_id, item_id, qty, credit_price, net_amount, tax_amount
 stock_movements	item_id, warehouse_id, qty, value, source_type, source_line_id
 stock_balances	item_id, warehouse_id, quantity, total_value
 stock_counts, transfers and their lines	warehouse_id or from/to, is_opening (counts); item_id, expected_qty, counted_qty or qty, unit_cost (opening)
@@ -60,7 +60,7 @@ Module	Endpoints
 Identity	/signup, /login, /logout, /password-reset, /totp, /users, /invitations
 Catalog	/items, /units, /categories, /customers, /suppliers, /warehouses, /registers, /imports
 Sales	/shifts, /sales, /sales/{id}/void, /sales-returns, /customer-receipts, /settlements
-Purchasing	/purchase-orders, /goods-receipts, /supplier-bills, /supplier-payments, /purchase-returns
+Purchasing	/purchase-orders, /goods-receipts, /supplier-bills, /supplier-bills/unbilled, /supplier-payments, /supplier-payments/open, /purchase-returns, /purchase-returns/returnable
 Inventory	/stock, /stock-counts, /transfers, /opening-stock
 Accounting	/accounts, /tax-codes, /tax-registration, /go-live, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /tax-settlements
 Reports	/reports/{name} with format=json or csv
