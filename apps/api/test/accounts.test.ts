@@ -40,7 +40,7 @@ async function newCompany(): Promise<Auth> {
   await withTenant(database.db, company.tenantId, (tx) => createAccountingSetup(tx, company));
   return company;
 }
-const send = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: object) =>
+const send = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: object) =>
   app.inject({ method, url: `/api/v1${path}`, ...(body && { body }) });
 const listAccounts = async () =>
   listResponseSchema(accountSchema).parse((await send('GET', '/accounts')).json()).items;
@@ -284,6 +284,53 @@ test('tax codes keep their exact rate and fix it once created', async () => {
   expect(
     (await send('POST', '/tax-codes', { name: 'ppn LAMA', rate: '1', inclusive: false })).statusCode,
   ).toBe(409);
+});
+
+test('a tax code can apply to part of the price, fixed once created', async () => {
+  const add12 = (extra: object) =>
+    send('POST', '/tax-codes', { name: randomUUID(), rate: '12', inclusive: false, ...extra });
+  const base = { baseNumerator: 11, baseDenominator: 12 };
+  const tax = (await add12(base)).json<TaxCode>();
+  expect(tax).toMatchObject({ rate: '12.0000', ...base });
+  expect((await add12({})).json()).toMatchObject({ baseNumerator: 1, baseDenominator: 1 });
+  const change = { name: 'PPN', active: true, version: 1, baseNumerator: 1 };
+  expect((await send('PATCH', `/tax-codes/${tax.id}`, change)).json()).toMatchObject(base);
+  for (const [baseNumerator, baseDenominator] of [[13, 12], [0, 12], [1.5, 2], [1, 1001]]) {
+    expect((await add12({ baseNumerator, baseDenominator })).statusCode).toBe(400);
+  }
+});
+
+test('the owner sets the PPN registration, and others can read it', async () => {
+  const get = async () => (await send('GET', '/tax-registration')).json<object>();
+  const put = (body: object) => send('PUT', '/tax-registration', body);
+  expect(await get()).toEqual({ from: null, until: null, version: 1 });
+  const saved = await put({ from: '2027-01-01', until: null, version: 1 });
+  expect(saved.json()).toEqual({ from: '2027-01-01', until: null, version: 2 });
+  expect((await put({ from: null, until: null, version: 1 })).json()).toMatchObject({
+    code: 'stale_version',
+  });
+  for (const dates of [
+    { from: null, until: '2027-01-01' },
+    { from: '2027-02-01', until: '2027-01-31' },
+    { from: '2027-02-30', until: null },
+  ]) {
+    expect((await put({ ...dates, version: 2 })).statusCode).toBe(400);
+  }
+  const [log] = await withTenant(database.db, auth.tenantId, (tx) => tx.select().from(auditLog));
+  expect(log).toMatchObject({
+    entity: 'tenants',
+    before: { taxRegisteredFrom: null },
+    after: { taxRegisteredFrom: '2027-01-01' },
+  });
+  const owner = auth;
+  for (const role of ['accountant', 'manager', 'cashier'] as const) {
+    auth = { ...owner, role };
+    expect(await get()).toMatchObject({ from: '2027-01-01' });
+    expect((await put({ from: null, until: null, version: 2 })).statusCode).toBe(403);
+  }
+  // Another company is not affected.
+  auth = await newCompany();
+  expect(await get()).toEqual({ from: null, until: null, version: 1 });
 });
 
 test('another company’s records are out of reach', async () => {

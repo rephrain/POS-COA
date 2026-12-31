@@ -64,6 +64,8 @@ export const taxCodes = pgTable('tax_codes', {
   ...masterData,
   rate: numeric({ precision: 7, scale: 4 }).notNull(),
   inclusive: boolean().notNull(),
+  baseNumerator: integer('base_numerator').notNull().default(1),
+  baseDenominator: integer('base_denominator').notNull().default(1),
 });
 
 export const paymentMethods = pgTable('payment_methods', {

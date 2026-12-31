@@ -32,6 +32,9 @@ export const tenants = pgTable('tenants', {
   cashRoundingStep: numeric('cash_rounding_step', { precision: 19, scale: 4 }).notNull().default('0'),
   status: text({ enum: ['active', 'suspended'] }).notNull().default('active'),
   goLiveDate: date('go_live_date'),
+  version: integer().notNull().default(1),
+  taxRegisteredFrom: date('tax_registered_from'),
+  taxRegisteredUntil: date('tax_registered_until'),
 });
 
 export const users = pgTable('users', {

@@ -8,6 +8,7 @@ export async function loadTenantSettings(tx: Transaction, tenantId: string) {
     .select({
       decimals: tenants.decimals,
       cashRoundingStep: tenants.cashRoundingStep,
+      taxRegistration: { from: tenants.taxRegisteredFrom, until: tenants.taxRegisteredUntil },
       today: sql<string>`(now() AT TIME ZONE ${tenants.timezone})::date::text`,
     })
     .from(tenants)
