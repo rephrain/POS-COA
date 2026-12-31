@@ -248,8 +248,12 @@ label.check input {
   font-size: 1.75rem;
   font-weight: 700;
 }
+.sold strong {
+  display: block;
+}
 .sold {
   display: grid;
+  gap: 1rem;
   margin: 1rem 0;
   padding: 0.75rem 1rem;
   border: 2px solid var(--accent);
@@ -261,4 +265,78 @@ button.primary {
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 600;
+}
+.records .opened {
+  display: grid;
+  flex-basis: 100%;
+  gap: 1rem;
+}
+/* Always black on white, as on paper. */
+.receipt {
+  box-sizing: border-box;
+  padding: 2mm 0;
+  background: #fff;
+  color: #000;
+  font-size: 9pt;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.opened .receipt {
+  box-sizing: content-box;
+  padding: 4mm;
+  border: 1px solid var(--line);
+}
+.receipt :is(h2, p) {
+  margin: 0;
+  text-align: center;
+}
+.receipt h2 {
+  font-size: 12pt;
+}
+.receipt dl,
+.receipt .item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 2mm;
+}
+.receipt dl {
+  margin: 2mm 0;
+  padding-top: 2mm;
+  border-top: 1px dashed #000;
+}
+.receipt :is(.item, .name) {
+  grid-column: 1 / -1;
+}
+.receipt dl .item:has(.name):not(:last-child) {
+  margin-bottom: 1.5mm;
+}
+.receipt :is(.item, dt) {
+  break-inside: avoid;
+}
+.receipt dd {
+  margin: 0;
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.receipt .total {
+  font-size: 12pt;
+  font-weight: 700;
+}
+/* Kept off the screen but laid out, so its length can be measured. */
+.to-print {
+  position: absolute;
+  top: 0;
+  left: -100mm;
+  visibility: hidden;
+}
+@media print {
+  body:has(.to-print) #root {
+    display: none;
+  }
+  .to-print {
+    position: static;
+    margin: 0 auto;
+    visibility: visible;
+  }
 }

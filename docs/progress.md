@@ -44,7 +44,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 - [x] T24 Sale API: price, discount, tax, rounding, stock, journal
 - [x] T25 POS screen with barcode input
-- [ ] T26 Receipt printing, 58 and 80 mm
+- [x] T26 Receipt printing, 58 and 80 mm
 - [ ] T27 Cash shifts and sale void
 - [ ] T28 Settlements and bank reconciliation
 - [ ] T29 Sales returns and refunds
@@ -192,7 +192,14 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T25**: when a sale gets no answer, the screen keeps it in the browser tab and only offers to send the same sale with the same key again, also after a reload. So it cannot be sold twice. Closing the tab loses it.
 - **T25**: the screen does not show the quantity left, because cashiers cannot see stock. The server refuses what is not there and says how much is left.
 - **T25**: the screen works with one cash method per sale. The register is remembered on the device.
-- **T25, for T26**: the message after a sale is where a receipt can be printed. There is no list of sales yet, so an older receipt cannot be opened again.
 - **T25, for T27**: show the open shift instead of the register.
+- **T26**: receipts are in `apps/web/src/receipt.tsx`. They print from the browser on 58 or 80 mm paper, remembered on the device. The page is as long as the receipt. The printer settings of the computer must use the same paper, without headers and footers.
+- **T26**: lines show the price as the customer saw it. Tax that is added to prices is a line of its own; tax inside prices is named below the total.
+- **T26**: cash received and change are printed only right after the sale, because they are not stored. A reprint shows the amounts paid.
+- **T26**: a receipt uses the current names of the company, items and payment methods, so a reprint after a rename shows the new name. Amounts never change.
+- **T26**: the sample receipts were approved on 2026-12-31.
+- **T26, open**: a receipt has no company address, phone or tax number, because the spec has no fields for them. The text and the way numbers are written are English.
+- **T26**: added the Sales screen, a list that is searched by number or note. A cashier sees only their own sales. `/sales` now also returns `postedAt`.
+- **T26, for T27 and T29**: a reversed sale has no receipt button. Decide whether voids and returns print one.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

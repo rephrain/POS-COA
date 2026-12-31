@@ -57,6 +57,8 @@ export const createSaleSchema = z.object({
 });
 
 export const saleSchema = stockDocumentSchema.extend({
+  /** The moment of the sale, for the receipt. */
+  postedAt: z.string().nullable(),
   registerId: z.uuid(),
   registerName: z.string(),
   /** Before discount and tax. */

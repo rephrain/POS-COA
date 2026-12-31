@@ -35,7 +35,7 @@ let slow: Promise<void> | null;
 
 const sold = (total = '1.0000') =>
   Response.json({
-    id: uuid(), number: 'INV-2026-000001', status: 'posted', docDate: '2026-12-31', note: null,
+    id: uuid(), number: 'INV-2026-000001', status: 'posted', postedAt: '2026-12-31T03:05:00.000Z', docDate: '2026-12-31', note: null,
     reversesId: null, reversedById: null, version: 1, registerId: register.id, registerName: 'Kasir 1',
     subtotal: '1', discount: '0', tax: '0', rounding: '0', total, lines: [], payments: [],
   }, { status: 201 });
@@ -133,6 +133,13 @@ test('scans, takes cash, shows the change, and starts the next sale', async () =
 
   await complete();
   expect((await screen.findByRole('status')).textContent).toBe('Sold INV-2026-000001 for 49,500.Change: 500');
+  // The receipt shows the cash, and after printing the next scan can start.
+  const print = vi.fn();
+  vi.stubGlobal('print', print);
+  click('Print receipt');
+  expect(print).toHaveBeenCalledOnce();
+  expect(document.querySelector('.to-print')?.textContent).toContain('Cash received50,000Change500');
+  expect(document.activeElement).toBe(field(SCANNER));
   expect(sales.map(({ body }) => body)).toEqual([{
     registerId: register.id,
     note: null,

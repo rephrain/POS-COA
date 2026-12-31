@@ -169,6 +169,7 @@ test('golden step 3: tax is added to a price without tax', async () => {
   expect(totals(sale)).toEqual(['100000', '0', '10000', '0', '110000']);
   expect(sale).toMatchObject({ status: 'posted', registerName: 'Kasir 1' });
   expect(sale.number).toMatch(/^INV-\d{4}-0*1$/);
+  expect(Math.abs(Date.now() - Date.parse(sale.postedAt ?? ''))).toBeLessThan(60_000);
   expect(await ledger()).toEqual({
     CASH: '110000', SALES: '-100000', TAX_OUT: '-10000', COGS: '55000', INVENTORY: '-55000',
   });

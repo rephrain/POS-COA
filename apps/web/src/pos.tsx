@@ -19,11 +19,13 @@ import {
   type Item,
   type PaymentMethod,
   type PricedLine,
+  type Sale,
 } from '@pos/shared';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { z } from 'zod';
 import { api, ApiRequestError } from './api.ts';
 import { showAmount, toAmount } from './entries.tsx';
+import { PrintReceipt } from './receipt.tsx';
 import { loadAll, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 import { showCost } from './stock-documents.tsx';
@@ -85,7 +87,8 @@ const sentSchema = z.object({
   body: createSaleSchema,
   lines: z.array(cartLineSchema),
   payments: z.array(paymentSchema),
-  change: z.string(),
+  /** Null when nothing was paid in cash. */
+  cash: z.object({ received: z.string(), change: z.string() }).nullable(),
 });
 type Sent = z.infer<typeof sentSchema>;
 
@@ -132,6 +135,8 @@ function priceCartLine({ item, quantity, price, discount }: CartLine, setup: Set
 interface Settled {
   total: Decimal;
   rounding: Decimal;
+  /** Null when nothing is paid in cash. */
+  received: Decimal | null;
   change: Decimal;
   payments: { methodId: string; amount: string; reference: string | null }[];
   /** What each payment comes to, in the order on the screen. */
@@ -169,6 +174,7 @@ function settle(exact: Decimal, step: string, payments: (Payment & { method: Pay
   return {
     total: usesCash ? entered.plus(cash) : exact,
     rounding: usesCash ? cash.minus(rest) : none,
+    received: usesCash ? received : null,
     change: Decimal.max(received.minus(cash), 0),
     due,
     problem,
@@ -216,7 +222,7 @@ export function Sell() {
   const [lines, setLines] = useState<CartLine[]>(sent?.lines ?? []);
   const [payments, setPayments] = useState<Payment[]>(sent?.payments ?? [newPayment()]);
   const [chosen, setChosen] = useState(() => localStorage.getItem(registerPlace) ?? '');
-  const [sold, setSold] = useState<{ number: string; total: string; change: string } | null>(null);
+  const [sold, setSold] = useState<{ sale: Sale; cash: Sent['cash'] } | null>(null);
 
   const scanner = useRef<HTMLInputElement>(null);
   const queue = useRef(Promise.resolve());
@@ -291,14 +297,14 @@ export function Sell() {
     };
     request(async () => {
       try {
-        const { number, total } = await api('/sales', saleSchema, {
+        const saved = await api('/sales', saleSchema, {
           method: 'POST',
           body: sale.body,
           idempotencyKey: sale.key,
         });
         decided();
         startOver();
-        setSold({ number: number ?? '', total, change: sale.change });
+        setSold({ sale: saved, cash: sale.cash });
       } catch (cause) {
         if (!isUndecided(cause, triedBefore)) {
           decided();
@@ -358,8 +364,9 @@ export function Sell() {
       })),
       payments: settled.payments,
     });
-    const change = settled.change.toFixed();
-    send({ key: crypto.randomUUID(), body, lines, payments, change }, false);
+    const { received, change } = settled;
+    const cash = received && { received: received.toFixed(), change: change.toFixed() };
+    send({ key: crypto.randomUUID(), body, lines, payments, cash }, false);
   };
   /** A scan ends with Enter. In another field it goes back to scanning, and never sells. */
   const onEnter = (event: KeyboardEvent) => {
@@ -388,9 +395,17 @@ export function Sell() {
         </label>
       ) : <p>{register.name}</p>}
       {sold && (
-        <div role="status" className="sold">
-          Sold {sold.number} for {showAmount(sold.total)}.
-          <strong>Change: {showAmount(sold.change)}</strong>
+        <div className="sold">
+          <div role="status">
+            Sold {sold.sale.number} for {showAmount(sold.sale.total)}.
+            {sold.cash && <strong>Change: {showAmount(sold.cash.change)}</strong>}
+          </div>
+          <PrintReceipt
+            sale={sold.sale}
+            settings={setup.settings}
+            cash={sold.cash ?? undefined}
+            onPrinted={() => { scanner.current?.focus(); }}
+          />
         </div>
       )}
       {error && <p role="alert">{error}</p>}

@@ -90,6 +90,7 @@ async function withDetails(tx: Transaction, rows: Sale[]) {
   const paymentsOf = Map.groupBy(payments, ({ parentId }) => parentId);
   return rows.map((sale) => ({
     ...sale,
+    postedAt: sale.postedAt?.toISOString() ?? null,
     registerName: names.get(sale.registerId) ?? '',
     lines: linesOf.get(sale.id) ?? [],
     payments: paymentsOf.get(sale.id) ?? [],
