@@ -32,7 +32,7 @@ const PAGE = 50;
 const amountFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 4 });
 export const showAmount = (amount: string) => amountFormat.format(amount as Intl.StringNumericLiteral);
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
-const showDate = (date: string) => dateFormat.format(new Date(date));
+export const showDate = (date: string) => dateFormat.format(new Date(date));
 /** 2027-03-10 for today, as date inputs need it. */
 const today = () => new Intl.DateTimeFormat('en-CA').format();
 

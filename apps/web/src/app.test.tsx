@@ -793,3 +793,47 @@ test('suppliers have no credit limit, and an accountant only looks', async () =>
   expect(await screen.findByLabelText('Days to pay')).toBeTruthy();
   expect(screen.queryByLabelText('Credit limit')).toBeNull();
 });
+
+test('lists stock per warehouse, and opens the stock card', async () => {
+  const stock = {
+    itemId: coffee.id,
+    sku: 'KOPI',
+    name: 'Kopi',
+    unit: 'pcs',
+    active: true,
+    quantity: '12.5000',
+    value: '125000.0000',
+    averageCost: '10000.0000',
+    warehouses: [
+      { id: crypto.randomUUID(), name: 'Gudang', quantity: '10.0000', value: '100000.0000' },
+      { id: crypto.randomUUID(), name: 'Toko', quantity: '2.5000', value: '25000.0000' },
+    ],
+  };
+  const empty = {
+    ...stock,
+    itemId: crypto.randomUUID(),
+    name: 'Teh',
+    quantity: '0.0000',
+    averageCost: null,
+    warehouses: [],
+  };
+  const sold = {
+    id: crypto.randomUUID(),
+    date: '2026-12-31',
+    warehouse: 'Toko',
+    sourceType: 'sale_return',
+    quantity: '-1.5000',
+    value: '-15000.0000',
+    balanceQuantity: '2.5000',
+    balanceValue: '25000.0000',
+  };
+  const fetch = open('/stock', Response.json(ready), list(stock, empty), list(sold));
+  expect(await screen.findByText('12.5 pcs, worth 125,000, average cost 10,000')).toBeTruthy();
+  expect(screen.getByText('none in stock')).toBeTruthy();
+  expect(screen.getByRole('row', { name: 'Toko 2.5 25,000' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('link', { name: 'Stock card of Kopi' }));
+  expect(await screen.findByRole('heading', { name: 'Stock card of Kopi' })).toBeTruthy();
+  const row = 'Dec 31, 2026 Sale return Toko -1.5 -15,000 2.5 25,000';
+  expect(await screen.findByRole('row', { name: row })).toBeTruthy();
+  expect(fetch.mock.calls[2]?.[0]).toBe(`/api/v1/stock/${coffee.id}/movements?limit=50`);
+});

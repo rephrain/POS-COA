@@ -29,7 +29,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 - [x] T15 Items, services, units, warehouses, registers; extend provisioning
 - [x] T16 Customers and suppliers
-- [ ] T17 Stock ledger and average costing
+- [x] T17 Stock ledger and average costing
 - [ ] T18 Counts, adjustments, transfers
 - [ ] T19 CSV import and opening stock, cash and bank
 
@@ -93,7 +93,6 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T12**: a sale's revenue and cost lines go into one entry. A reversal is stored as `<type>_reversal` with the same source ID, so an event can be reversed only once.
 - **T12**: chosen accounts are checked. Money must move through Cash, Bank or Clearing or their sub-accounts, as each rule allows. Expenses may use Operating Expenses, its sub-accounts, or an expense account the tenant added.
 - **T12, for the accountant**: the expected journal lines for each row of the posting table are in `apps/api/test/posting-rules.test.ts`.
-- **T11, for T17**: use `forbid_change()` on stock movements.
 - **T11, for T35**: triggers stop even the table owner from deleting journals. Deleting a tenant needs a reviewed way around them.
 - **T13**: signup first sends a link to the email address (valid 1 day), then creates the company from it. Otherwise someone could register another person's address and receive their later invitations. Endpoints added: `/signup/lookup` and `/signup/complete`.
 - **T13**: `provisionTenant` creates everything in one transaction. T15 adds the warehouse and register there. Number sequences start by themselves with the first document.
@@ -120,12 +119,17 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **PPN, for the tax adviser**: the base is rounded before the tax is worked out, and per line. Confirm this matches the tax invoice.
 - **T15**: signup also creates a main warehouse and a first register, and migration `0013` adds them to existing companies.
 - **T15**: an item's kind is fixed once created. Unit and category are optional; a tax code is required. SKUs differ by more than case, and barcodes are unique, also among inactive items.
-- **T15, for T17**: refuse to deactivate a warehouse that still has stock. Now only an active register blocks it.
 - **T15, for T24**: an item can still have a tax code that was deactivated. Decide whether selling it is refused or only warned about.
 - **T15, for T25**: the barcode of one item can equal the SKU of another. A scan should look for a barcode first.
 - **T15, for T27**: a register can move to another warehouse. Refuse that while it has an open shift.
 - **T16**: customers and suppliers have a code that is unique per company, ignoring case. Cashiers cannot read them, as the permission table says. T30 must decide how a cashier picks the customer of a credit sale.
 - **T16, for T30**: a credit limit of null means no limit, and 0 means no credit. Payment terms count days from the invoice date; 0 means due at once.
 - **T16, for T20 to T30**: pass `customerId` or `supplierId` to `post`, and the receivable or payable lines carry it. Reversals copy it. It is optional in the engine, so each document must have its own test that it is set.
+- **T17**: only `moveStock` in `modules/inventory/stock.ts` writes stock, and lint enforces it through `@pos/db/stock`. Documents call it in their own transaction and post the values it returns, so stock and journal get the same amounts. Nothing calls it yet; T18 is the first.
+- **T17, for T18 to T29**: call `moveStock` once per transaction, with every line. A second call can deadlock. T18 needs a way to send a transfer's outgoing value to the other warehouse within that one call.
+- **T17**: leave out the value for stock going out at average cost. Give it for stock coming in, for undoing a movement at its own cost, and with quantity 0 for a price difference. If undoing would leave value without stock, or less than nothing, it is refused (`stock_value`).
+- **T17, for T19**: movements are always dated today. Opening stock is dated at go-live, so T19 must add a date for it.
+- **T17**: a warehouse with stock cannot be deactivated, and an inactive one takes no movements. An item with stock can still be deactivated; its stock stays in the list.
+- **T17**: added `GET /stock/{item}/movements` for the stock card. Cashiers cannot see stock, because it shows costs. T25 must decide whether the POS shows the quantity left.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

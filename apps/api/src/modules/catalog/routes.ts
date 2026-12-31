@@ -2,6 +2,7 @@ import { categories, registers, units, warehouses, type Database } from '@pos/db
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { AppError } from '../../errors.ts';
+import { assertNoStock } from '../inventory/stock.ts';
 import { registerItems } from './items.ts';
 import { registerNamed } from './named.ts';
 import { registerPartners } from './partners.ts';
@@ -25,6 +26,7 @@ export function registerCatalog(root: FastifyInstance, db: Database): void {
           code: 'warehouse_in_use',
         });
       }
+      await assertNoStock(tx, id);
     },
   });
   registerRegisters(root, db);

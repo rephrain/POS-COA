@@ -13,6 +13,7 @@ import {
 } from './email-links.tsx';
 import { Customers, Suppliers } from './partners.tsx';
 import { SessionGate, useSession } from './session.tsx';
+import { StockCard, StockList } from './stock.tsx';
 import { Users } from './users.tsx';
 
 function Layout() {
@@ -25,6 +26,7 @@ function Layout() {
         <Link to="/items">Items</Link>
         {can(tenant.role, 'view_operations') && (
           <>
+            <Link to="/stock">Stock</Link>
             <Link to="/customers">Customers</Link>
             <Link to="/suppliers">Suppliers</Link>
           </>
@@ -89,6 +91,8 @@ export function App() {
       <Route element={<SessionGate><Layout /></SessionGate>}>
         <Route index element={<Home />} />
         <Route path="items" element={<Items />} />
+        <Route path="stock" element={<StockList />} />
+        <Route path="stock/:id" element={<StockCard />} />
         <Route path="customers" element={<Customers />} />
         <Route path="suppliers" element={<Suppliers />} />
         <Route path="units" element={<UnitsAndCategories />} />
