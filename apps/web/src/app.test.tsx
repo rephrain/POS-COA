@@ -281,27 +281,66 @@ test('keeps what was typed when adding an account is refused', async () => {
 });
 
 test('sends a tax rate as text and shows it without trailing zeros', async () => {
-  const tax = { id: crypto.randomUUID(), name: 'PPN', inclusive: true, active: true, version: 1 };
+  const tax = {
+    id: crypto.randomUUID(),
+    name: 'PPN',
+    inclusive: true,
+    baseNumerator: 1,
+    baseDenominator: 1,
+    active: true,
+    version: 1,
+  };
+  const ppn = { ...tax, rate: '11.5000', baseNumerator: 11, baseDenominator: 12 };
+  const registration = () => Response.json({ from: null, until: null, version: 1 });
   const fetch = open(
     '/tax-codes',
     Response.json(ready),
     list(),
-    Response.json({ ...tax, rate: '11.5000' }, { status: 201 }),
+    registration(),
+    Response.json(ppn, { status: 201 }),
     list(
-      { ...tax, rate: '11.5000' },
+      ppn,
       { ...tax, id: crypto.randomUUID(), name: 'Zero', rate: '0.0000' },
       { ...tax, id: crypto.randomUUID(), name: 'Ten', rate: '10.0000' },
     ),
+    registration(),
   );
-  await screen.findByRole('heading', { name: 'Tax codes' });
+  await screen.findByText(/not registered for PPN/);
   type('Name', 'PPN');
   type('Rate in %', '11,5');
+  type('Tax applies to', '11/12');
   fireEvent.click(screen.getByLabelText('Prices include this tax'));
   await click('Add tax code');
-  expect(await screen.findByText('11.5%, included in prices')).toBeTruthy();
+  expect(await screen.findByText('11.5% on 11/12 of the price, included in prices')).toBeTruthy();
   expect(screen.getByText('0%, included in prices')).toBeTruthy();
   expect(screen.getByText('10%, included in prices')).toBeTruthy();
-  expect(fetch.mock.calls[2]?.[1].body).toBe('{"name":"PPN","rate":"11.5","inclusive":true}');
+  expect(requests(fetch)[0]?.body).toEqual({
+    name: 'PPN',
+    rate: '11.5',
+    inclusive: true,
+    baseNumerator: 11,
+    baseDenominator: 12,
+  });
+});
+
+test('the owner sets the PPN registration, and an accountant only sees it', async () => {
+  const [none, since] = [
+    { from: null, until: null, version: 1 },
+    { from: '2027-01-01', until: null, version: 2 },
+  ];
+  const responses = [list(), Response.json(none), Response.json(since), list(), Response.json(since)];
+  const fetch = open('/tax-codes', Response.json(ready), ...responses);
+  await screen.findByLabelText('Registered from');
+  type('Registered from', '2027-01-01');
+  await click('Save registration');
+  expect(await screen.findByText('Sales are taxed from 2027-01-01.')).toBeTruthy();
+  expect(requests(fetch)[0]?.body).toEqual({ from: '2027-01-01', until: null, version: 1 });
+
+  cleanup();
+  const tenant = { ...shop, role: 'accountant' as const };
+  open('/tax-codes', Response.json({ ...ready, tenant }), list(), Response.json(since));
+  expect(await screen.findByText('Sales are taxed from 2027-01-01.')).toBeTruthy();
+  expect(screen.queryByLabelText('Registered from')).toBeNull();
 });
 
 test('offers only accounts that fit the payment kind', async () => {

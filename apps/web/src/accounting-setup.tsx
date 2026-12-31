@@ -1,26 +1,37 @@
 import {
   accountSchema,
   accountTypeSchema,
+  can,
   listResponseSchema,
   PAYMENT_KIND_ROLE,
   paymentKindSchema,
   paymentMethodSchema,
   taxCodeSchema,
+  taxRegistrationSchema,
   type Account,
   type AccountRole,
   type PaymentKind,
+  type TaxCode,
+  type TaxRegistration,
 } from '@pos/shared';
 import { useState, type ReactNode } from 'react';
 import { z } from 'zod';
 import { api } from './api.ts';
 import { loadAll, useRecords } from './records.ts';
+import { useSession } from './session.tsx';
 
 const accountList = listResponseSchema(accountSchema);
 const taxCodeList = listResponseSchema(taxCodeSchema);
 const paymentMethodList = listResponseSchema(paymentMethodSchema);
 
 export const loadAccounts = () => loadAll('/accounts', accountList);
-const loadTaxCodes = () => loadAll('/tax-codes', taxCodeList);
+const loadTaxes = async () => {
+  const [taxCodes, registration] = await Promise.all([
+    loadAll('/tax-codes', taxCodeList),
+    api('/tax-registration', taxRegistrationSchema),
+  ]);
+  return { taxCodes, registration };
+};
 const loadPaymentMethods = async () => {
   const [methods, accounts] = await Promise.all([
     loadAll('/payment-methods', paymentMethodList),
@@ -216,13 +227,71 @@ export function Accounts() {
   );
 }
 
+/** The bases PPN uses. The API takes any fraction. */
+const BASES = { '1/1': 'The full price', '11/12': '11/12 of the price (ordinary goods under PPN)' };
+
+const describeTax = ({ rate, inclusive, baseNumerator, baseDenominator }: TaxCode) => {
+  const base = baseNumerator === baseDenominator ? '' : ` on ${baseNumerator}/${baseDenominator} of the price`;
+  return `${trimRate(rate)}%${base}, ${inclusive ? 'included in' : 'added to'} prices`;
+};
+
+function describeRegistration({ from, until }: TaxRegistration): string {
+  if (!from) return 'This company is not registered for PPN, so sales are not taxed.';
+  return `Sales are taxed from ${from}${until ? ` until ${until}, the last day` : ''}.`;
+}
+
+function Registration(props: {
+  registration: TaxRegistration;
+  busy: boolean;
+  onSave: (body: object) => void;
+}) {
+  const { registration, busy, onSave } = props;
+  const { from, until, version } = registration;
+  return (
+    <form
+      className="row"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        onSave({ from: text(form, 'from') || null, until: text(form, 'until') || null, version });
+      }}
+    >
+      <label>
+        Registered from
+        <input name="from" type="date" defaultValue={from ?? ''} />
+      </label>
+      <label>
+        Last day, if it ended
+        <input name="until" type="date" defaultValue={until ?? ''} />
+      </label>
+      <button disabled={busy}>Save registration</button>
+    </form>
+  );
+}
+
 export function TaxCodes() {
-  const { busy, error, notice, data: taxCodes, change } = useRecords(loadTaxCodes);
+  const { busy, error, notice, data, change } = useRecords(loadTaxes);
+  const { tenant } = useSession();
   return (
     <>
       <h1>Tax codes</h1>
-      <p>A rate cannot change once added. When a tax rate changes, add a new code and deactivate the old one.</p>
+      <h2>PPN registration (PKP)</h2>
+      {data && <p>{describeRegistration(data.registration)}</p>}
+      {data && can(tenant.role, 'administer') && (
+        <Registration
+          key={data.registration.version}
+          registration={data.registration}
+          busy={busy}
+          onSave={(body) => {
+            change(async () => {
+              await api('/tax-registration', taxRegistrationSchema, { method: 'PUT', body });
+              return 'Saved the registration';
+            });
+          }}
+        />
+      )}
       <h2>Add a tax code</h2>
+      <p>A rate cannot change once added. When a tax rate changes, add a new code and deactivate the old one.</p>
       <form
         className="row"
         onSubmit={(event) => {
@@ -230,10 +299,13 @@ export function TaxCodes() {
           const { currentTarget } = event;
           const form = new FormData(currentTarget);
           const name = text(form, 'name');
+          const [baseNumerator, baseDenominator] = text(form, 'base').split('/').map(Number);
           const body = {
             name,
             rate: text(form, 'rate').trim().replace(',', '.'),
             inclusive: form.has('inclusive'),
+            baseNumerator,
+            baseDenominator,
           };
           change(
             async () => {
@@ -258,6 +330,14 @@ export function TaxCodes() {
             required
           />
         </label>
+        <label>
+          Tax applies to
+          <select name="base">
+            {Object.entries(BASES).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
         <label className="check">
           <input name="inclusive" type="checkbox" />
           Prices include this tax
@@ -265,13 +345,13 @@ export function TaxCodes() {
         <button disabled={busy}>Add tax code</button>
       </form>
       <Messages notice={notice} error={error} />
-      <ul className="records" aria-busy={!taxCodes}>
-        {taxCodes?.map((taxCode) => (
+      <ul className="records" aria-busy={!data}>
+        {data?.taxCodes.map((taxCode) => (
           <Row
             key={rowKey(taxCode)}
             record={taxCode}
             busy={busy}
-            details={`${trimRate(taxCode.rate)}%, ${taxCode.inclusive ? 'included in' : 'added to'} prices`}
+            details={describeTax(taxCode)}
             onSave={(form, active) => {
               const name = text(form, 'name');
               const body = { name, active, version: taxCode.version };

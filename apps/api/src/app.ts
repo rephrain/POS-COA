@@ -16,6 +16,7 @@ import { AppError } from './errors.ts';
 import { registerAccounting } from './modules/accounting/routes.ts';
 import { registerIdentity, type IdentityOptions } from './modules/identity/routes.ts';
 import type { Session } from './modules/identity/sessions.ts';
+import { registerTenancy } from './modules/tenancy/routes.ts';
 
 export interface Auth {
   tenantId: string;
@@ -110,6 +111,7 @@ export async function buildApp({
   );
 
   registerAccounting(app, db);
+  registerTenancy(app, db);
   await registerIdentity(app, { db, secretKey, secureCookies, mailer, publicUrl });
 
   return app;

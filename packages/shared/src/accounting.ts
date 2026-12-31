@@ -74,14 +74,24 @@ export const taxCodeSchema = z.object({
   rate: z.string(),
   /** True when prices already contain the tax. */
   inclusive: z.boolean(),
+  /** The rate applies to this fraction of the net price, such as 11/12. */
+  baseNumerator: z.number().int(),
+  baseDenominator: z.number().int(),
   ...editSchema,
 });
 export type TaxCode = z.infer<typeof taxCodeSchema>;
-export const createTaxCodeSchema = z.object({
-  name: nameSchema,
-  rate: percentString,
-  inclusive: z.boolean(),
-});
+export const createTaxCodeSchema = z
+  .object({
+    name: nameSchema,
+    rate: percentString,
+    inclusive: z.boolean(),
+    baseNumerator: z.number().int().min(1).max(1000).default(1),
+    baseDenominator: z.number().int().min(1).max(1000).default(1),
+  })
+  .refine(
+    ({ baseNumerator, baseDenominator }) => baseNumerator <= baseDenominator,
+    'The taxable base must not be more than the price',
+  );
 
 export const paymentKindSchema = z.enum(['cash', 'bank', 'clearing']);
 export type PaymentKind = z.infer<typeof paymentKindSchema>;

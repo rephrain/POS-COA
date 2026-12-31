@@ -8,7 +8,7 @@ Conventions
 • Drafts may be edited. Posted documents change only through a reversal.
 Tables
 Table	Main columns beyond the conventions
-tenants	name, slug, timezone, currency, decimals, cash_rounding_step, status, go_live_date
+tenants	name, slug, timezone, currency, decimals, cash_rounding_step, status, go_live_date, tax_registered_from, tax_registered_until
 users	email, password_hash, totp_secret (encrypted), is_platform_admin, status
 memberships	user_id, tenant_id, role
 sessions, user_tokens	user_id, token_hash, expires_at, revoked_at, purpose
@@ -16,7 +16,7 @@ audit_log	user_id, action, entity, entity_id, before, after
 idempotency_keys	key, request_hash, response, expires_at
 accounts	code, name, type, parent_id, is_system, is_control
 account_roles	role, account_id
-tax_codes	name, rate, inclusive
+tax_codes	name, rate, inclusive, base_numerator, base_denominator
 payment_methods	name, kind (cash, bank, clearing), account_id
 periods	starts_on, ends_on, status
 number_sequences	doc_type, year, next_value
@@ -26,13 +26,13 @@ customers, suppliers	code, name, phone, email, tax_number, payment_terms_days, c
 warehouses, registers	name; registers have warehouse_id
 cash_shifts	register_id, user_id, opened_at, closed_at, opening_cash, counted_cash, expected_cash
 sales	customer_id, register_id, shift_id, subtotal, discount, tax, rounding, total, due_date, is_opening
-sale_lines	item_id, qty, price, discount, tax_code_id, tax_amount, unit_cost
+sale_lines	item_id, qty, price, discount, tax_code_id, net_amount, tax_base, tax_rate, tax_amount, unit_cost
 sale_payments	sale_id, method_id, amount, reference, settlement_id
 customer_receipts, receipt_allocations	customer_id, method_id, amount; sale_id, amount
 sales_returns, sales_return_lines	sale_id, refund_method_id; sale_line_id, qty, restock
 purchase_orders, po_lines	supplier_id; item_id, qty, price
 goods_receipts, receipt_lines	po_id, supplier_id, warehouse_id; po_line_id, item_id, qty, cost
-supplier_bills, bill_lines	supplier_id, supplier_ref, due_date, total, is_opening; receipt_line_id, item_id, qty, price, tax_amount
+supplier_bills, bill_lines	supplier_id, supplier_ref, due_date, total, is_opening; receipt_line_id, item_id, qty, price, net_amount, tax_base, tax_rate, tax_amount
 supplier_payments, payment_allocations	supplier_id, method_id, amount; bill_id, amount
 purchase_returns, purchase_return_lines	supplier_id, bill_id; receipt_line_id, qty, credit_price
 stock_movements	item_id, warehouse_id, qty, value, source_type, source_line_id
@@ -45,6 +45,11 @@ tax_settlements	from_date, to_date, output, input, paid, bank_account_id
 journal_entries	entry_date, period_id, source_type, source_id, rule_version, is_closing, memo
 journal_lines	entry_id, account_id, debit, credit, customer_id, supplier_id
 Statuses are draft, posted and reversed. Purchase orders use draft, approved, partial, closed and cancelled. Paid state on invoices and bills is derived from allocations. Periods are open or closed.
+Tax
+• The rate applies to a taxable base: the net price after discount, times base_numerator / base_denominator. Ordinary goods under PPN use 12% on 11/12.
+• Round the base, then the tax. Net price plus tax is always the amount paid.
+• Documents store the net price, base, rate and tax of each line.
+• Output tax is charged only when the document date is within the company’s registration for PPN. Otherwise the whole price is revenue.
 API
 • REST under /api/v1, JSON, with money and quantities as strings.
 • Lists use cursor, limit, from, to and q.
@@ -57,7 +62,7 @@ Catalog	/items, /units, /categories, /customers, /suppliers, /warehouses, /regis
 Sales	/shifts, /sales, /sales/{id}/void, /sales-returns, /customer-receipts, /settlements
 Purchasing	/purchase-orders, /goods-receipts, /supplier-bills, /supplier-payments, /purchase-returns
 Inventory	/stock, /stock-counts, /transfers
-Accounting	/accounts, /periods, /journals, /money-entries, /bank-reconciliations, /tax-settlements
+Accounting	/accounts, /tax-codes, /tax-registration, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /tax-settlements
 Reports	/reports/{name} with format=json or csv
 Platform	/platform/tenants with suspend, export and delete actions
 Documents are posted with POST /{resource}/{id}/post and reversed with /reverse. A POS sale posts in one request.

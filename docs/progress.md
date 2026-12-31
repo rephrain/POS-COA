@@ -109,12 +109,15 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **Accountant review, 2026-12-31, applied** (migration `0011`, posting rules version 2): 12 accounts added; tax is settled at period end and paid later through Tax Payable; opening tax and opening unbilled receipts; count gains go to Inventory Shrinkage; drawer differences are separate from rounding; manual journals are numbered `JV`; reopening a month needs a reason.
 - **Accountant review, already covered**: an unbilled return clears GRNI at receipt cost with the difference in PPV; a return of a discounted sale posts Sales Returns net of the discount; card refunds credit Clearing; negative stock is blocked and leftover value is cleared at zero quantity; the share on hand is the smaller of on-hand and received quantity.
 - **Accountant review, open, not approved yet**: these change the spec, so each needs a decision before its task.
-  - Before T15: taxable base separate from price (such as 11/12), and a dated setting for companies not registered for PPN.
   - Before T19: clearing and locking Opening Balance Equity; stock taken by the owner or given away; freight-in.
   - Before T21: tax that cannot be credited goes into cost; tax invoice number and status; the claim deadline.
   - Before T27 to T30: drawer differences per cashier; matching each payout to Clearing; recovery of written-off debts.
   - Before T31: PPV within cost of sales; net sales below discounts; reporting standard, with a bad-debt allowance and inventory write-downs if SAK EP.
   - Before T33: no reopening after the tax return is filed; settle only the input tax claimed.
   - No task yet: second approval above an amount, limits on manual posting to 3200 and 3900, equity accounts for a PT, regional restaurant tax.
+- **PPN settings, approved 2026-12-31** (migration `0012`, before T15): tax codes have a taxable base as a fraction, and the company has PPN registration dates. The dates are on the Tax codes screen, because there is no company settings screen yet. Owners change them; everyone can read them.
+- **PPN, for T21 and T24**: use `calculateTax` with `isTaxRegistered(taxRegistration, docDate)` for every line, and store its net, base, rate and tax. It charges no tax when the company is not registered; tax on a purchase is then still billed and goes into cost.
+- **PPN, for T24**: registration dates can change freely now. Once taxed sales exist, refuse a change that would alter the tax status of posted documents.
+- **PPN, for the tax adviser**: the base is rounded before the tax is worked out, and per line. Confirm this matches the tax invoice.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.
