@@ -13,5 +13,6 @@ export * from './imports.ts';
 export * from './purchasing.ts';
 export * from './sales.ts';
 export * from './sales-returns.ts';
+export * from './receivables.ts';
 export * from './shifts.ts';
 export * from './banking.ts';

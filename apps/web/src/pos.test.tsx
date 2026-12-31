@@ -31,6 +31,7 @@ const shift = {
   countedCash: null as string | null, expectedCash: null as string | null, version: 1,
 };
 const other = { ...shift, id: uuid(), registerName: 'Kasir 2', userEmail: 'b@example.com' };
+const budi = { id: uuid(), code: 'C-1', name: 'Budi' };
 let shifts: (typeof shift)[];
 /** What was sent to open and close shifts. */
 let moves: object[];
@@ -47,7 +48,7 @@ const sold = (total = '1.0000') =>
   Response.json({
     id: uuid(), number: 'INV-2026-000001', status: 'posted', postedAt: '2026-12-31T03:05:00.000Z', docDate: '2026-12-31', note: null,
     reversesId: null, reversedById: null, version: 1, registerId: register.id, registerName: 'Kasir 1', shiftOpen: true,
-    subtotal: '1', discount: '0', tax: '0', rounding: '0', total, lines: [], payments: [],
+    customerId: null, customerName: null, dueDate: null, credit: '0', subtotal: '1', discount: '0', tax: '0', rounding: '0', total, lines: [], payments: [],
   }, { status: 201 });
 
 const respond = async (url: string, init: RequestInit): Promise<Response> => {
@@ -75,6 +76,9 @@ const respond = async (url: string, init: RequestInit): Promise<Response> => {
       q ? `${sku} ${name}`.toLowerCase().includes(q) : barcode === code || sku.toLowerCase() === code?.toLowerCase()));
   }
   const answers: Record<string, () => Response> = {
+    '/customers/choices': () => Response.json({
+      items: [budi].filter(({ name }) => name.toLowerCase().includes(searchParams.get('q')?.toLowerCase() ?? '')),
+    }),
     '/session': () => Response.json(session),
     '/shifts': () => list(...shifts),
     '/registers': () => list(register),
@@ -166,6 +170,8 @@ test('scans, takes cash, shows the change, and starts the next sale', async () =
   expect(sales.map(({ body }) => body)).toEqual([{
     shiftId: shift.id,
     note: null,
+    customerId: null,
+    credit: '0',
     lines: [
       { itemId: kopi.id, qty: '2', price: '20000', discount: '0' },
       { itemId: gula.id, qty: '0.25', price: '22000', discount: '0' },
@@ -364,4 +370,79 @@ test('a manager sees all shifts and closes one that was left open', async () => 
   type('Cash counted in the drawer', '98000');
   click('Close this shift');
   expect(await screen.findByText(/^Shift closed\. Counted 98,000/)).toBeTruthy();
+});
+
+const sellOnCredit = async () => {
+  click('Sell on credit');
+  type('Customer code or name', 'bud');
+  fireEvent.keyDown(field('Customer code or name'), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('button', { name: 'C-1 Budi' }));
+};
+
+test('sells on credit: all of it, a typed part, or what is not paid now', async () => {
+  step = '100.0000';
+  await openAs('cashier');
+  scan('gula');
+  await screen.findByText('Gula');
+  await sellOnCredit();
+  // Nothing is paid now, so nothing is asked about payments, and nothing is rounded.
+  expect(screen.queryByLabelText('Payment method')).toBeNull();
+  expect(screen.queryByLabelText('Cash received')).toBeNull();
+  expect(field('On credit to Budi').placeholder).toBe('22,000');
+  await complete();
+  await screen.findByRole('status');
+  expect(sales[0]?.body).toMatchObject({ payments: [], customerId: budi.id, credit: '22000' });
+
+  scan('gula');
+  await screen.findByText('Gula');
+  await sellOnCredit();
+  type('On credit to Budi', '30000');
+  expect(screen.getByText('The amount on credit is more than the total.')).toBeTruthy();
+  type('On credit to Budi', '12030');
+  expect(completeButton().disabled).toBe(true);
+  click('Add a payment');
+  // 9,970 is left for cash, which is rounded to 10,000.
+  await totalIs('22,030');
+  await complete();
+  await waitFor(() => { expect(sales).toHaveLength(2); });
+  expect(sales[1]?.body).toMatchObject({
+    customerId: budi.id, credit: '12030', payments: [{ methodId: cash.id, amount: '10000' }],
+  });
+  await screen.findByText('No items yet.');
+
+  // The next customer pays at once again.
+  scan('gula');
+  await screen.findByText('Gula');
+  await complete();
+  await waitFor(() => { expect(sales).toHaveLength(3); });
+  expect(sales[2]?.body).toMatchObject({ customerId: null, credit: '0', payments: [{ amount: '22000' }] });
+});
+
+test('a customer that is not found or is removed leaves an ordinary sale', async () => {
+  await openAs('cashier');
+  scan('gula');
+  await screen.findByText('Gula');
+  click('Sell on credit');
+  type('Customer code or name', 'xyz');
+  click('Find');
+  expect((await screen.findByRole('alert')).textContent).toContain('No customer found for xyz.');
+  click('Cancel');
+  await sellOnCredit();
+  click('Remove Budi');
+  expect(field('Payment method')).toBeTruthy();
+  await complete();
+  await screen.findByRole('status');
+  expect(sales[0]?.body).toMatchObject({ customerId: null, credit: '0', payments: [{ methodId: cash.id, amount: '22000' }] });
+});
+
+test('a refused sale on credit says why and stays', async () => {
+  answer = () => failure(422, 'credit_limit', 'Budi has only 300 credit left');
+  await openAs('cashier');
+  scan('gula');
+  await screen.findByText('Gula');
+  await sellOnCredit();
+  await complete();
+  expect((await screen.findByRole('alert')).textContent).toContain('Budi has only 300 credit left');
+  expect(screen.getByText('Gula')).toBeTruthy();
+  expect(field('On credit to Budi')).toBeTruthy();
 });

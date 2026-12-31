@@ -3,6 +3,8 @@ import {
   API_PREFIX,
   createCustomerSchema,
   createSupplierSchema,
+  customerChoiceQuerySchema,
+  customerChoicesSchema,
   customerSchema,
   listResponseSchema,
   pageQuerySchema,
@@ -140,7 +142,37 @@ function registerPartner(
   );
 }
 
+const MAX_CHOICES = 10;
+
 export function registerPartners(root: FastifyInstance, db: Database): void {
+  // For a sale on credit. Cashiers see no more than the code and the name.
+  root.withTypeProvider<ZodTypeProvider>().get(
+    `${API_PREFIX}/customers/choices`,
+    {
+      config: { access: 'sell' },
+      schema: {
+        querystring: customerChoiceQuerySchema,
+        response: { 200: customerChoicesSchema },
+      },
+    },
+    async (request) => {
+      const { id, code, name, active } = customers;
+      const items = await withTenant(db, requireAuth(request).tenantId, (tx) =>
+        tx
+          .select({ id, code, name })
+          .from(customers)
+          .where(
+            and(
+              active,
+              sql`position(lower(${request.query.q}) in lower(concat_ws(' ', ${code}, ${name}))) > 0`,
+            ),
+          )
+          .orderBy(asc(name), asc(id))
+          .limit(MAX_CHOICES),
+      );
+      return { items };
+    },
+  );
   registerPartner(root, db, {
     entity: 'customers',
     // It has every column of suppliers, and Drizzle reads and writes the extra one as well.

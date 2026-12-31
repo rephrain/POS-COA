@@ -1,7 +1,9 @@
 import {
   cashShifts,
+  customerReceipts,
   items,
   paymentMethods,
+  receiptAllocations,
   registers,
   saleLines,
   salePayments,
@@ -43,6 +45,7 @@ import { nextNumber } from '../../numbering.ts';
 import { post, reverse } from '../accounting/posting/engine.ts';
 import { moveStock, movedValues, reverseStock, type StockLine } from '../inventory/stock.ts';
 import { loadTenantSettings } from '../tenancy/settings.ts';
+import { findWriteOff, holdCustomer, holdInvoice } from './receivables.ts';
 import { visibleTo } from './sales.ts';
 import { holdOpenShift } from './shifts.ts';
 
@@ -158,6 +161,46 @@ async function toLines(tx: Transaction, saleId: string, input: Fields['lines'], 
   });
 }
 
+/** Every payment for a sale: at once, or later for its invoice. */
+async function loadPaid(tx: Transaction, saleId: string) {
+  const method = {
+    methodId: paymentMethods.id,
+    name: paymentMethods.name,
+    kind: paymentMethods.kind,
+    accountId: paymentMethods.accountId,
+  };
+  const atOnce = await tx
+    .select({ ...method, amount: salePayments.amount })
+    .from(salePayments)
+    .innerJoin(paymentMethods, eq(paymentMethods.id, salePayments.methodId))
+    .where(eq(salePayments.parentId, saleId))
+    .orderBy(asc(salePayments.lineNo));
+  const later = await tx
+    .select({ ...method, amount: receiptAllocations.amount })
+    .from(receiptAllocations)
+    .innerJoin(customerReceipts, eq(customerReceipts.id, receiptAllocations.parentId))
+    .innerJoin(paymentMethods, eq(paymentMethods.id, customerReceipts.methodId))
+    .where(and(eq(receiptAllocations.saleId, saleId), eq(customerReceipts.status, 'posted')))
+    .orderBy(asc(customerReceipts.id));
+  return [...atOnce, ...later];
+}
+
+/** What is open on the invoice of a sale. A return lowers that before anything is refunded. */
+async function loadOpen(tx: Transaction, sale: Sale): Promise<Decimal> {
+  if (!sale.customerId) return new Decimal(0);
+  const { openAmount } = await holdInvoice(tx, sale.id);
+  const writeOff = await findWriteOff(tx, sale.id);
+  if (writeOff) {
+    // Otherwise money would go to someone who never paid all of it.
+    throw new AppError(
+      'business_rule',
+      `Part of ${sale.number ?? ''} was written off. Reverse ${writeOff} first`,
+      { code: 'written_off' },
+    );
+  }
+  return new Decimal(openAmount);
+}
+
 /**
  * Splits a refund over the ways the sale was paid, never more by any of them than was paid with it.
  * Only cash is rounded. As with the lines, that is worked out for all refunds together, so that
@@ -171,18 +214,7 @@ async function toRefunds(
   drawerMethodId: string,
   { cashRoundingStep }: Settings,
 ) {
-  const paid = await tx
-    .select({
-      methodId: salePayments.methodId,
-      name: paymentMethods.name,
-      kind: paymentMethods.kind,
-      accountId: paymentMethods.accountId,
-      amount: salePayments.amount,
-    })
-    .from(salePayments)
-    .innerJoin(paymentMethods, eq(paymentMethods.id, salePayments.methodId))
-    .where(eq(salePayments.parentId, sale.id))
-    .orderBy(asc(salePayments.lineNo));
+  const paid = await loadPaid(tx, sale.id);
   if (preferred && !paid.some(({ methodId }) => methodId === preferred)) {
     throw new AppError('business_rule', 'Refund by a payment method of the sale', {
       code: 'invalid_reference',
@@ -221,8 +253,8 @@ async function toRefunds(
       isCash ? row.kind === 'cash' : row.methodId === way;
     const taken = amountsOf(paid.filter(isWay));
     const back = amountsOf(earlier.filter(isWay));
-    // Before rounding: what the sale left open for cash, and what of it was refunded.
-    const whole = isCash ? new Decimal(sale.total).minus(sale.rounding).minus(amountsOf(paid.filter((row) => !isWay(row)))) : taken;
+    // Before rounding: what was due in cash, and what of it was refunded.
+    const whole = isCash ? taken.minus(sale.rounding) : taken;
     const before = isCash ? back.minus(rounded?.sum ?? 0) : back;
     const part = Decimal.min(left, whole.minus(before));
     left = left.minus(part);
@@ -260,20 +292,23 @@ async function prepare(tx: Transaction, auth: Auth, saleId: string, input: Field
   const subtotal = sum(lines.map(({ net }) => net));
   const tax = sum(lines.map((line) => line.tax));
   const exact = subtotal.plus(tax);
+  const applied = Decimal.min(exact, await loadOpen(tx, sale));
   const { refunds, rounding } = await toRefunds(
-    tx, sale, exact, input.refundMethodId, shift.methodId, settings,
+    tx, sale, exact.minus(applied), input.refundMethodId, shift.methodId, settings,
   );
   return {
     shift,
+    sale,
     settings,
     lines,
     refunds,
-    amounts: { subtotal, tax, rounding, total: exact.plus(rounding) },
+    amounts: { subtotal, tax, rounding, applied, total: exact.plus(rounding) },
   };
 }
 type Prepared = Awaited<ReturnType<typeof prepare>>;
 
-const columnsOf = ({ amounts: { subtotal, tax, rounding, total } }: Prepared) => ({
+const columnsOf = ({ amounts: { subtotal, tax, rounding, applied, total } }: Prepared) => ({
+  appliedAmount: applied.toFixed(4),
   subtotal: subtotal.toFixed(4),
   tax: tax.toFixed(4),
   rounding: rounding.toFixed(4),
@@ -420,7 +455,7 @@ async function approve(tx: Transaction, auth: Auth, id: string, version: number)
     .orderBy(asc(salesReturnLines.lineNo));
   // Again, because other returns since the draft change what is open and how amounts are rounded.
   const prepared = await prepare(tx, auth, draft.saleId, { ...draft, lines: input });
-  const { shift, settings, lines, refunds, amounts } = prepared;
+  const { shift, sale, settings, lines, refunds, amounts } = prepared;
   const lineIds = await saveLines(tx, auth, id, prepared);
   const [register] = await tx.select().from(registers).where(eq(registers.id, shift.registerId));
   if (!register) throw new Error('The shift has no register');
@@ -454,14 +489,19 @@ async function approve(tx: Transaction, auth: Auth, id: string, version: number)
     TYPE,
     {
       refunds: refunds.map(({ accountId, amount }) => ({ accountId, amount })),
-      receivable: '0',
+      receivable: amounts.applied,
       returned: amounts.subtotal,
       tax: amounts.tax,
       rounding: amounts.rounding,
       restocked: sum(lines.map(({ cost }) => cost ?? '0')),
       damaged: sum(values.filter((_, index) => moves[index]?.sourceType === DAMAGED)).negated(),
     },
-    { id, date: today, memo: memo(number, draft.note) },
+    {
+      id,
+      date: today,
+      memo: memo(number, draft.note),
+      ...(sale.customerId && { customerId: sale.customerId }),
+    },
   );
   const [posted] = await tx
     .update(salesReturns)
@@ -494,7 +534,12 @@ async function undo(tx: Transaction, auth: Auth, id: string): Promise<Return> {
     });
   }
   await holdOpenShift(tx, original.shiftId);
-  await tx.select({ id: sales.id }).from(sales).where(eq(sales.id, original.saleId)).for('no key update');
+  const [sale] = await tx
+    .select({ customerId: sales.customerId })
+    .from(sales)
+    .where(eq(sales.id, original.saleId))
+    .for('no key update');
+  if (sale?.customerId) await holdCustomer(tx, sale.customerId);
   const refunds = await tx
     .select({ settlementId: salesReturnRefunds.settlementId })
     .from(salesReturnRefunds)
@@ -656,17 +701,12 @@ export function registerSalesReturns(root: FastifyInstance, db: Database): void 
       const auth = requireAuth(request);
       return withTenant(db, auth.tenantId, async (tx) => {
         const sale = await loadSale(tx, auth, request.query.saleId);
-        const methods = await tx
-          .selectDistinct({ id: paymentMethods.id, name: paymentMethods.name })
-          .from(salePayments)
-          .innerJoin(paymentMethods, eq(paymentMethods.id, salePayments.methodId))
-          .where(eq(salePayments.parentId, sale.id))
-          .orderBy(asc(paymentMethods.name));
+        const methods = new Map((await loadPaid(tx, sale.id)).map(({ methodId, name }) => [methodId, name]));
         const sold = await loadSold(tx, sale.id);
         return {
           saleId: sale.id,
           saleNumber: sale.number ?? '',
-          methods,
+          methods: [...methods].map(([id, name]) => ({ id, name })),
           items: sold
             .map(({ id, itemId, sku, name, kind, price, qty, returnedQty }) => ({
               saleLineId: id,

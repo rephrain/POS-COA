@@ -21,41 +21,50 @@ export const updateCompanySettingsSchema = z.object({
   version: z.number().int(),
 });
 
-export const createSaleSchema = z.object({
-  /** The seller's own open shift. It decides the register. */
-  shiftId: z.uuid(),
-  note: noteSchema.default(null),
-  lines: z
-    .array(
-      z.object({
-        itemId: z.uuid(),
-        qty: positiveDecimalString,
-        /** Per unit, as the customer was told. */
-        price: nonNegativeDecimalString,
-        /** For the whole line, as the customer sees it. */
-        discount: nonNegativeDecimalString.default('0'),
-      }),
-    )
-    .min(1, 'Add an item')
-    .max(500, 'Sell at most 500 lines at once'),
-  payments: z
-    .array(
-      z.object({
-        methodId: z.uuid(),
-        /** Without change given back. Cash that is rounded down to nothing is 0. */
-        amount: nonNegativeDecimalString,
-        /** Such as the approval code of a card payment. */
-        reference: z
-          .string()
-          .trim()
-          .max(100)
-          .transform((text) => text || null)
-          .nullable()
-          .default(null),
-      }),
-    )
-    .max(20, 'Use at most 20 payments'),
-});
+export const createSaleSchema = z
+  .object({
+    /** The seller's own open shift. It decides the register. */
+    shiftId: z.uuid(),
+    note: noteSchema.default(null),
+    /** Who pays later. Only with credit. */
+    customerId: z.uuid().nullable().default(null),
+    /** The part of the total that the customer pays later. The payments cover the rest. */
+    credit: nonNegativeDecimalString.default('0'),
+    lines: z
+      .array(
+        z.object({
+          itemId: z.uuid(),
+          qty: positiveDecimalString,
+          /** Per unit, as the customer was told. */
+          price: nonNegativeDecimalString,
+          /** For the whole line, as the customer sees it. */
+          discount: nonNegativeDecimalString.default('0'),
+        }),
+      )
+      .min(1, 'Add an item')
+      .max(500, 'Sell at most 500 lines at once'),
+    payments: z
+      .array(
+        z.object({
+          methodId: z.uuid(),
+          /** Without change given back. Cash that is rounded down to nothing is 0. */
+          amount: nonNegativeDecimalString,
+          /** Such as the approval code of a card payment. */
+          reference: z
+            .string()
+            .trim()
+            .max(100)
+            .transform((text) => text || null)
+            .nullable()
+            .default(null),
+        }),
+      )
+      .max(20, 'Use at most 20 payments'),
+  })
+  .refine(
+    ({ customerId, credit }) => (customerId !== null) === /[1-9]/.test(credit),
+    'Choose a customer for a sale on credit, and only then',
+  );
 
 export const saleSchema = stockDocumentSchema.extend({
   /** The moment of the sale, for the receipt. */
@@ -64,6 +73,12 @@ export const saleSchema = stockDocumentSchema.extend({
   registerName: z.string(),
   /** While its shift is open, a sale can be voided. */
   shiftOpen: z.boolean(),
+  /** Null when all was paid at once. */
+  customerId: z.uuid().nullable(),
+  customerName: z.string().nullable(),
+  dueDate: z.string().nullable(),
+  /** What was not paid at once. Payments since then do not change it. */
+  credit: z.string(),
   /** Before discount and tax. */
   subtotal: z.string(),
   /** Before tax. */

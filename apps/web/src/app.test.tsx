@@ -407,6 +407,7 @@ const moneyEntry = (extra: object = {}) => ({
   amount: '1250000.0000',
   fromAccountId: cash.id,
   supplierId: null,
+  saleId: null,
   toAccountId: rent.id,
   note: 'March',
   reversesId: null,
@@ -469,6 +470,7 @@ test('drafts an expense, then posts it with a key that a retry reuses', async ()
     amount: '1250000',
     fromAccountId: cash.id,
     supplierId: null,
+    saleId: null,
     toAccountId: rent.id,
     note: 'March',
   });
@@ -507,8 +509,34 @@ test('asks only for the accounts that a kind needs, and edits a draft in place',
     kind: 'capital',
     fromAccountId: null,
     supplierId: null,
+    saleId: null,
     toAccountId: bank.id,
     version: 1,
+  });
+});
+
+test('writes off an invoice as a bad debt, without accounts', async () => {
+  const invoice = {
+    id: crypto.randomUUID(), number: 'INV-2027-000001', customerId: crypto.randomUUID(), customerName: 'Budi',
+    docDate: '2027-03-01', dueDate: '2027-03-31', total: '39600.0000', openAmount: '9600.0000',
+  };
+  const draft = moneyEntry({ kind: 'bad_debt', fromAccountId: null, toAccountId: null, saleId: invoice.id, note: null });
+  const fetch = open(
+    '/money-entries', Response.json(ready), list(), list(cash, rent), list(invoice),
+    Response.json(draft, { status: 201 }), list({ ...draft, saleNumber: invoice.number }), list(cash, rent),
+  );
+  await screen.findByLabelText('Kind');
+  type('Kind', 'bad_debt');
+  expect(screen.queryByLabelText('Paid from')).toBeNull();
+  await screen.findByRole('option', { name: 'INV-2027-000001 Budi, 9,600 open' });
+  type('Invoice', invoice.id);
+  type('Date', '2027-03-10');
+  type('Amount', '9600');
+  await click('Save draft');
+  expect(await screen.findByText(/Bad debt, INV-2027-000001/)).toBeTruthy();
+  expect(requests(fetch)[0]?.body).toEqual({
+    kind: 'bad_debt', docDate: '2027-03-10', amount: '9600', fromAccountId: null, toAccountId: null,
+    supplierId: null, saleId: invoice.id, note: '',
   });
 });
 

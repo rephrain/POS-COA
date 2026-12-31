@@ -20,7 +20,7 @@ const line = (saleLineId: string, name: string, qty: string, restock: boolean) =
 const document = (change: Partial<SalesReturn>): SalesReturn => ({
   id: uuid(), number: null, status: 'draft', docDate: '2027-01-01', note: null, reversesId: null, reversedById: null,
   version: 1, saleId: sale, saleNumber: 'INV-1', shiftId: mine, registerName: 'Kasir 1', shiftOpen: true,
-  refundMethodId: null, subtotal: '20000', tax: '2000', rounding: '0', total: '22000',
+  refundMethodId: null, subtotal: '20000', tax: '2000', rounding: '0', total: '22000', appliedAmount: '0',
   lines: [line(kopi, 'Kopi', '1.0000', false)],
   refunds: [{ methodId: qris, methodName: 'QRIS', amount: '5000' }, { methodId: cash, methodName: 'Cash', amount: '17000' }],
   ...change,

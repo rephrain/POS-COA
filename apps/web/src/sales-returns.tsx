@@ -173,10 +173,12 @@ function ReturnForm(props: {
     </form>
   );
 }
-const refundText = ({ refunds }: SalesReturn) =>
-  refunds.length === 0
-    ? 'nothing to refund'
-    : `refund ${refunds.map(({ methodName, amount }) => `${showAmount(amount)} by ${methodName}`).join(' and ')}`;
+const refundText = ({ refunds, appliedAmount }: SalesReturn) => {
+  const applied = /[1-9]/.test(appliedAmount) && `lower the invoice by ${showAmount(appliedAmount)}`;
+  const parts = refunds.map(({ methodName, amount }) => `${showAmount(amount)} by ${methodName}`);
+  const money = parts.length > 0 && `refund ${parts.join(' and ')}`;
+  return [applied, money].filter(Boolean).join(' and ') || 'nothing to refund';
+};
 
 export function SalesReturns() {
   const { tenant } = useSession();

@@ -13,7 +13,8 @@ const line = (name: string, change: Partial<Line>): Line => ({
 const sale = (change: Partial<Sale>): Sale => ({
   id: uuid(), number: 'INV-2026-000001', status: 'posted', docDate: '2026-12-31', note: null,
   postedAt: '2026-12-31T03:05:00.000Z', reversesId: null, reversedById: null, version: 1,
-  registerId: uuid(), registerName: 'Kasir 1', shiftOpen: false, subtotal: '0.0000', discount: '0.0000', tax: '0.0000',
+  registerId: uuid(), registerName: 'Kasir 1', shiftOpen: false,
+  customerId: null, customerName: null, dueDate: null, credit: '0', subtotal: '0.0000', discount: '0.0000', tax: '0.0000',
   rounding: '0.0000', total: '0.0000', lines: [], payments: [], ...change,
 });
 const paid = (methodName: string, amount: string, reference: string | null = null) =>

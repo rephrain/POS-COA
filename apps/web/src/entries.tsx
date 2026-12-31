@@ -15,6 +15,7 @@ import { useMemo, useRef, useState } from 'react';
 import { accountsUnder, capitalize, loadAccounts, Messages, text } from './accounting-setup.tsx';
 import { api } from './api.ts';
 import { SupplierSelect } from './purchasing.tsx';
+import { loadOpenInvoices } from './receivables.tsx';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 
 const periodList = listResponseSchema(periodSchema);
@@ -129,6 +130,7 @@ const KIND: Record<MoneyKind, { label: string; from: string; to: string }> = {
   drawings: { label: 'Owner takes money out', from: 'Paid from', to: '' },
   opening_balance: { label: 'Opening balance', from: '', to: 'Balance of' },
   supplier_refund: { label: 'Supplier pays back a credit', from: '', to: 'Paid into' },
+  bad_debt: { label: 'Bad debt, an invoice that will not be paid', from: '', to: '' },
 };
 
 /** Expense accounts, except the system ones that only automatic posting uses. */
@@ -142,6 +144,22 @@ export function expenseAccounts(accounts: Account[]): Account[] {
   return accounts.filter(
     (account) =>
       account.active && account.type === 'expense' && [null, 'OPEX'].includes(roleOf(account)),
+  );
+}
+
+function InvoiceSelect({ selected }: { selected: string }) {
+  const { error, data } = useRecords(loadOpenInvoices);
+  return (
+    <label>
+      Invoice
+      {/* Keyed, because the choice can only be shown once the list is there. */}
+      <select key={data ? 'ready' : 'loading'} name="sale" defaultValue={selected} required>
+        <option value="">{error ?? 'Choose an invoice'}</option>
+        {data?.map(({ id, number, customerName, openAmount }) => (
+          <option key={id} value={id}>{number} {customerName}, {showAmount(openAmount)} open</option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -172,6 +190,7 @@ function MoneyEntryForm(props: {
           fromAccountId: from ? text(form, 'from') : null,
           toAccountId: to ? text(form, 'to') : null,
           supplierId: kind === 'supplier_refund' ? text(form, 'supplier') : null,
+          saleId: kind === 'bad_debt' ? text(form, 'sale') : null,
           note: text(form, 'note'),
         });
       }}
@@ -201,6 +220,7 @@ function MoneyEntryForm(props: {
           required
         />
       </label>
+      {kind === 'bad_debt' && <InvoiceSelect selected={draft?.saleId ?? ''} />}
       {kind === 'supplier_refund' && <SupplierSelect selected={draft?.supplierId ?? undefined} />}
       {from && (
         <label>
@@ -245,9 +265,10 @@ export function MoneyEntries() {
   const labels = new Map(data?.accounts.map((account) => [account.id, accountLabel(account)]));
   const accountName = (id: string | null) => (id && labels.get(id)) ?? '';
 
-  const describe = ({ kind, fromAccountId, toAccountId, note }: MoneyEntry) =>
+  const describe = ({ kind, fromAccountId, toAccountId, saleNumber, note }: MoneyEntry) =>
     [
-      KIND[kind].label,
+      kind === 'bad_debt' ? 'Bad debt' : KIND[kind].label,
+      saleNumber,
       [accountName(fromAccountId), accountName(toAccountId)].filter(Boolean).join(' → '),
       note,
     ]

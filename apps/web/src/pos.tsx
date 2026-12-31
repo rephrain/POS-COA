@@ -2,6 +2,8 @@ import {
   can,
   cashDue,
   companySettingsSchema,
+  customerChoiceSchema,
+  customerChoicesSchema,
   createSaleSchema,
   Decimal,
   isTaxRegistered,
@@ -17,6 +19,7 @@ import {
   shiftSchema,
   taxCodeSchema,
   taxRegistrationSchema,
+  type CustomerChoice,
   type Item,
   type PaymentMethod,
   type PricedLine,
@@ -91,12 +94,20 @@ const newPayment = (methodId = ''): Payment => ({
   reference: '',
 });
 
+const creditSchema = z.object({
+  customer: customerChoiceSchema,
+  /** Empty for all that is not paid now. */
+  amount: z.string(),
+});
+type Credit = z.infer<typeof creditSchema>;
+
 /** A sale that was sent, with what the screen needs to go on after its answer. */
 const sentSchema = z.object({
   key: z.string(),
   body: createSaleSchema,
   lines: z.array(cartLineSchema),
   payments: z.array(paymentSchema),
+  credit: creditSchema.nullable().default(null),
   /** Null when nothing was paid in cash. */
   cash: z.object({ received: z.string(), change: z.string() }).nullable(),
 });
@@ -200,6 +211,39 @@ function settle(exact: Decimal, step: string, payments: (Payment & { method: Pay
   };
 }
 
+/**
+ * Works out what is left on credit, then what each payment must be. When no credit is typed, the
+ * payments are exactly what is typed, and the rest is credit.
+ */
+function settleWithCredit(
+  exact: Decimal,
+  step: string,
+  payments: (Payment & { method: PaymentMethod })[],
+  credit: Credit | null,
+): Settled & { credit: Decimal } {
+  const none = new Decimal(0);
+  if (!credit) return { ...settle(exact, step, payments), credit: none };
+  const refuse = (problem: string) => ({ ...settle(exact, step, payments), credit: none, problem });
+  if (credit.amount.trim() !== '') {
+    const owed = amountOf(credit.amount);
+    if (!owed) return refuse('Check the amount on credit.');
+    if (owed.isZero()) return refuse('Nothing is left on credit. Remove the customer.');
+    if (owed.gt(exact)) return refuse('The amount on credit is more than the total.');
+    const settled = settle(exact.minus(owed), step, payments);
+    return { ...settled, total: settled.total.plus(owed), credit: owed };
+  }
+  const paid = payments.map(({ amount }) => (amount.trim() === '' ? null : amountOf(amount)));
+  if (paid.includes(null)) return refuse('Enter how much is paid now, and by which method.');
+  if (payments.some(({ method }, index) => method.kind === 'cash' && !cashDue(paid[index] ?? none, step).eq(paid[index] ?? none))) {
+    return refuse(`Cash is taken in steps of ${showAmount(step)}.`);
+  }
+  const now = Decimal.sum(0, ...paid.map((amount) => amount ?? none));
+  const owed = exact.minus(now);
+  if (owed.isNegative()) return refuse('The payments are more than the total.');
+  if (owed.isZero()) return refuse('Nothing is left on credit. Remove the customer.');
+  return { ...settle(now, step, payments), total: exact, credit: owed };
+}
+
 const findByCode = async (code: string) =>
   (await api(`/items?code=${encodeURIComponent(code)}`, itemList)).items;
 
@@ -231,6 +275,10 @@ export function Sell() {
   const [sent, setSent] = useState(() => readSent(place));
   const [lines, setLines] = useState<CartLine[]>(sent?.lines ?? []);
   const [payments, setPayments] = useState<Payment[]>(sent?.payments ?? [newPayment()]);
+  const [credit, setCredit] = useState<Credit | null>(sent?.credit ?? null);
+  /** What was found for a sale on credit. Null while nobody is being looked for. */
+  const [buyers, setBuyers] = useState<CustomerChoice[] | null>(null);
+  const buyerSearch = useRef<HTMLInputElement>(null);
   const [sold, setSold] = useState<{ sale: Sale; cash: Sent['cash'] } | null>(null);
   const [closing, setClosing] = useState(false);
   const [closed, setClosed] = useState<Shift | null>(null);
@@ -294,9 +342,30 @@ export function Sell() {
       .finally(() => { setSearching((n) => n - 1); });
   };
 
+  const findBuyer = () => {
+    const wanted = buyerSearch.current?.value.trim();
+    if (!wanted) return;
+    api(`/customers/choices?q=${encodeURIComponent(wanted)}`, customerChoicesSchema).then(
+      ({ items }) => {
+        setBuyers(items);
+        if (items.length === 0) miss(`No customer found for ${wanted}.`);
+      },
+      () => { miss(`Could not look up ${wanted}. Try it again.`); },
+    );
+  };
+  const chooseBuyer = (customer: CustomerChoice) => {
+    setCredit({ customer, amount: '' });
+    setBuyers(null);
+    // Usually nothing is paid now. A payment that was typed in stays.
+    setPayments((now) => now.filter(({ amount }) => amount.trim() !== ''));
+    scanner.current?.focus();
+  };
+
   const startOver = () => {
     setLines([]);
     setPayments([newPayment()]);
+    setCredit(null);
+    setBuyers(null);
     setChoices([]);
     setMisses([]);
   };
@@ -336,6 +405,7 @@ export function Sell() {
         <div className="sold">
           <div role="status">
             Sold {sold.sale.number} for {showAmount(sold.sale.total)}.
+            {sold.sale.customerName && ` ${sold.sale.customerName} owes ${showAmount(sold.sale.credit)}.`}
             {sold.cash && <strong>Change: {showAmount(sold.cash.change)}</strong>}
           </div>
           <PrintReceipt
@@ -399,7 +469,9 @@ export function Sell() {
     ...payment,
     method: setup.methods.find(({ id }) => id === payment.methodId) ?? firstMethod,
   }));
-  const settled = settle(sum(({ due }) => due), setup.settings.cashRoundingStep, paying);
+  const settled = settleWithCredit(
+    sum(({ due }) => due), setup.settings.cashRoundingStep, paying, credit,
+  );
   const problem = complete.length < lines.length ? 'Check the marked items.' : settled.problem;
   const tax = sum((line) => line.tax);
 
@@ -426,16 +498,19 @@ export function Sell() {
         discount: toAmount(discount || '0'),
       })),
       payments: settled.payments,
+      customerId: credit?.customer.id ?? null,
+      credit: settled.credit.toFixed(),
     });
     const { received, change } = settled;
     const cash = received && { received: received.toFixed(), change: change.toFixed() };
-    send({ key: crypto.randomUUID(), body, lines, payments, cash }, false);
+    send({ key: crypto.randomUUID(), body, lines, payments, credit, cash }, false);
   };
   /** A scan ends with Enter. In another field it goes back to scanning, and never sells. */
   const onEnter = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return;
     event.preventDefault();
     if (event.target === scanner.current) scan();
+    else if (event.target === buyerSearch.current) findBuyer();
     else scanner.current?.focus();
   };
 
@@ -634,8 +709,54 @@ export function Sell() {
                 ]);
               }}
             >
-              Split the payment
+              {payments.length === 0 ? 'Add a payment' : 'Split the payment'}
             </button>
+          )}
+          {credit && (
+            <div className="row">
+              <label>
+                On credit to {credit.customer.name}
+                <input
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder={showAmount(settled.credit.toFixed())}
+                  value={credit.amount}
+                  onChange={({ target }) => { setCredit({ ...credit, amount: target.value }); }}
+                />
+              </label>
+              <button
+                type="button"
+                aria-label={`Remove ${credit.customer.name}`}
+                onClick={() => {
+                  setCredit(null);
+                  setPayments((now) => (now.length > 0 ? now : [newPayment()]));
+                }}
+              >
+                Remove
+              </button>
+            </div>
+          )}
+          {!credit && !buyers && (
+            <button type="button" onClick={() => { setBuyers([]); }}>Sell on credit</button>
+          )}
+          {!credit && buyers && (
+            <>
+              <div className="row">
+                <label className="grow">
+                  Customer code or name
+                  <input ref={buyerSearch} type="search" autoComplete="off" />
+                </label>
+                <button type="button" onClick={findBuyer}>Find</button>
+                <button type="button" onClick={() => { setBuyers(null); }}>Cancel</button>
+              </div>
+              <div className="row" role="group" aria-label="Customers found">
+                {buyers.map((customer) => (
+                  <button key={customer.id} type="button" onClick={() => { chooseBuyer(customer); }}>
+                    {customer.code} {customer.name}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
           {settled.change.gt(0) && !problem && lines.length > 0 && (
             <p className="total">Change: {showAmount(settled.change.toFixed())}</p>

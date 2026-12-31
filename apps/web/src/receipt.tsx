@@ -1,7 +1,7 @@
 import { Decimal, roundMoney, type CompanySettings, type Sale } from '@pos/shared';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { showAmount } from './entries.tsx';
+import { showAmount, showDate } from './entries.tsx';
 
 /** The paper in millimetres. Printers leave a border, so the text is narrower. */
 const PAPERS = { 58: 48, 80: 72 } as const;
@@ -50,6 +50,7 @@ function Receipt({ sale, settings, cash }: Props) {
         {sale.number}<br />
         {sale.postedAt && showTime(sale.postedAt, settings.timezone)}<br />
         {sale.registerName}
+        {sale.customerName && <><br />Customer: {sale.customerName}</>}
       </p>
       <dl>
         {lines.map(({ name, qty, price, discount, full }, index) => (
@@ -74,6 +75,9 @@ function Receipt({ sale, settings, cash }: Props) {
             <dt>{methodName}{reference && ` ${reference}`}</dt><dd>{showAmount(amount)}</dd>
           </div>
         ))}
+        {/[1-9]/.test(sale.credit) && sale.dueDate && (
+          <><dt>On credit, due {showDate(sale.dueDate)}</dt><dd>{showAmount(sale.credit)}</dd></>
+        )}
         {cash && (
           <>
             <dt>Cash received</dt><dd>{showAmount(cash.received)}</dd>

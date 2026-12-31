@@ -48,7 +48,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T27 Cash shifts and sale void
 - [x] T28 Settlements and bank reconciliation
 - [x] T29 Sales returns and refunds
-- [ ] T30 Credit sales, receipts, credit limit, bad debt
+- [x] T30 Credit sales, receipts, credit limit, bad debt
 
 ## Phase 6: Reports and automation
 
@@ -98,7 +98,6 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T14**: periods are calendar months. A new one must be next to an existing one, so there are no gaps. A closed period can be opened again; T33 must decide whether that still holds after the year-end close.
 - **T14, for T34**: a new company starts with only the current month. Until T34 opens periods automatically, someone must open each new month on the Periods screen, or posting stops.
 - **T14**: a manual journal posts in one request, because the spec has no table that could hold a draft. Money entries are drafted, edited, posted and reversed like other documents.
-- **T14**: `money_entries` has no `supplier_id`, `sale_id` or the kinds supplier refund and bad debt yet. T22 and T30 add them with a migration, together with the foreign keys.
 - **T14, for later documents**: use `protect_document()` on every document table. A posted row can then only become `reversed`. A reversal is a new, posted row with its own number and `reverses_id`; its journal entry belongs to the original.
 - **T14**: amounts with more decimals than the company uses are refused even if they are zeros (`assertDecimals`). Otherwise "1.000", typed for a thousand rupiah, would become 1.
 - **T14**: only the document can reverse its journal. `/journals/{id}/reverse` accepts manual journals only.
@@ -107,7 +106,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **Accountant review, open, not approved yet**: these change the spec, so each needs a decision before its task.
   - Left out of T19: clearing and locking Opening Balance Equity; stock taken by the owner or given away; freight-in.
   - Before T21: tax that cannot be credited goes into cost; tax invoice number and status; the claim deadline.
-  - Before T27 to T30: drawer differences per cashier; matching each payout to Clearing; recovery of written-off debts.
+  - Before T27 to T30: drawer differences per cashier; matching each payout to Clearing.
   - Before T31: PPV within cost of sales; net sales below discounts; reporting standard, with a bad-debt allowance and inventory write-downs if SAK EP.
   - Before T33: no reopening after the tax return is filed; settle only the input tax claimed.
   - No task yet: second approval above an amount, limits on manual posting to 3200 and 3900, equity accounts for a PT, regional restaurant tax.
@@ -116,8 +115,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **PPN, for the tax adviser**: the base is rounded before the tax is worked out, and per line. Confirm this matches the tax invoice.
 - **T15**: signup also creates a main warehouse and a first register, and migration `0013` adds them to existing companies.
 - **T15**: an item's kind is fixed once created. Unit and category are optional; a tax code is required. SKUs differ by more than case, and barcodes are unique, also among inactive items.
-- **T16**: customers and suppliers have a code that is unique per company, ignoring case. Cashiers cannot read them, as the permission table says. T30 must decide how a cashier picks the customer of a credit sale.
-- **T16, for T30**: a credit limit of null means no limit, and 0 means no credit. Payment terms count days from the invoice date; 0 means due at once.
+- **T16**: customers and suppliers have a code that is unique per company, ignoring case. Cashiers cannot read them, as the permission table says.
 - **T16, for T20 to T30**: pass `customerId` or `supplierId` to `post`, and the receivable or payable lines carry it. Reversals copy it. It is optional in the engine, so each document must have its own test that it is set.
 - **T17**: only `moveStock` in `modules/inventory/stock.ts` writes stock, and lint enforces it through `@pos/db/stock`. Documents call it in their own transaction and post the values it returns, so stock and journal get the same amounts.
 - **T17, for T19 to T29**: call `moveStock` or `reverseStock` once per transaction, with every line. A second call can deadlock.
@@ -163,7 +161,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T22**: goods go back at their current average cost, from the warehouse that received them. A difference with the credit goes to PPV. The credit per unit cannot be more than the price on the bill.
 - **T22**: a return is dated the day it is posted, like all stock. A payment can have any date in an open period, but not before its bills.
 - **T22**: tax goes back in proportion. Returning everything in parts credits exactly what was billed.
-- **T22**: a refund is a money entry of the kind `supplier_refund`, and never more than the credit. Bad debt (T30) still has to be added there.
+- **T22**: a refund is a money entry of the kind `supplier_refund`, and never more than the credit.
 - **T22**: undo in the opposite order: a bill cannot be reversed while a payment or return settles it, nor a return whose credit was used.
 - **T22, open**: money paid to a supplier before there is a bill (an advance) is refused, as the architecture leaves it out of version 1.
 - **T22, for T33**: opening bills must be included in `loadBills`, which they are once they are posted `supplier_bills`.
@@ -178,12 +176,11 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T24**: `POST /sales` creates and posts a sale in one request, dated today, with a number like INV-2026-000001. There are no saved drafts. Stock leaves the warehouse of the register.
 - **T24**: `priceLine` and `cashDue` in `packages/shared/src/sales.ts` work out a line and the cash rounding. The POS screen (T25) must use them too, or its total can differ from the server.
 - **T24**: `price` and `discount` of a line are what the customer sees, so with tax if the price contains tax. `subtotal`, `discount` and `net_amount` of the sale are before tax, as posted. The discount is for the whole line.
-- **T24**: only the part paid in cash is rounded, half up to the step. Payments are without change given back, and must match the total exactly until credit sales exist (T30).
+- **T24**: only the part paid in cash is rounded, half up to the step. Payments are without change given back, and must match the total exactly less the part on credit.
 - **T24, to confirm**: a cashier sells at the price of the item. Only an owner or manager can change a price or give a discount. The permission table does not mention it.
 - **T24**: an item with a deactivated tax code cannot be sold.
 - **T24**: PPN registration dates cannot change in a way that alters the tax status of a day with posted sales of taxed items, or with bills whose input tax was claimed.
 - **T24**: a cashier sees only their own sales. Sales never show costs. `sale_lines.unit_cost` is rounded; returns (T29) must use the value of the stock movement.
-- **T24, for T30 and T33**: `customer_id` and `due_date`, then `is_opening` still have to be added.
 - **T25, API changed**: `GET /items?code=` finds the item with exactly this barcode or SKU. A scan uses it, and a barcode goes before a SKU. Part of a code or name only shows choices, so an unknown barcode never adds another item.
 - **T25**: the Sell screen is in `apps/web/src/pos.tsx`. Scans are queued and looked up in order. Enter in another field goes back to scanning and never completes a sale, because scanners end with Enter.
 - **T25**: when a sale gets no answer, the screen keeps it in the browser tab and only offers to send the same sale with the same key again, also after a reload. So it cannot be sold twice. Closing the tab loses it.
@@ -202,7 +199,6 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T27**: the expected cash is the opening cash plus the cash of sales that were not voided. It is hidden until the count is saved. The opening cash is only a count and posts nothing.
 - **T27, open**: cash taken out of the drawer during a shift, with a money entry or a cash transfer, is not in the expected cash, so it shows as short. Take it out between shifts, or decide on a way to record it.
 - **T27**: a void is a sale without lines, numbered `VOID`, that reverses the entry and puts the goods back at the cost they left with. Exclude rows with `reverses_id` and the status `reversed` in sums (T31).
-- **T27, for T30**: cash receipts in a shift must change `expectedCash` in `modules/sales/shifts.ts`.
 - **T27**: a register cannot move or be deactivated, nor its cash method be deactivated, while a shift is open there.
 - **T27**: lock order for sales: company, shift, sale, register, items, payment methods, stock, number, period.
 - **T28, spec changed**: added `GET /settlements/unsettled` (payments that wait for a payout), `GET /bank-reconciliations/unreconciled` (entries on no statement yet) and `POST /bank-reconciliations/{id}/undo`, with `undone_at`.
@@ -223,6 +219,16 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T29**: lock order: return, shift, sale, refunds, stock, number, period.
 - **T29, open**: a cashier can only return sales of their own, because they see no others. An owner or manager handles the rest.
 - **T29, open**: a return prints no receipt.
-- **T29, for T30**: `toRefunds` in `modules/sales/returns.ts` must first lower the unpaid invoice, and post that part as `receivable`.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.
+- **T30, spec changed**: `customer_receipts` stores the shift whose drawer took the cash, and `sales_returns` the part that lowered the invoice (`applied_amount`). Added `GET /invoices` (sales on credit and what is open) and `GET /customers/choices` (code and name only, for cashiers). New permission `receive_payments` for owner, accountant and manager.
+- **T30**: `test('the full golden scenario')` in `apps/api/test/receivables.test.ts` runs all 11 steps through the API and closes the shift. T31 can build its reports on it.
+- **T30**: Accounts Receivable always equals the open invoices. `modules/sales/receivables.ts` works that out from posted documents; nothing stores a balance. Everything that changes it holds the customer row first. T31 can use it for the receivables report.
+- **T30**: a sale names a customer only when part of it is on credit. The part on credit is not rounded. Due date: sale date plus the payment terms, where 0 days means due at once. A credit limit of null means no limit, and 0 means no credit.
+- **T30**: a receipt is posted by one request and always equals its allocations, because customer deposits are out of scope. It is cash or bank only: `/settlements` knows only card payments of sales.
+- **T30**: cash into a drawer with an open shift must name that shift and is dated today. It counts in the expected cash. A reversal names the drawer that gives the money back, which can be a later shift.
+- **T30**: a return lowers the invoice first, then refunds by the methods it was paid with, also later. Undo in the opposite order: a receipt cannot be reversed after its invoice was refunded, nor a sale voided once collected or written off.
+- **T30**: a bad debt is a money entry. An invoice with a write-off takes no returns until that is reversed. If the customer pays after all, reverse the write-off, then record the payment.
+- **T30**: lock order: shift, sale, customer, then items and stock as before.
+- **T30, open**: ask the accountant whether a debt that is paid after its year was closed may be recovered by reversing the write-off, and how output tax on bad debts is treated. Bad debt now posts the whole open amount, including tax.
+- **T30, for T33**: `sales.is_opening` still has to be added.

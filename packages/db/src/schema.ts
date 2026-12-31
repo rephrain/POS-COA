@@ -149,6 +149,7 @@ export const moneyEntries = pgTable('money_entries', {
   toAccountId: uuid('to_account_id'),
   amount: numeric({ precision: 19, scale: 4 }).notNull(),
   supplierId: uuid('supplier_id'),
+  saleId: uuid('sale_id'),
   note: text(),
 });
 
@@ -287,6 +288,8 @@ export const sales = pgTable('sales', {
   ...stockDocument,
   registerId: uuid('register_id').notNull(),
   shiftId: uuid('shift_id'),
+  customerId: uuid('customer_id'),
+  dueDate: date('due_date'),
   subtotal: numeric({ precision: 19, scale: 4 }).notNull(),
   discount: numeric({ precision: 19, scale: 4 }).notNull(),
   tax: numeric({ precision: 19, scale: 4 }).notNull(),
@@ -326,10 +329,23 @@ export const salesReturns = pgTable('sales_returns', {
   saleId: uuid('sale_id').notNull(),
   shiftId: uuid('shift_id').notNull(),
   refundMethodId: uuid('refund_method_id'),
+  appliedAmount: numeric('applied_amount', { precision: 19, scale: 4 }).notNull().default('0'),
   subtotal: numeric({ precision: 19, scale: 4 }).notNull(),
   tax: numeric({ precision: 19, scale: 4 }).notNull(),
   rounding: numeric({ precision: 19, scale: 4 }).notNull(),
   total: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const customerReceipts = pgTable('customer_receipts', {
+  ...stockDocument,
+  customerId: uuid('customer_id').notNull(),
+  methodId: uuid('method_id').notNull(),
+  shiftId: uuid('shift_id'),
+  amount: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const receiptAllocations = pgTable('receipt_allocations', {
+  ...documentLine,
+  saleId: uuid('sale_id').notNull(),
+  amount: numeric({ precision: 19, scale: 4 }).notNull(),
 });
 export const salesReturnLines = pgTable('sales_return_lines', {
   ...documentLine,

@@ -1,5 +1,6 @@
 import {
   cashShifts,
+  customerReceipts,
   paymentMethods,
   registers,
   salePayments,
@@ -89,7 +90,7 @@ export async function assertNoOpenShift(
   }
 }
 
-/** What the drawer should contain: the opening cash and the cash of sales, less cash refunds. */
+/** What the drawer should contain: the opening cash and the cash of sales and invoices, less refunds. */
 async function expectedCash(tx: Transaction, shift: Shift): Promise<Decimal> {
   const [row] = await tx
     .select({ taken: sql<string>`coalesce(sum(${salePayments.amount}), 0)::text` })
@@ -115,7 +116,19 @@ async function expectedCash(tx: Transaction, shift: Shift): Promise<Decimal> {
         eq(salesReturnRefunds.methodId, shift.methodId),
       ),
     );
-  return new Decimal(shift.openingCash).plus(row?.taken ?? 0).minus(refunded?.given ?? 0);
+  // A receipt that was reversed did come in. Its reversal took the cash out again, perhaps from the
+  // drawer of a later shift.
+  const [received] = await tx
+    .select({
+      net: sql<string>`coalesce(sum(CASE WHEN ${customerReceipts.reversesId} IS NULL
+        THEN ${customerReceipts.amount} ELSE -${customerReceipts.amount} END), 0)::text`,
+    })
+    .from(customerReceipts)
+    .where(eq(customerReceipts.shiftId, shift.id));
+  return new Decimal(shift.openingCash)
+    .plus(row?.taken ?? 0)
+    .minus(refunded?.given ?? 0)
+    .plus(received?.net ?? 0);
 }
 
 async function open(tx: Transaction, auth: Auth, input: z.infer<typeof openShiftSchema>): Promise<Shift> {

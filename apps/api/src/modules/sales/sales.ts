@@ -1,5 +1,6 @@
 import {
   cashShifts,
+  customers,
   items,
   paymentMethods,
   registers,
@@ -42,6 +43,7 @@ import { post, reverse } from '../accounting/posting/engine.ts';
 import { assertUsable } from '../catalog/references.ts';
 import { moveStock, reverseStock } from '../inventory/stock.ts';
 import { holdTenantSettings, loadTenantSettings } from '../tenancy/settings.ts';
+import { assertNotCollected, assertWithinLimit, holdCustomer } from './receivables.ts';
 import { assertNotSettled } from './settlements.ts';
 import { holdOpenShift } from './shifts.ts';
 
@@ -99,6 +101,11 @@ async function withDetails(tx: Transaction, rows: Sale[]) {
         isNull(cashShifts.closedAt),
       ),
     );
+  const buyers = await tx
+    .select({ id: customers.id, name: customers.name })
+    .from(customers)
+    .where(inArray(customers.id, rows.flatMap(({ customerId }) => customerId ?? [])));
+  const buyerNames = new Map(buyers.map(({ id, name }) => [id, name]));
   const openShifts = new Set<string | null>(open.map(({ id }) => id));
   const linesOf = Map.groupBy(lines, ({ parentId }) => parentId);
   const paymentsOf = Map.groupBy(payments, ({ parentId }) => parentId);
@@ -107,10 +114,18 @@ async function withDetails(tx: Transaction, rows: Sale[]) {
     postedAt: sale.postedAt?.toISOString() ?? null,
     registerName: names.get(sale.registerId) ?? '',
     shiftOpen: openShifts.has(sale.shiftId),
+    customerName: (sale.customerId && buyerNames.get(sale.customerId)) ?? null,
+    credit: creditOf(sale, paymentsOf.get(sale.id) ?? []),
     lines: linesOf.get(sale.id) ?? [],
     payments: paymentsOf.get(sale.id) ?? [],
   }));
 }
+
+/** What was not paid at once. A void has no payments of its own, so it does not say. */
+const creditOf = (sale: Sale, payments: { amount: string }[]) =>
+  sale.customerId && !sale.reversesId
+    ? new Decimal(sale.total).minus(sum(payments.map(({ amount }) => new Decimal(amount)))).toFixed(4)
+    : '0';
 
 /** A cashier sees only their own sales. */
 export const visibleTo = ({ role, userId }: Auth) =>
@@ -175,16 +190,17 @@ async function priceLines(tx: Transaction, auth: Auth, input: Fields['lines'], s
 }
 
 /**
- * Checks the payments cover the sale exactly, and works out the cash rounding. Cash goes into the
+ * Checks the payments and the credit cover the sale exactly, and works out the cash rounding. Cash goes into the
  * drawer of the shift, so that its count can be checked.
  */
 async function settle(
   tx: Transaction,
   exact: Decimal,
-  payments: Fields['payments'],
+  { payments, credit }: Fields,
   { decimals, cashRoundingStep }: Settings,
   drawerMethodId: string,
 ) {
+  assertDecimals(credit, decimals);
   const ids = [...new Set(payments.map(({ methodId }) => methodId))].sort();
   for (const id of ids) await assertUsable(tx, paymentMethods, id, 'payment method');
   const methods = new Map(
@@ -205,10 +221,10 @@ async function settle(
   });
   const cash = paid.filter(({ method }) => method.kind === 'cash');
   const other = sum(paid.filter(({ method }) => method.kind !== 'cash').map(({ amount }) => amount));
-  const open = exact.minus(other);
+  const open = exact.minus(credit).minus(other);
   const due = cash.length > 0 && open.gt(0) ? cashDue(open, cashRoundingStep) : open;
   if (!sum(cash.map(({ amount }) => amount)).eq(due)) {
-    const total = other.plus(due);
+    const total = other.plus(due).plus(credit);
     throw new AppError(
       'business_rule',
       due.isNegative()
@@ -219,7 +235,7 @@ async function settle(
   }
   return {
     rounding: due.minus(open),
-    total: other.plus(due),
+    total: other.plus(due).plus(credit),
     paid: paid.filter(({ amount }) => amount.gt(0)),
   };
 }
@@ -237,12 +253,19 @@ async function sell(tx: Transaction, auth: Auth, input: Fields): Promise<Sale> {
   const [register] = await tx.select().from(registers).where(eq(registers.id, shift.registerId));
   if (!register) throw new Error('The register was not checked');
 
+  const customer = input.customerId ? await holdCustomer(tx, input.customerId) : null;
+  if (customer && !customer.active) {
+    throw new AppError('business_rule', `${customer.name} is not an active customer`, {
+      code: 'invalid_reference',
+    });
+  }
   const lines = await priceLines(tx, auth, input.lines, settings);
   const subtotal = sum(lines.map(({ priced }) => priced.revenue));
   const discount = sum(lines.map(({ priced }) => priced.discount));
   const tax = sum(lines.map(({ priced }) => priced.tax));
   const exact = sum(lines.map(({ priced }) => priced.due));
-  const { rounding, total, paid } = await settle(tx, exact, input.payments, settings, shift.methodId);
+  const { rounding, total, paid } = await settle(tx, exact, input, settings, shift.methodId);
+  if (customer) await assertWithinLimit(tx, customer, input.credit);
 
   const owned = { tenantId: auth.tenantId, createdBy: auth.userId };
   const [draft] = await tx
@@ -252,6 +275,8 @@ async function sell(tx: Transaction, auth: Auth, input: Fields): Promise<Sale> {
       docDate: today,
       registerId: register.id,
       shiftId: shift.id,
+      customerId: input.customerId,
+      dueDate: customer && sql`${today}::date + ${customer.paymentTermsDays}::integer`,
       note: input.note,
       subtotal: subtotal.toFixed(4),
       discount: discount.toFixed(4),
@@ -323,14 +348,19 @@ async function sell(tx: Transaction, auth: Auth, input: Fields): Promise<Sale> {
     'sale',
     {
       payments: paid.map(({ method, amount }) => ({ accountId: method.accountId, amount })),
-      receivable: '0',
+      receivable: input.credit,
       revenue: subtotal,
       discount,
       tax,
       rounding,
       cost: sum(values).negated(),
     },
-    { id: parentId, date: today, memo: input.note ? `${number}: ${input.note}` : number },
+    {
+      id: parentId,
+      date: today,
+      memo: input.note ? `${number}: ${input.note}` : number,
+      ...(input.customerId && { customerId: input.customerId }),
+    },
   );
   const [posted] = await tx
     .update(sales)
@@ -362,6 +392,10 @@ async function voidSale(tx: Transaction, auth: Auth, id: string): Promise<Sale> 
     throw new AppError('business_rule', 'This sale was already voided', { code: 'not_reversible' });
   }
   await assertNotSettled(tx, id);
+  if (original.customerId) {
+    await holdCustomer(tx, original.customerId);
+    await assertNotCollected(tx, id);
+  }
   const [returned] = await tx
     .select({ number: salesReturns.number })
     .from(salesReturns)

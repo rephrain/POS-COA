@@ -19,6 +19,7 @@ import { SupplierBills } from './bills.tsx';
 import { SupplierPayments } from './payments.tsx';
 import { Sell } from './pos.tsx';
 import { GoodsReceipts, PurchaseOrders } from './purchasing.tsx';
+import { CustomerReceipts, Invoices } from './receivables.tsx';
 import { PurchaseReturns } from './returns.tsx';
 import { SalesReturns } from './sales-returns.tsx';
 import { Sales } from './sales.tsx';
@@ -44,6 +45,8 @@ function Layout() {
             <Link to="/shifts">Shifts</Link>
             <Link to="/stock">Stock</Link>
             <Link to="/customers">Customers</Link>
+            <Link to="/invoices">Invoices</Link>
+            <Link to="/customer-receipts">Customer payments</Link>
             <Link to="/suppliers">Suppliers</Link>
             <Link to="/purchase-orders">Purchase orders</Link>
             <Link to="/supplier-bills">Supplier bills</Link>
@@ -121,6 +124,8 @@ export function App() {
         <Route path="sell" element={<Sell />} />
         <Route path="sales" element={<Sales />} />
         <Route path="sales-returns" element={<SalesReturns />} />
+        <Route path="invoices" element={<Invoices />} />
+        <Route path="customer-receipts" element={<CustomerReceipts />} />
         <Route path="shifts" element={<Shifts />} />
         <Route path="items" element={<Items />} />
         <Route path="stock" element={<StockList />} />

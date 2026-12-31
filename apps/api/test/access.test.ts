@@ -14,6 +14,7 @@ import { createApp } from './helpers.ts';
 const MATRIX: Record<Permission, [boolean, boolean, boolean, boolean]> = {
   sell:                [true,  false,      true,    true],
   approve_reversals:   [true,  false,      true,    false],
+  receive_payments:    [true,  true,       true,    false],
   view_items:          [true,  true,       true,    true],
   view_operations:     [true,  true,       true,    false],
   manage_operations:   [true,  false,      true,    false],

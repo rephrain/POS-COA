@@ -1,4 +1,4 @@
-import { can, companySettingsSchema, listResponseSchema, saleSchema } from '@pos/shared';
+import { can, companySettingsSchema, Decimal, listResponseSchema, saleSchema, type Sale } from '@pos/shared';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Messages, text } from './accounting-setup.tsx';
@@ -10,6 +10,8 @@ import { useSession } from './session.tsx';
 
 const saleList = listResponseSchema(saleSchema);
 const PAGE = 50;
+
+const paidAtOnce = ({ total, credit }: Sale) => new Decimal(total).minus(credit).toFixed();
 
 /** Past sales, to look up and print again. A cashier gets only their own. */
 export function Sales() {
@@ -53,6 +55,7 @@ export function Sales() {
           <li key={sale.id}>
             <span className="grow">
               <strong>{sale.number}</strong> {sale.reversesId ? sale.note : sale.lines.map(({ name }) => name).join(', ')}
+              {sale.customerName && <small> for {sale.customerName}</small>}
             </span>
             <small>{showDate(sale.docDate)}, {sale.registerName}{sale.status === 'reversed' && ', voided'}</small>
             <span>{showAmount(sale.total)}</span>
@@ -77,7 +80,7 @@ export function Sales() {
                 disabled={busy}
                 aria-label={`Void ${sale.number ?? ''}`}
                 onClick={() => {
-                  const question = `Void ${sale.number ?? ''} and give back ${showAmount(sale.total)}? This cannot be undone.`;
+                  const question = `Void ${sale.number ?? ''} and give back ${showAmount(paidAtOnce(sale))}? This cannot be undone.`;
                   if (!window.confirm(question)) return;
                   change(async () => {
                     const { number } = await api(`/sales/${sale.id}/void`, saleSchema, {

@@ -52,6 +52,8 @@ export const salesReturnSchema = stockDocumentSchema.extend({
       taxAmount: z.string(),
     }),
   ),
+  /** The part that lowers the unpaid invoice. The refunds are the rest. */
+  appliedAmount: z.string(),
   refunds: z.array(z.object({ methodId: z.uuid(), methodName: z.string(), amount: z.string() })),
 });
 export type SalesReturn = z.infer<typeof salesReturnSchema>;
@@ -61,7 +63,7 @@ export const returnableSaleQuerySchema = z.object({ saleId: z.uuid() });
 export const returnableSaleSchema = z.object({
   saleId: z.uuid(),
   saleNumber: z.string(),
-  /** How the sale was paid. */
+  /** How the sale was paid, also later. */
   methods: z.array(z.object({ id: z.uuid(), name: z.string() })),
   items: z.array(
     documentItem.extend({

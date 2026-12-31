@@ -1242,7 +1242,8 @@ test('reversing a return takes everything back, once', async () => {
   expect(sent.map(({ statusCode }) => statusCode)).toEqual(expect.arrayContaining([201, 422]));
   expect(await count("sales_returns WHERE number LIKE 'RET%'")).toBe(2);
   expect({ stock: await stock(), ledger: await ledger() }).toEqual(before);
-  expect(sent[0].json()).toMatchObject({ reversesId: back.id, note: `Reversal of ${back.number ?? ''}`, lines: [] });
+  // Any of the three can be first.
+  expect(sent.find(({ statusCode }) => statusCode === 201)?.json()).toMatchObject({ reversesId: back.id, note: `Reversal of ${back.number ?? ''}`, lines: [] });
   // Nothing came back, so it can still be returned, or voided.
   await undoReturn(await giveBack(sale, [[0, '3']]));
   expect((await voidSale(sale)).statusCode).toBe(201);
