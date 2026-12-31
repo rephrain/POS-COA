@@ -7,6 +7,7 @@ import {
   paymentMethodSchema,
   taxCodeSchema,
   type Account,
+  type AccountRole,
   type PaymentKind,
 } from '@pos/shared';
 import { useState, type ReactNode } from 'react';
@@ -18,7 +19,7 @@ const accountList = listResponseSchema(accountSchema);
 const taxCodeList = listResponseSchema(taxCodeSchema);
 const paymentMethodList = listResponseSchema(paymentMethodSchema);
 
-const loadAccounts = () => loadAll('/accounts', accountList);
+export const loadAccounts = () => loadAll('/accounts', accountList);
 const loadTaxCodes = () => loadAll('/tax-codes', taxCodeList);
 const loadPaymentMethods = async () => {
   const [methods, accounts] = await Promise.all([
@@ -28,12 +29,12 @@ const loadPaymentMethods = async () => {
   return { methods, accounts };
 };
 
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const text = (form: FormData, name: string) => z.string().parse(form.get(name));
+export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export const text = (form: FormData, name: string) => z.string().parse(form.get(name));
 /** Shows 11.5000 as 11.5 without converting it to a number. */
 const trimRate = (rate: string) => rate.replace(/\.?0+$/, '') || '0';
 
-function Messages({ notice, error }: { notice: string | null; error: string | null }) {
+export function Messages({ notice, error }: { notice: string | null; error: string | null }) {
   return (
     <>
       <p role="status">{notice}</p>
@@ -292,9 +293,9 @@ const KIND_LABEL: Record<PaymentKind, string> = {
   clearing: 'Card, e-wallet or QR, settled later',
 };
 
-/** The account of a payment kind, with everything below it. */
-function accountsFor(kind: PaymentKind, accounts: Account[]): Account[] {
-  const found = accounts.filter(({ role }) => role === PAYMENT_KIND_ROLE[kind]);
+/** The accounts with one of these roles, with everything below them. */
+export function accountsUnder(roles: AccountRole[], accounts: Account[]): Account[] {
+  const found = accounts.filter(({ role }) => role && roles.includes(role));
   // The list grows while it is read, so each level adds the one below.
   for (const { id } of found) found.push(...accounts.filter(({ parentId }) => parentId === id));
   return found.filter(({ active }) => active);
@@ -348,7 +349,7 @@ export function PaymentMethods() {
         <label>
           Account
           <select name="accountId" required>
-            {accountsFor(kind, accounts).map(({ id }) => (
+            {accountsUnder([PAYMENT_KIND_ROLE[kind]], accounts).map(({ id }) => (
               <option key={id} value={id}>{labels.get(id)}</option>
             ))}
           </select>

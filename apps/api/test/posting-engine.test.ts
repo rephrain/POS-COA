@@ -187,6 +187,12 @@ test('reversing an event of any type brings every account back to where it was',
     tax_settlement: { bankAccountId: bank, output: '100', input: '60' },
     expense: money,
     shift_difference: { accountId: cash, difference: '-5' },
+    manual_journal: {
+      lines: [
+        { accountId: cash, debit: '100', credit: '0' },
+        { accountId: bank, debit: '0', credit: '100' },
+      ],
+    },
   };
   for (const type of EVENT_TYPES) {
     const id = randomUUID();

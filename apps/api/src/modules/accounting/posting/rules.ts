@@ -9,7 +9,7 @@ export const RULE_VERSION = 1;
 /** An account found by its role, or a chosen account limited to what the rule allows. */
 export type Target =
   | AccountRole
-  | { accountId: string; allowed: readonly AccountRole[] | 'operating_expense' };
+  | { accountId: string; allowed: readonly AccountRole[] | 'operating_expense' | 'non_control' };
 
 export interface Line {
   target: Target;
@@ -93,6 +93,8 @@ export interface PostingEvents {
   expense: Money & { expenseAccountId?: string };
   /** Signed: counted minus expected cash. */
   shift_difference: { accountId: string; difference: Amount };
+  /** Written by an accountant, for events without a rule of their own, such as loans. */
+  manual_journal: { lines: { accountId: string; debit: Amount; credit: Amount }[] };
 }
 export type EventType = keyof PostingEvents;
 
@@ -227,6 +229,12 @@ const RULES: { [T in EventType]: (event: PostingEvents[T]) => Line[] } = {
     signed(money(e.accountId, ['CASH']), e.difference),
     signed('ROUNDING', minus(e.difference)),
   ],
+  manual_journal: (e) =>
+    e.lines.map((line) => ({
+      target: { accountId: line.accountId, allowed: 'non_control' },
+      debit: positive(line.debit),
+      credit: positive(line.credit),
+    })),
 };
 
 export const EVENT_TYPES = Object.keys(RULES) as EventType[];

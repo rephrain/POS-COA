@@ -34,3 +34,6 @@ export function listResponseSchema<T extends z.ZodType>(item: T) {
 }
 
 export const healthSchema = z.object({ status: z.literal('ok') });
+
+/** For lists ordered by date, newest first. The cursor is the ID of the last record. */
+export const datedQuerySchema = listQuerySchema.extend({ cursor: z.uuid().optional() });

@@ -2,6 +2,7 @@ import { can } from '@pos/shared';
 import { useState } from 'react';
 import { Link, Outlet, Route, Routes } from 'react-router';
 import { Accounts, PaymentMethods, TaxCodes } from './accounting-setup.tsx';
+import { Journals, MoneyEntries, Periods } from './entries.tsx';
 import {
   AcceptInvitation,
   CreateCompany,
@@ -21,6 +22,9 @@ function Layout() {
         <Link to="/" className="brand">{tenant.name}</Link>
         {can(tenant.role, 'manage_accounting') && (
           <>
+            <Link to="/money-entries">Money entries</Link>
+            <Link to="/journals">Journals</Link>
+            <Link to="/periods">Periods</Link>
             <Link to="/accounts">Accounts</Link>
             <Link to="/tax-codes">Tax codes</Link>
             <Link to="/payment-methods">Payment methods</Link>
@@ -69,6 +73,9 @@ export function App() {
       <Route path="accept-invitation" element={<AcceptInvitation />} />
       <Route element={<SessionGate><Layout /></SessionGate>}>
         <Route index element={<Home />} />
+        <Route path="money-entries" element={<MoneyEntries />} />
+        <Route path="journals" element={<Journals />} />
+        <Route path="periods" element={<Periods />} />
         <Route path="accounts" element={<Accounts />} />
         <Route path="tax-codes" element={<TaxCodes />} />
         <Route path="payment-methods" element={<PaymentMethods />} />

@@ -146,3 +146,25 @@ label.check {
 label.check input {
   min-height: 0;
 }
+.lines {
+  width: 100%;
+  border-collapse: collapse;
+}
+.lines th {
+  text-align: start;
+}
+.lines th,
+.lines td {
+  padding: 0.25rem 1rem 0.25rem 0;
+}
+.lines :is(th, td):not(:first-child) {
+  width: 9rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.lines :is(input, select) {
+  width: 100%;
+}
+.lines input {
+  text-align: end;
+}

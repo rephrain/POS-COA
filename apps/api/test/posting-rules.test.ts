@@ -414,6 +414,20 @@ row(
    Cr ROUNDING 45`,
 );
 
+// Not a row of the table, but the sentence below it.
+row(
+  'Other events, such as loans',
+  'manual_journal',
+  {
+    lines: [
+      { accountId: 'bank', debit: '1000000', credit: '0' },
+      { accountId: 'loan', debit: '0', credit: '1000000' },
+    ],
+  },
+  `Dr bank 1000000
+   Cr loan 1000000`,
+);
+
 test('every event type has a rule test', () => {
   expect([...covered].sort()).toEqual([...EVENT_TYPES].sort());
 });

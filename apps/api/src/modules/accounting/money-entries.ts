@@ -1,0 +1,290 @@
+import { moneyEntries, withTenant, type Database, type Transaction } from '@pos/db';
+import {
+  API_PREFIX,
+  createMoneyEntrySchema,
+  datedQuerySchema,
+  idempotencyHeadersSchema,
+  listResponseSchema,
+  moneyEntrySchema,
+  reverseSchema,
+  updateMoneyEntrySchema,
+  versionSchema,
+  type MoneyKind,
+} from '@pos/shared';
+import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import type { z } from 'zod';
+import { idParams, requireAuth } from '../../access.ts';
+import type { Auth } from '../../app.ts';
+import { writeAudit } from '../../audit.ts';
+import { AppError, assertVersion } from '../../errors.ts';
+import { runOnce } from '../../idempotency.ts';
+import { toPage } from '../../list.ts';
+import { nextNumber } from '../../numbering.ts';
+import { loadTenantSettings } from '../tenancy/settings.ts';
+import { assertDecimals } from './amounts.ts';
+import { checkEvent, post, reverse } from './posting/engine.ts';
+import type { PostingEvents } from './posting/rules.ts';
+
+type Entry = typeof moneyEntries.$inferSelect;
+type Fields = z.infer<typeof createMoneyEntrySchema>;
+
+const NUMBER_PREFIX: Record<MoneyKind, string> = {
+  expense: 'EXP',
+  cash_transfer: 'TRF',
+  capital: 'CAP',
+  drawings: 'DRW',
+};
+
+/** The event to post. Each kind of money entry has a posting rule of the same name. */
+function toEvent(entry: Fields): PostingEvents[MoneyKind] {
+  const { kind, amount, fromAccountId, toAccountId } = entry;
+  const chosen = (id: string | null) => {
+    if (!id) throw new Error(`A ${kind} entry lacks an account`);
+    return id;
+  };
+  switch (kind) {
+    case 'expense':
+      return { accountId: chosen(fromAccountId), expenseAccountId: chosen(toAccountId), amount };
+    case 'cash_transfer':
+      return { fromAccountId: chosen(fromAccountId), toAccountId: chosen(toAccountId), amount };
+    case 'capital':
+      return { accountId: chosen(toAccountId), amount };
+    case 'drawings':
+      return { accountId: chosen(fromAccountId), amount };
+  }
+}
+
+/** Catches mistakes when a draft is saved. They are checked again when it is posted. */
+async function assertPostable(tx: Transaction, auth: Auth, entry: Fields): Promise<void> {
+  assertDecimals(entry.amount, (await loadTenantSettings(tx, auth.tenantId)).decimals);
+  await checkEvent(tx, auth, entry.kind, toEvent(entry));
+}
+
+/** Holds the entry, so two requests cannot post, edit or reverse it together. */
+async function lockEntry(tx: Transaction, id: string): Promise<Entry> {
+  const [entry] = await tx
+    .select()
+    .from(moneyEntries)
+    .where(eq(moneyEntries.id, id))
+    .for('no key update');
+  if (!entry) throw new AppError('not_found', 'Money entry not found');
+  return entry;
+}
+
+function assertDraft({ status }: Entry): void {
+  if (status !== 'draft') {
+    throw new AppError('business_rule', 'This entry is already posted', { code: 'not_draft' });
+  }
+}
+
+const memo = (number: string, note: string | null) => (note ? `${number}: ${note}` : number);
+const fieldsOf = ({ kind, docDate, amount, fromAccountId, toAccountId, note }: Entry) => ({
+  kind,
+  docDate,
+  amount,
+  fromAccountId,
+  toAccountId,
+  note,
+});
+
+export function registerMoneyEntries(root: FastifyInstance, db: Database): void {
+  const app = root.withTypeProvider<ZodTypeProvider>();
+  const access = 'manage_accounting';
+
+  app.get(
+    `${API_PREFIX}/money-entries`,
+    {
+      config: { access },
+      schema: {
+        querystring: datedQuerySchema,
+        response: { 200: listResponseSchema(moneyEntrySchema) },
+      },
+    },
+    async (request) => {
+      const { cursor, limit, from, to, q } = request.query;
+      const { docDate, id, number, note } = moneyEntries;
+      const rows = await withTenant(db, requireAuth(request).tenantId, (tx) =>
+        tx
+          .select()
+          .from(moneyEntries)
+          .where(
+            and(
+              cursor
+                ? sql`(${docDate}, ${id}) < (SELECT c.doc_date, c.id FROM money_entries c WHERE c.id = ${cursor})`
+                : undefined,
+              from ? gte(docDate, from) : undefined,
+              to ? lte(docDate, to) : undefined,
+              q
+                ? sql`position(lower(${q}) in lower(concat_ws(' ', ${number}, ${note}))) > 0`
+                : undefined,
+            ),
+          )
+          .orderBy(desc(docDate), desc(id))
+          .limit(limit + 1),
+      );
+      return toPage(rows, limit, (entry) => entry.id);
+    },
+  );
+
+  app.post(
+    `${API_PREFIX}/money-entries`,
+    {
+      config: { access },
+      schema: { body: createMoneyEntrySchema, response: { 201: moneyEntrySchema } },
+    },
+    async (request, reply) => {
+      const auth = requireAuth(request);
+      const input = request.body;
+      const created = await withTenant(db, auth.tenantId, async (tx) => {
+        await assertPostable(tx, auth, input);
+        const [row] = await tx
+          .insert(moneyEntries)
+          .values({ ...input, tenantId: auth.tenantId, createdBy: auth.userId })
+          .returning();
+        if (!row) throw new Error('Money entry was not created');
+        await writeAudit(tx, auth, {
+          action: 'create',
+          entity: 'money_entries',
+          entityId: row.id,
+          after: input,
+        });
+        return row;
+      });
+      return reply.status(201).send(created);
+    },
+  );
+
+  app.patch(
+    `${API_PREFIX}/money-entries/:id`,
+    {
+      config: { access },
+      schema: {
+        params: idParams,
+        body: updateMoneyEntrySchema,
+        response: { 200: moneyEntrySchema },
+      },
+    },
+    async (request) => {
+      const auth = requireAuth(request);
+      const { version, ...input } = request.body;
+      return withTenant(db, auth.tenantId, async (tx) => {
+        const before = await lockEntry(tx, request.params.id);
+        assertDraft(before);
+        assertVersion(before, version);
+        await assertPostable(tx, auth, input);
+        const [after] = await tx
+          .update(moneyEntries)
+          .set({ ...input, version: version + 1 })
+          .where(eq(moneyEntries.id, before.id))
+          .returning();
+        if (!after) throw new Error('Money entry was not updated');
+        await writeAudit(tx, auth, {
+          action: 'update',
+          entity: 'money_entries',
+          entityId: before.id,
+          before: fieldsOf(before),
+          after: input,
+        });
+        return after;
+      });
+    },
+  );
+
+  app.post(
+    `${API_PREFIX}/money-entries/:id/post`,
+    {
+      config: { access },
+      schema: {
+        params: idParams,
+        headers: idempotencyHeadersSchema,
+        body: versionSchema,
+        response: { 200: moneyEntrySchema },
+      },
+    },
+    async (request) => {
+      const auth = requireAuth(request);
+      const { body } = await runOnce(db, request, async (tx) => {
+        const entry = await lockEntry(tx, request.params.id);
+        assertDraft(entry);
+        assertVersion(entry, request.body.version);
+        const { id, kind, docDate: date } = entry;
+        const number = await nextNumber(tx, auth, NUMBER_PREFIX[kind], Number(date.slice(0, 4)));
+        await post(tx, auth, kind, toEvent(entry), { id, date, memo: memo(number, entry.note) });
+        const [posted] = await tx
+          .update(moneyEntries)
+          .set({ status: 'posted', number, postedAt: sql`now()`, version: entry.version + 1 })
+          .where(eq(moneyEntries.id, id))
+          .returning();
+        if (!posted) throw new Error('Money entry was not posted');
+        await writeAudit(tx, auth, {
+          action: 'post',
+          entity: 'money_entries',
+          entityId: id,
+          after: { number },
+        });
+        return { status: 200, body: posted };
+      });
+      return body;
+    },
+  );
+
+  // Returns the reversal, a document of its own that points to the original.
+  app.post(
+    `${API_PREFIX}/money-entries/:id/reverse`,
+    {
+      config: { access },
+      schema: {
+        params: idParams,
+        headers: idempotencyHeadersSchema,
+        body: reverseSchema,
+        response: { 201: moneyEntrySchema },
+      },
+    },
+    async (request, reply) => {
+      const auth = requireAuth(request);
+      const { body } = await runOnce(db, request, async (tx) => {
+        const original = await lockEntry(tx, request.params.id);
+        if (original.status !== 'posted' || original.reversesId) {
+          throw new AppError('business_rule', 'Only a posted entry can be reversed, and only once', {
+            code: 'not_reversible',
+          });
+        }
+        const { id, kind, docDate } = original;
+        const { today } = await loadTenantSettings(tx, auth.tenantId);
+        const date = request.body.date ?? (today > docDate ? today : docDate);
+        const number = await nextNumber(tx, auth, NUMBER_PREFIX[kind], Number(date.slice(0, 4)));
+        const note = `Reversal of ${original.number ?? ''}`;
+        await reverse(tx, auth, kind, id, { date, memo: memo(number, note) });
+        const [reversal] = await tx
+          .insert(moneyEntries)
+          .values({
+            ...fieldsOf(original),
+            tenantId: auth.tenantId,
+            createdBy: auth.userId,
+            docDate: date,
+            note,
+            number,
+            status: 'posted',
+            postedAt: sql`now()`,
+            reversesId: id,
+          })
+          .returning();
+        if (!reversal) throw new Error('Reversal was not created');
+        await tx
+          .update(moneyEntries)
+          .set({ status: 'reversed', reversedById: reversal.id, version: original.version + 1 })
+          .where(eq(moneyEntries.id, id));
+        await writeAudit(tx, auth, {
+          action: 'reverse',
+          entity: 'money_entries',
+          entityId: id,
+          after: { reversedBy: number },
+        });
+        return { status: 201, body: reversal };
+      });
+      return reply.status(201).send(body);
+    },
+  );
+}

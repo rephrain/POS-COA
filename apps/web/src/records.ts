@@ -3,24 +3,33 @@ import type { z } from 'zod';
 import { api } from './api.ts';
 import { useAction } from './form.tsx';
 
-/** Loads every page of a setup list. These are short enough to show at once. */
-export async function loadAll<T>(
+interface List<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+const MAX_PAGE = 200;
+
+/** Loads the first records of a list, up to a multiple of 200. */
+export async function loadFirst<T>(
   path: string,
-  schema: z.ZodType<{ items: T[]; nextCursor: string | null }>,
-): Promise<T[]> {
-  const all: T[] = [];
+  schema: z.ZodType<List<T>>,
+  count: number,
+): Promise<{ items: T[]; hasMore: boolean }> {
+  const items: T[] = [];
   let cursor: string | null = null;
   do {
     const query: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
-    const page: { items: T[]; nextCursor: string | null } = await api(
-      `${path}?limit=200${query}`,
-      schema,
-    );
-    all.push(...page.items);
+    const limit = Math.min(count, MAX_PAGE);
+    const page: List<T> = await api(`${path}?limit=${limit}${query}`, schema);
+    items.push(...page.items);
     cursor = page.nextCursor;
-  } while (cursor);
-  return all;
+  } while (cursor && items.length < count);
+  return { items, hasMore: cursor !== null };
 }
+
+/** Loads a whole setup list. These are short enough to show at once. */
+export const loadAll = async <T>(path: string, schema: z.ZodType<List<T>>): Promise<T[]> =>
+  (await loadFirst(path, schema, Infinity)).items;
 
 /** Shows records and changes them. Pass a `load` function defined outside the component. */
 export function useRecords<T>(load: () => Promise<T>) {

@@ -3,7 +3,7 @@ import { journalEntries, journalLines } from '@pos/db/journal';
 import { Decimal, type AccountRole } from '@pos/shared';
 import { and, asc, eq, gte, lte } from 'drizzle-orm';
 import type { Auth } from '../../../app.ts';
-import { AppError } from '../../../errors.ts';
+import { AppError, onDuplicate } from '../../../errors.ts';
 import { loadTenantSettings } from '../../tenancy/settings.ts';
 import {
   buildLines,
@@ -28,6 +28,35 @@ interface Entry {
   memo?: string | undefined;
 }
 
+/** Works out the lines of an event. Throws if an account does not fit the rule. */
+async function prepare<T extends EventType>(
+  tx: Transaction,
+  auth: Auth,
+  type: T,
+  event: PostingEvents[T],
+) {
+  const settings = await loadTenantSettings(tx, auth.tenantId);
+  const resolve = await accountResolver(tx);
+  const lines = buildLines(type, event).map(({ target, debit, credit }): ResolvedLine => {
+    // Rounding is the job of the caller, who also stores the amount on the document.
+    if (debit.plus(credit).decimalPlaces() > settings.decimals) {
+      throw new Error(`Amounts of ${type} must be rounded to ${settings.decimals} decimals`);
+    }
+    return { accountId: resolve(target), debit, credit };
+  });
+  return { settings, lines };
+}
+
+/** Checks an event as `post` does, but saves nothing. Use it when a draft is saved. */
+export async function checkEvent<T extends EventType>(
+  tx: Transaction,
+  auth: Auth,
+  type: T,
+  event: PostingEvents[T],
+): Promise<void> {
+  await prepare(tx, auth, type, event);
+}
+
 /**
  * Posts one business event, in the transaction that saves its document and stock movement.
  * The date defaults to today in the tenant's time zone. Returns the entry ID, or null when all
@@ -40,18 +69,8 @@ export async function post<T extends EventType>(
   event: PostingEvents[T],
   source: { id: string; date?: string; memo?: string },
 ): Promise<string | null> {
-  const built = buildLines(type, event);
-  if (built.length === 0) return null;
-
-  const settings = await loadTenantSettings(tx, auth.tenantId);
-  const resolve = await accountResolver(tx);
-  const lines = built.map(({ target, debit, credit }) => {
-    // Rounding is the job of the caller, who also stores the amount on the document.
-    if (debit.plus(credit).decimalPlaces() > settings.decimals) {
-      throw new Error(`Amounts of ${type} must be rounded to ${settings.decimals} decimals`);
-    }
-    return { accountId: resolve(target), debit, credit };
-  });
+  const { settings, lines } = await prepare(tx, auth, type, event);
+  if (lines.length === 0) return null;
   return insertEntry(tx, auth, lines, {
     date: source.date ?? settings.today,
     sourceType: type,
@@ -90,24 +109,29 @@ export async function reverse(
     .where(eq(journalLines.entryId, original.id))
     .orderBy(asc(journalLines.lineNo));
   // Accounts are not checked again: a reversal must work even if one was deactivated since.
-  return insertEntry(
-    tx,
-    auth,
-    lines.map(({ accountId, debit, credit }) => ({
-      accountId,
-      debit: new Decimal(credit),
-      credit: new Decimal(debit),
-    })),
-    {
-      date,
-      sourceType: `${type}_reversal`,
-      sourceId,
-      ruleVersion: original.ruleVersion,
-      isClosing: original.isClosing,
-      memo: options.memo,
-    },
+  return onDuplicate(
+    'This was already reversed',
+    insertEntry(
+      tx,
+      auth,
+      lines.map(({ accountId, debit, credit }) => ({
+        accountId,
+        debit: new Decimal(credit),
+        credit: new Decimal(debit),
+      })),
+      {
+        date,
+        sourceType: `${type}_reversal`,
+        sourceId,
+        ruleVersion: original.ruleVersion,
+        isClosing: original.isClosing,
+        memo: options.memo,
+      },
+    ),
   );
 }
+
+type ChosenTarget = Exclude<Target, string>;
 
 /** Loads the chart of accounts and returns a function that finds the account for a target. */
 async function accountResolver(tx: Transaction): Promise<(target: Target) => string> {
@@ -118,6 +142,7 @@ async function accountResolver(tx: Transaction): Promise<(target: Target) => str
       parentId: accounts.parentId,
       type: accounts.type,
       active: accounts.active,
+      isControl: accounts.isControl,
       role: accountRoles.role,
     })
     .from(accounts)
@@ -131,6 +156,14 @@ async function accountResolver(tx: Transaction): Promise<(target: Target) => str
     return account ? (account.role ?? roleOf(account.parentId)) : null;
   };
 
+  const fits = (account: (typeof chart)[number], allowed: ChosenTarget['allowed']): boolean => {
+    if (allowed === 'non_control') return !account.isControl;
+    const role = roleOf(account.id);
+    return allowed === 'operating_expense'
+      ? account.type === 'expense' && (role === null || role === 'OPEX')
+      : role !== null && allowed.includes(role);
+  };
+
   return (target) => {
     if (typeof target === 'string') {
       const id = byRole.get(target);
@@ -138,12 +171,7 @@ async function accountResolver(tx: Transaction): Promise<(target: Target) => str
       return id;
     }
     const account = byId.get(target.accountId);
-    const role = roleOf(target.accountId);
-    const fits =
-      target.allowed === 'operating_expense'
-        ? account?.type === 'expense' && (role === null || role === 'OPEX')
-        : role !== null && target.allowed.includes(role);
-    if (!account?.active || !fits) {
+    if (!account?.active || !fits(account, target.allowed)) {
       throw new AppError(
         'business_rule',
         account ? `${account.name} cannot be used here` : 'The account does not exist',

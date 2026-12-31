@@ -10,3 +10,8 @@ export const nonNegativeDecimalString = decimalString.refine(
   (value) => !value.startsWith('-'),
   'Must not be negative',
 );
+
+export const positiveDecimalString = nonNegativeDecimalString.refine(
+  (value) => /[1-9]/.test(value),
+  'Must be more than zero',
+);

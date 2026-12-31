@@ -1,4 +1,10 @@
-import type { AccountRole, AccountType, PaymentKind } from '@pos/shared';
+import type {
+  AccountRole,
+  AccountType,
+  DocumentStatus,
+  MoneyKind,
+  PaymentKind,
+} from '@pos/shared';
 import { sql } from 'drizzle-orm';
 import { boolean, date, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
@@ -75,4 +81,28 @@ export const periods = pgTable('periods', {
   startsOn: date('starts_on').notNull(),
   endsOn: date('ends_on').notNull(),
   status: text({ enum: ['open', 'closed'] }).notNull().default('open'),
+});
+
+/** The columns every document has. */
+const document = {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').notNull(),
+  version: integer().notNull().default(1),
+  number: text(),
+  status: text().$type<DocumentStatus>().notNull().default('draft'),
+  docDate: date('doc_date').notNull(),
+  postedAt: timestamp('posted_at', { withTimezone: true }),
+  reversesId: uuid('reverses_id'),
+  reversedById: uuid('reversed_by_id'),
+};
+
+export const moneyEntries = pgTable('money_entries', {
+  ...document,
+  kind: text().$type<MoneyKind>().notNull(),
+  fromAccountId: uuid('from_account_id'),
+  toAccountId: uuid('to_account_id'),
+  amount: numeric({ precision: 19, scale: 4 }).notNull(),
+  note: text(),
 });

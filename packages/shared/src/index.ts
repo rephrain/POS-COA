@@ -4,3 +4,4 @@ export * from './identity.ts';
 export * from './permissions.ts';
 export * from './accounting.ts';
 export * from './money.ts';
+export * from './entries.ts';
