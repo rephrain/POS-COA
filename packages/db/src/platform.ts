@@ -1,0 +1,51 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  customType,
+  date,
+  numeric,
+  pgTable,
+  smallint,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+// Platform tables have no RLS. Lint allows this import only in the identity and tenancy modules.
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
+const id = () => uuid().primaryKey().default(sql`uuidv7()`);
+const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+
+export const tenants = pgTable('tenants', {
+  id: id(),
+  createdAt: createdAt(),
+  name: text().notNull(),
+  slug: text().notNull(),
+  timezone: text().notNull(),
+  currency: text().notNull(),
+  decimals: smallint().notNull(),
+  cashRoundingStep: numeric('cash_rounding_step', { precision: 19, scale: 4 }).notNull().default('0'),
+  status: text({ enum: ['active', 'suspended'] }).notNull().default('active'),
+  goLiveDate: date('go_live_date'),
+});
+
+export const users = pgTable('users', {
+  id: id(),
+  createdAt: createdAt(),
+  email: text().notNull(),
+  passwordHash: text('password_hash').notNull(),
+  totpSecret: bytea('totp_secret'),
+  isPlatformAdmin: boolean('is_platform_admin').notNull().default(false),
+  status: text({ enum: ['active', 'disabled'] }).notNull().default('active'),
+});
+
+export const memberships = pgTable('memberships', {
+  id: id(),
+  tenantId: uuid('tenant_id').notNull(),
+  createdAt: createdAt(),
+  createdBy: uuid('created_by').notNull(),
+  userId: uuid('user_id').notNull(),
+  role: text({ enum: ['owner', 'accountant', 'manager', 'cashier'] }).notNull(),
+  active: boolean().notNull().default(true),
+});

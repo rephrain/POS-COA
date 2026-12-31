@@ -11,7 +11,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 ## Phase 1: Identity and tenancy
 
-- [ ] T05 Database roles, tenant tables, RLS helper
+- [x] T05 Database roles, tenant tables, RLS helper
 - [ ] T06 Login, sessions, TOTP, rate limit
 - [ ] T07 Role permissions and audit log
 - [ ] T08 Automatic isolation test over all tenant tables
@@ -67,7 +67,10 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 ## Notes
 
-- **T03**: the workflow is written and valid, and a failing test fails `pnpm check`. Still open: push to GitHub and make the `check` and `image` jobs required on `main`. Until then nothing blocks a merge.
-- **T04**: `idempotency_keys` has forced RLS now. T05 must add its foreign keys to tenants and users, and replace the temporary role in `packages/db/test/isolation.test.ts` with the real app role. Until T05, the app connects as a superuser, which skips RLS.
+- **T03**: CI passes on GitHub. Still open: make the `check` and `image` jobs required on `main`. Until then nothing blocks a merge.
+- **T05**: new tenant tables call `protect_tenant_table('name')` and grant `pos_app` access in the migration that creates them.
+- **T05**: to add a foreign key to an existing tenant table, lift FORCE RLS around it as `0002_tenancy.sql` does. Otherwise the check of existing rows can miss other tenants' rows.
+- **T05, for the Phase 1 review**: `tenants`, `users` and `memberships` have no RLS, because login reads them before a tenant is known. A lint rule limits `@pos/db/platform` to the identity and tenancy modules, but it cannot catch raw SQL.
+- **T05**: status values are not in the spec. Chosen: tenants `active`/`suspended`, users `active`/`disabled`. Memberships also have `active`, because rows that authored records cannot be deleted.
 - **T04**: `request.auth` is always null until T06 fills it from the session, so posting requests return 401.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

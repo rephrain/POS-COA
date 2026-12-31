@@ -1,4 +1,4 @@
-import { createDatabase } from '@pos/db';
+import { assertRestrictedRole, createDatabase } from '@pos/db';
 import { buildApp } from './app.ts';
 
 const url = process.env['DATABASE_URL'];
@@ -6,6 +6,7 @@ if (!url) throw new Error('DATABASE_URL is required');
 const webRoot = process.env['WEB_ROOT'];
 
 const { db, pool } = createDatabase(url);
+await assertRestrictedRole(db);
 const app = await buildApp({ db, logger: true, ...(webRoot && { webRoot }) });
 pool.on('error', (error) => {
   app.log.error(error, 'Idle database connection failed');

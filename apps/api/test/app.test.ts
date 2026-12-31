@@ -21,7 +21,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await app.close();
-  await database.pool.end();
+  await database.close();
 });
 
 test('health checks the database', async () => {

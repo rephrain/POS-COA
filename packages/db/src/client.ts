@@ -21,3 +21,18 @@ export function withTenant<T>(
     return work(tx);
   });
 }
+
+/** Throws if the connected role could get around Row-Level Security. Call before serving requests. */
+export async function assertRestrictedRole(db: Database): Promise<void> {
+  const { rows } = await db.execute<{ name: string; unsafe: boolean }>(sql`
+    SELECT current_user AS name,
+           bool_or(r.rolsuper OR r.rolbypassrls OR EXISTS (
+             SELECT FROM pg_class c
+             WHERE c.relowner = r.oid AND c.relnamespace = 'public'::regnamespace
+           )) AS unsafe
+    FROM pg_roles r
+    WHERE pg_has_role(current_user, r.oid, 'MEMBER')`);
+  if (rows[0]?.unsafe !== false) {
+    throw new Error(`Database role ${rows[0]?.name ?? ''} can bypass RLS. Connect as pos_app`);
+  }
+}

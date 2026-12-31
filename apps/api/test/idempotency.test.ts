@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { createTestDatabase } from '@pos/db/testing';
+import { withTenant } from '@pos/db';
+import { createTenant, createTestDatabase } from '@pos/db/testing';
 import { idempotencyHeadersSchema } from '@pos/shared';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
@@ -16,7 +16,9 @@ let failNext = false;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.db.execute(sql`CREATE TABLE posted (id serial, amount numeric(19,4))`);
+  await database.owner.query(`
+    CREATE TABLE posted (id serial, amount numeric(19,4));
+    GRANT ALL ON posted, posted_id_seq TO pos_app`);
   app = await buildApp({ db: database.db });
   // Stands in for the session lookup.
   app.addHook('onRequest', (request, _reply, done) => {
@@ -41,11 +43,11 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await app.close();
-  await database.pool.end();
+  await database.close();
 });
 beforeEach(async () => {
-  auth = { tenantId: randomUUID(), userId: randomUUID() };
-  await database.db.execute(sql`TRUNCATE posted`);
+  auth = await createTenant(database.db);
+  await database.owner.query('TRUNCATE posted');
 });
 
 const post = (key: string | null, body: object = { amount: '10.5000' }) =>
@@ -87,15 +89,18 @@ test('a failed request writes nothing and can be retried', async () => {
 });
 
 test('an expired key can be used again', async () => {
+  const { tenantId } = (auth = await createTenant(database.db));
   await post('k');
-  await database.db.execute(sql`UPDATE idempotency_keys SET expires_at = now() - interval '1 second'`);
+  await withTenant(database.db, tenantId, (tx) =>
+    tx.execute(sql`UPDATE idempotency_keys SET expires_at = now() - interval '1 second'`),
+  );
   expect((await post('k', { amount: '2' })).statusCode).toBe(201);
   expect(await postedCount()).toBe(2);
 });
 
 test('tenants do not share keys', async () => {
   await post('k');
-  auth = { tenantId: randomUUID(), userId: randomUUID() };
+  auth = await createTenant(database.db);
   expect((await post('k')).statusCode).toBe(201);
   expect(await postedCount()).toBe(2);
 });

@@ -15,5 +15,11 @@ export default defineConfig(
       '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true }],
     },
   },
+  {
+    // Platform tables have no RLS, so only these two modules may reach them.
+    files: ['apps/api/src/**/*.ts'],
+    ignores: ['apps/api/src/modules/{identity,tenancy}/**'],
+    rules: { 'no-restricted-imports': ['error', '@pos/db/platform'] },
+  },
   { files: ['apps/web/**/*.{ts,tsx}'], ...reactHooks.configs.flat.recommended },
 );
