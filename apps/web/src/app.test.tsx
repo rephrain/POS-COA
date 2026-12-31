@@ -837,3 +837,133 @@ test('lists stock per warehouse, and opens the stock card', async () => {
   expect(await screen.findByRole('row', { name: row })).toBeTruthy();
   expect(fetch.mock.calls[2]?.[0]).toBe(`/api/v1/stock/${coffee.id}/movements?limit=50`);
 });
+
+const toko = named('Toko');
+const gudang = named('Gudang');
+const inStock = (name: string, sku: string) => ({
+  itemId: crypto.randomUUID(),
+  sku,
+  name,
+  unit: null,
+  active: true,
+  quantity: '10.0000',
+  value: '1000.0000',
+  averageCost: '100.0000',
+  warehouses: [],
+});
+const stockDocument = (extra: object) => ({
+  id: crypto.randomUUID(),
+  number: null,
+  status: 'draft',
+  docDate: '2026-12-31',
+  note: null,
+  reversesId: null,
+  reversedById: null,
+  version: 1,
+  ...extra,
+});
+
+test('counts items found by scanning or searching, shows the difference and posts', async () => {
+  const kopi = inStock('Kopi', 'KOPI');
+  const kopiSusu = inStock('Kopi susu', 'KOPI-S');
+  const teh = inStock('Teh', 'TEH');
+  const line = ({ itemId, sku, name }: typeof kopi, countedQty: string) => ({
+    itemId,
+    sku,
+    name,
+    expectedQty: '10.0000',
+    countedQty,
+  });
+  const draft = stockDocument({
+    warehouseId: toko.id,
+    lines: [line(teh, '8.5000'), line(kopiSusu, '12.0000')],
+  });
+  const done = { ...draft, status: 'posted', number: 'CNT-2026-000001', version: 2 };
+  const fetch = open(
+    '/stock-counts',
+    Response.json(ready),
+    list(),
+    list(toko),
+    list(teh),
+    list(kopiSusu, inStock('Kopi hitam', 'HITAM')),
+    list(kopi, kopiSusu),
+    Response.json(draft, { status: 201 }),
+    list(draft),
+    list(toko),
+    Response.json(done),
+    list(done),
+    list(toko),
+  );
+  const search = await screen.findByLabelText('Add an item by SKU, barcode or name');
+  // The only warehouse is chosen already.
+  expect(screen.getByLabelText<HTMLSelectElement>('Warehouse').value).toBe(toko.id);
+  const scan = (value: string) => {
+    fireEvent.change(search, { target: { value } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+  };
+  scan('899123');
+  expect(await screen.findByLabelText('Counted of Teh')).toBeTruthy();
+  scan('kopi');
+  await click('KOPI-S Kopi susu');
+  scan('kopi');
+  expect(await screen.findByLabelText('Counted of Kopi')).toBeTruthy();
+  await click('Remove Kopi');
+  type('Counted of Teh', '8,5');
+  type('Counted of Kopi susu', '12');
+  await click('Save draft');
+  expect(await screen.findByRole('row', { name: 'TEH Teh 10 8.5 -1.5' })).toBeTruthy();
+  expect(screen.getByRole('row', { name: 'KOPI-S Kopi susu 10 12 +2' })).toBeTruthy();
+  await click('Post draft of Dec 31, 2026');
+  expect(await screen.findByText('Posted CNT-2026-000001')).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Reverse CNT-2026-000001' })).toBeTruthy();
+  expect(requests(fetch)).toMatchObject([
+    {
+      url: '/api/v1/stock-counts',
+      body: {
+        warehouseId: toko.id,
+        note: '',
+        lines: [
+          { itemId: teh.itemId, countedQty: '8.5' },
+          { itemId: kopiSusu.itemId, countedQty: '12' },
+        ],
+      },
+    },
+    { url: `/api/v1/stock-counts/${draft.id}/post`, body: { version: 1 } },
+  ]);
+});
+
+test('edits a transfer between two warehouses, and an accountant only looks', async () => {
+  const { itemId, sku, name } = inStock('Kopi', 'KOPI');
+  const draft = stockDocument({
+    fromWarehouseId: gudang.id,
+    toWarehouseId: toko.id,
+    lines: [{ itemId, sku, name, qty: '2.0000' }],
+  });
+  const fetch = open(
+    '/transfers',
+    Response.json(ready),
+    list(draft),
+    list(gudang, toko),
+    Response.json({ ...draft, version: 2 }),
+    list({ ...draft, version: 2 }),
+    list(gudang, toko),
+  );
+  expect(await screen.findByText('Gudang → Toko', { exact: false })).toBeTruthy();
+  await click('Edit draft of Dec 31, 2026');
+  type('Quantity of Kopi', '3');
+  await click('Save draft');
+  expect(await screen.findByText(/^Draft saved/)).toBeTruthy();
+  expect(requests(fetch)[0]?.body).toEqual({
+    fromWarehouseId: gudang.id,
+    toWarehouseId: toko.id,
+    note: '',
+    lines: [{ itemId, qty: '3' }],
+    version: 1,
+  });
+  cleanup();
+  const tenant = { ...shop, role: 'accountant' as const };
+  open('/transfers', Response.json({ ...ready, tenant }), list(draft), list(gudang, toko));
+  expect(await screen.findByRole('row', { name: 'KOPI Kopi 2' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Post draft of Dec 31, 2026' })).toBeNull();
+});

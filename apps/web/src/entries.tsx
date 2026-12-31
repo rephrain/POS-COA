@@ -51,7 +51,7 @@ function AccountOptions({ accounts }: { accounts: Account[] }) {
   ));
 }
 
-const confirmReversal = () =>
+export const confirmReversal = () =>
   window.confirm('Reverse this entry? This posts the opposite entry and cannot be undone.');
 
 // --- Periods

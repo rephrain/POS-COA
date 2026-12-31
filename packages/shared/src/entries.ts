@@ -6,7 +6,7 @@ export type DocumentStatus = z.infer<typeof documentStatusSchema>;
 
 /** The accounting date of a record. */
 const entryDateSchema = z.iso.date().refine((date) => date >= '2000-01-01', 'Must be 2000 or later');
-const noteSchema = z.string().trim().max(500).transform((note) => note || null).nullable();
+export const noteSchema = z.string().trim().max(500).transform((note) => note || null).nullable();
 
 /** Posts or edits the version the user saw, not one that someone else changed since. */
 export const versionSchema = z.object({ version: z.number().int() });

@@ -30,6 +30,10 @@ export function StockList() {
   return (
     <>
       <h1>Stock</h1>
+      <p className="row">
+        <Link to="/stock-counts">Stock counts</Link>
+        <Link to="/transfers">Transfers</Link>
+      </p>
       <Messages notice={notice} error={error} />
       <form
         className="row"

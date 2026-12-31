@@ -30,7 +30,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T15 Items, services, units, warehouses, registers; extend provisioning
 - [x] T16 Customers and suppliers
 - [x] T17 Stock ledger and average costing
-- [ ] T18 Counts, adjustments, transfers
+- [x] T18 Counts, adjustments, transfers
 - [ ] T19 CSV import and opening stock, cash and bank
 
 ## Phase 4: Purchasing
@@ -125,11 +125,18 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T16**: customers and suppliers have a code that is unique per company, ignoring case. Cashiers cannot read them, as the permission table says. T30 must decide how a cashier picks the customer of a credit sale.
 - **T16, for T30**: a credit limit of null means no limit, and 0 means no credit. Payment terms count days from the invoice date; 0 means due at once.
 - **T16, for T20 to T30**: pass `customerId` or `supplierId` to `post`, and the receivable or payable lines carry it. Reversals copy it. It is optional in the engine, so each document must have its own test that it is set.
-- **T17**: only `moveStock` in `modules/inventory/stock.ts` writes stock, and lint enforces it through `@pos/db/stock`. Documents call it in their own transaction and post the values it returns, so stock and journal get the same amounts. Nothing calls it yet; T18 is the first.
-- **T17, for T18 to T29**: call `moveStock` once per transaction, with every line. A second call can deadlock. T18 needs a way to send a transfer's outgoing value to the other warehouse within that one call.
+- **T17**: only `moveStock` in `modules/inventory/stock.ts` writes stock, and lint enforces it through `@pos/db/stock`. Documents call it in their own transaction and post the values it returns, so stock and journal get the same amounts.
+- **T17, for T19 to T29**: call `moveStock` or `reverseStock` once per transaction, with every line. A second call can deadlock.
 - **T17**: leave out the value for stock going out at average cost. Give it for stock coming in, for undoing a movement at its own cost, and with quantity 0 for a price difference. If undoing would leave value without stock, or less than nothing, it is refused (`stock_value`).
 - **T17, for T19**: movements are always dated today. Opening stock is dated at go-live, so T19 must add a date for it.
 - **T17**: a warehouse with stock cannot be deactivated, and an inactive one takes no movements. An item with stock can still be deactivated; its stock stays in the list.
 - **T17**: added `GET /stock/{item}/movements` for the stock card. Cashiers cannot see stock, because it shows costs. T25 must decide whether the POS shows the quantity left.
+- **T18**: there is no separate adjustment document, because the spec has none. Stock is adjusted with a count of only the items that are wrong, with the reason in the note.
+- **T18**: a count line keeps the stock at the moment it was saved, and posting applies the difference, so sales in between are not undone. When a draft is edited, only changed numbers are compared with the stock again.
+- **T18**: stock found takes the current average cost. If none is left, it takes the unit cost of the item's last movement in any warehouse. An item that was never received is refused (`no_cost`).
+- **T18**: counts and transfers are dated the day they are posted. A count needs an open period for its journal entry; a transfer posts none, so it does not.
+- **T18**: numbers are `CNT` for counts and `STF` for stock transfers, because `TRF` is taken by cash transfers. A reversal has a number but no lines; they are those of the original.
+- **T18**: a reversal moves stock back at its original value. It is refused if the stock is gone (`insufficient_stock`) or its value no longer fits (`stock_value`). Then a new count or transfer corrects it.
+- **T18, for T20 to T29**: line tables use the trigger `protect_document_line('parent_table')`. Insert the document as a draft, then its lines, then post it.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

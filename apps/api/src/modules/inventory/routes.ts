@@ -15,9 +15,11 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { idParams, requireAuth } from '../../access.ts';
 import { AppError } from '../../errors.ts';
 import { toPage } from '../../list.ts';
+import { registerStockDocuments } from './documents.ts';
 
 export function registerInventory(root: FastifyInstance, db: Database): void {
   const app = root.withTypeProvider<ZodTypeProvider>();
+  registerStockDocuments(root, db);
 
   // Not for cashiers, because it shows what items cost.
   app.get(

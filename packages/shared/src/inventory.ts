@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { nonNegativeDecimalString, positiveDecimalString } from './decimal.ts';
+import { documentStatusSchema, noteSchema, versionSchema } from './entries.ts';
 
 /** One stock item over all warehouses, and how much each warehouse has. */
 export const stockSchema = z.object({
@@ -29,3 +31,61 @@ export const stockMovementSchema = z.object({
   balanceValue: z.string(),
 });
 export type StockMovement = z.infer<typeof stockMovementSchema>;
+
+const itemLines = <T extends z.ZodObject<{ itemId: z.ZodUUID }>>(line: T) =>
+  z
+    .array(line)
+    .min(1, 'Add an item')
+    .max(1000)
+    .refine(
+      (lines) => new Set(lines.map(({ itemId }) => itemId)).size === lines.length,
+      'List each item once',
+    );
+
+const countFields = z.object({
+  warehouseId: z.uuid(),
+  note: noteSchema,
+  lines: itemLines(z.object({ itemId: z.uuid(), countedQty: nonNegativeDecimalString })),
+});
+export const createStockCountSchema = countFields;
+export const updateStockCountSchema = countFields.extend(versionSchema.shape);
+
+const transferFields = z.object({
+  fromWarehouseId: z.uuid(),
+  toWarehouseId: z.uuid(),
+  note: noteSchema,
+  lines: itemLines(z.object({ itemId: z.uuid(), qty: positiveDecimalString })),
+});
+const twoWarehouses = (transfer: { fromWarehouseId: string; toWarehouseId: string }) =>
+  transfer.fromWarehouseId !== transfer.toWarehouseId;
+const WAREHOUSES_MESSAGE = 'Choose two different warehouses';
+export const createTransferSchema = transferFields.refine(twoWarehouses, WAREHOUSES_MESSAGE);
+export const updateTransferSchema = transferFields
+  .extend(versionSchema.shape)
+  .refine(twoWarehouses, WAREHOUSES_MESSAGE);
+
+const stockDocumentSchema = z.object({
+  id: z.uuid(),
+  /** Given when posted. */
+  number: z.string().nullable(),
+  status: documentStatusSchema,
+  docDate: z.string(),
+  note: z.string().nullable(),
+  /** A reversal has no lines. They are those of the document it reverses. */
+  reversesId: z.uuid().nullable(),
+  reversedById: z.uuid().nullable(),
+  version: z.number().int(),
+});
+const documentItem = z.object({ itemId: z.uuid(), sku: z.string(), name: z.string() });
+export const stockCountSchema = stockDocumentSchema.extend({
+  warehouseId: z.uuid(),
+  /** The expected quantity is the stock when the line was counted. */
+  lines: z.array(documentItem.extend({ expectedQty: z.string(), countedQty: z.string() })),
+});
+export type StockCount = z.infer<typeof stockCountSchema>;
+export const transferSchema = stockDocumentSchema.extend({
+  fromWarehouseId: z.uuid(),
+  toWarehouseId: z.uuid(),
+  lines: z.array(documentItem.extend({ qty: z.string() })),
+});
+export type Transfer = z.infer<typeof transferSchema>;

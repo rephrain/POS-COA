@@ -13,6 +13,7 @@ import {
 } from './email-links.tsx';
 import { Customers, Suppliers } from './partners.tsx';
 import { SessionGate, useSession } from './session.tsx';
+import { StockCounts, Transfers } from './stock-documents.tsx';
 import { StockCard, StockList } from './stock.tsx';
 import { Users } from './users.tsx';
 
@@ -93,6 +94,8 @@ export function App() {
         <Route path="items" element={<Items />} />
         <Route path="stock" element={<StockList />} />
         <Route path="stock/:id" element={<StockCard />} />
+        <Route path="stock-counts" element={<StockCounts />} />
+        <Route path="transfers" element={<Transfers />} />
         <Route path="customers" element={<Customers />} />
         <Route path="suppliers" element={<Suppliers />} />
         <Route path="units" element={<UnitsAndCategories />} />

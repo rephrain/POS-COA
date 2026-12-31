@@ -149,3 +149,37 @@ export const moneyEntries = pgTable('money_entries', {
   amount: numeric({ precision: 19, scale: 4 }).notNull(),
   note: text(),
 });
+
+/** The columns that stock counts and transfers share. */
+const stockDocument = { ...document, note: text() };
+export type StockDocumentTable = ReturnType<typeof pgTable<string, typeof stockDocument>>;
+
+export const stockCounts = pgTable('stock_counts', {
+  ...stockDocument,
+  warehouseId: uuid('warehouse_id').notNull(),
+});
+export const transfers = pgTable('transfers', {
+  ...stockDocument,
+  fromWarehouseId: uuid('from_warehouse_id').notNull(),
+  toWarehouseId: uuid('to_warehouse_id').notNull(),
+});
+
+/** The columns every line of a document has. */
+const documentLine = {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  parentId: uuid('parent_id').notNull(),
+  lineNo: integer('line_no').notNull(),
+};
+export const stockCountLines = pgTable('stock_count_lines', {
+  ...documentLine,
+  itemId: uuid('item_id').notNull(),
+  expectedQty: numeric('expected_qty', { precision: 19, scale: 4 }).notNull(),
+  countedQty: numeric('counted_qty', { precision: 19, scale: 4 }).notNull(),
+});
+export const transferLines = pgTable('transfer_lines', {
+  ...documentLine,
+  itemId: uuid('item_id').notNull(),
+  qty: numeric({ precision: 19, scale: 4 }).notNull(),
+});

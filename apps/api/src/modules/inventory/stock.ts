@@ -1,7 +1,7 @@
 import { items, warehouses, type Transaction } from '@pos/db';
 import { stockBalances, stockMovements } from '@pos/db/stock';
 import { Decimal, roundMoney, type Amount } from '@pos/shared';
-import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm';
 import type { Auth } from '../../app.ts';
 import { AppError, onDuplicate } from '../../errors.ts';
 import { assertUsable } from '../catalog/references.ts';
@@ -19,6 +19,12 @@ export interface StockLine {
    * Leave it out for stock going out at the current average cost.
    */
   value?: Amount;
+  /**
+   * How to value stock coming in without a value of its own:
+   * - `found`: at the current average cost, or the last known one if none is left
+   * - `transferred`: at what the line before it took out of another warehouse
+   */
+  costing?: 'found' | 'transferred';
 }
 
 interface Balance {
@@ -51,13 +57,26 @@ export async function moveStock(
   const names = await stockItemNames(tx, lines);
   const balances = await lockBalances(tx, auth, lines);
 
-  const values = lines.map((line) => {
+  const values: Decimal[] = [];
+  for (const [index, line] of lines.entries()) {
     const balance = balances.get(keyOf(line));
     if (!balance) throw new Error('The stock balance was not locked');
     const quantity = new Decimal(line.quantity);
-    const value = valueOf(line, quantity, balance, decimals);
-    const left = { quantity: balance.quantity.plus(quantity), value: balance.value.plus(value) };
+    if (quantity.decimalPlaces() > 4) throw new Error('Stock quantities have up to 4 decimals');
     const name = names.get(line.itemId) ?? '';
+    let value: Decimal;
+    if (line.costing === 'transferred') {
+      value = transferredValue(line, lines[index - 1], values[index - 1]);
+    } else if (line.costing === 'found') {
+      if (quantity.lte(0)) throw new Error('Only stock coming in can be found');
+      const cost = balance.quantity.isZero()
+        ? await lastCost(tx, line.itemId, name)
+        : balance.value.div(balance.quantity);
+      value = roundMoney(cost.times(quantity), decimals);
+    } else {
+      value = valueOf(line.value, quantity, balance, decimals);
+    }
+    const left = { quantity: balance.quantity.plus(quantity), value: balance.value.plus(value) };
     if (left.quantity.isNegative()) {
       throw new AppError(
         'business_rule',
@@ -81,8 +100,8 @@ export async function moveStock(
       );
     }
     Object.assign(balance, left);
-    return value;
-  });
+    values.push(value);
+  }
 
   const owned = { tenantId: auth.tenantId, createdBy: auth.userId };
   await onDuplicate(
@@ -110,11 +129,15 @@ export async function moveStock(
 }
 
 /** Checks one line, and works out its value at the average cost if none is given. */
-function valueOf(line: StockLine, quantity: Decimal, balance: Balance, decimals: number): Decimal {
+function valueOf(
+  given: Amount | undefined,
+  quantity: Decimal,
+  balance: Balance,
+  decimals: number,
+): Decimal {
   // These are mistakes of the calling code. The user's input was checked before.
-  if (quantity.decimalPlaces() > 4) throw new Error('Stock quantities have up to 4 decimals');
-  if (line.value !== undefined) {
-    const value = new Decimal(line.value);
+  if (given !== undefined) {
+    const value = new Decimal(given);
     if (value.decimalPlaces() > decimals) {
       throw new Error(`Stock values must be rounded to ${decimals} decimals`);
     }
@@ -133,8 +156,84 @@ function valueOf(line: StockLine, quantity: Decimal, balance: Balance, decimals:
   return roundMoney(balance.value.times(out).div(balance.quantity), decimals).negated();
 }
 
+function transferredValue(line: StockLine, out?: StockLine, value?: Decimal): Decimal {
+  const matches = out?.itemId === line.itemId && new Decimal(out.quantity).plus(line.quantity).isZero();
+  if (!matches || !value || value.gt(0)) {
+    throw new Error('Transferred stock must follow the line that takes it out');
+  }
+  return value.negated();
+}
+
+/** The unit cost of the last movement of an item that has no stock to take an average of. */
+async function lastCost(tx: Transaction, itemId: string, name: string): Promise<Decimal> {
+  const [last] = await tx
+    .select({ qty: stockMovements.qty, value: stockMovements.value })
+    .from(stockMovements)
+    .where(and(eq(stockMovements.itemId, itemId), ne(stockMovements.qty, '0')))
+    .orderBy(desc(stockMovements.id))
+    .limit(1);
+  if (!last) {
+    throw new AppError(
+      'business_rule',
+      `${name} has no cost yet, because it was never received. Receive it first`,
+      { code: 'no_cost' },
+    );
+  }
+  return new Decimal(last.value).div(last.qty);
+}
+
+/**
+ * Undoes every movement of the given document lines, at the value each had. Its source type gets
+ * the suffix `_reversal`, as in the journal. Call it once per transaction, like `moveStock`.
+ */
+export async function reverseStock(
+  tx: Transaction,
+  auth: Auth,
+  sourceType: string,
+  sourceLineIds: string[],
+): Promise<void> {
+  const movements = await tx
+    .select()
+    .from(stockMovements)
+    .where(
+      and(
+        eq(stockMovements.sourceType, sourceType),
+        inArray(stockMovements.sourceLineId, sourceLineIds),
+      ),
+    )
+    .orderBy(desc(stockMovements.id));
+  await moveStock(
+    tx,
+    auth,
+    `${sourceType}_reversal`,
+    movements.map(({ sourceLineId, itemId, warehouseId, qty, value }) => ({
+      sourceLineId,
+      itemId,
+      warehouseId,
+      quantity: new Decimal(qty).negated(),
+      value: new Decimal(value).negated(),
+    })),
+  );
+}
+
+/** How much a warehouse has of each item. Items without stock are left out. */
+export async function stockOf(
+  tx: Transaction,
+  warehouseId: string,
+  itemIds: string[],
+): Promise<Map<string, string>> {
+  const rows = await tx
+    .select({ itemId: stockBalances.itemId, quantity: stockBalances.quantity })
+    .from(stockBalances)
+    .where(and(eq(stockBalances.warehouseId, warehouseId), inArray(stockBalances.itemId, itemIds)));
+  return new Map(rows.map(({ itemId, quantity }) => [itemId, quantity]));
+}
+
 /** The names of the items, for messages. Throws unless all of them are kept in stock. */
-async function stockItemNames(tx: Transaction, lines: StockLine[]): Promise<Map<string, string>> {
+export async function stockItemNames(
+  tx: Transaction,
+  lines: { itemId: string }[],
+): Promise<Map<string, string>> {
   const ids = [...new Set(lines.map(({ itemId }) => itemId))];
   const found = await tx
     .select({ id: items.id, name: items.name, kind: items.kind })
