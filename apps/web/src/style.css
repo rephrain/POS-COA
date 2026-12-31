@@ -340,3 +340,23 @@ button.primary {
     visibility: visible;
   }
 }
+.choices label.check {
+  gap: 0.75rem;
+  font-weight: inherit;
+}
+.choices input {
+  flex: none;
+  width: auto;
+}
+.sums {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
+  gap: 0.25rem 2rem;
+  margin: 0;
+}
+.sums dd {
+  margin: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}

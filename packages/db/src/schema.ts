@@ -311,4 +311,30 @@ export const salePayments = pgTable('sale_payments', {
   methodId: uuid('method_id').notNull(),
   amount: numeric({ precision: 19, scale: 4 }).notNull(),
   reference: text(),
+  settlementId: uuid('settlement_id'),
+});
+export const settlements = pgTable('settlements', {
+  ...stockDocument,
+  methodId: uuid('method_id').notNull(),
+  bankAccountId: uuid('bank_account_id').notNull(),
+  gross: numeric({ precision: 19, scale: 4 }).notNull(),
+  fee: numeric({ precision: 19, scale: 4 }).notNull(),
+  net: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const bankReconciliations = pgTable('bank_reconciliations', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  accountId: uuid('account_id').notNull(),
+  statementDate: date('statement_date').notNull(),
+  statementBalance: numeric('statement_balance', { precision: 19, scale: 4 }).notNull(),
+  undoneAt: timestamp('undone_at', { withTimezone: true }),
+});
+export const reconciliationLines = pgTable('reconciliation_lines', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  parentId: uuid('parent_id').notNull(),
+  journalLineId: uuid('journal_line_id').notNull(),
+  undone: boolean().notNull().default(false),
 });

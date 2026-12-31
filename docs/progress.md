@@ -46,7 +46,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T25 POS screen with barcode input
 - [x] T26 Receipt printing, 58 and 80 mm
 - [x] T27 Cash shifts and sale void
-- [ ] T28 Settlements and bank reconciliation
+- [x] T28 Settlements and bank reconciliation
 - [ ] T29 Sales returns and refunds
 - [ ] T30 Credit sales, receipts, credit limit, bad debt
 
@@ -183,7 +183,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T24**: an item with a deactivated tax code cannot be sold.
 - **T24**: PPN registration dates cannot change in a way that alters the tax status of a day with posted sales of taxed items, or with bills whose input tax was claimed.
 - **T24**: a cashier sees only their own sales. Sales never show costs. `sale_lines.unit_cost` is rounded; returns (T29) must use the value of the stock movement.
-- **T24, for T28, T30 and T33**: `settlement_id`, then `customer_id` and `due_date`, then `is_opening` still have to be added.
+- **T24, for T30 and T33**: `customer_id` and `due_date`, then `is_opening` still have to be added.
 - **T25, API changed**: `GET /items?code=` finds the item with exactly this barcode or SKU. A scan uses it, and a barcode goes before a SKU. Part of a code or name only shows choices, so an unknown barcode never adds another item.
 - **T25**: the Sell screen is in `apps/web/src/pos.tsx`. Scans are queued and looked up in order. Enter in another field goes back to scanning and never completes a sale, because scanners end with Enter.
 - **T25**: when a sale gets no answer, the screen keeps it in the browser tab and only offers to send the same sale with the same key again, also after a reload. So it cannot be sold twice. Closing the tab loses it.
@@ -203,9 +203,17 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T27**: the expected cash is the opening cash plus the cash of sales that were not voided. It is hidden until the count is saved. The opening cash is only a count and posts nothing.
 - **T27, open**: cash taken out of the drawer during a shift, with a money entry or a cash transfer, is not in the expected cash, so it shows as short. Take it out between shifts, or decide on a way to record it.
 - **T27**: a void is a sale without lines, numbered `VOID`, that reverses the entry and puts the goods back at the cost they left with. Exclude rows with `reverses_id` and the status `reversed` in sums (T31).
-- **T27, for T28**: refuse voiding a sale once a payment of it is settled.
 - **T27, for T29 and T30**: cash refunds and cash receipts in a shift must change `expectedCash` in `modules/sales/shifts.ts`.
 - **T27**: a register cannot move or be deactivated, nor its cash method be deactivated, while a shift is open there.
 - **T27**: lock order for sales: company, shift, sale, register, items, payment methods, stock, number, period.
+- **T28, spec changed**: added `GET /settlements/unsettled` (payments that wait for a payout), `GET /bank-reconciliations/unreconciled` (entries on no statement yet) and `POST /bank-reconciliations/{id}/undo`, with `undone_at`.
+- **T28**: `POST /settlements` creates and posts at once. The gross amount is the sum of the chosen payments of one method, the fee is what did not arrive. So Clearing always equals the payments without a settlement. Reversing a settlement lets go of its payments.
+- **T28**: a sale with a settled payment cannot be voided. Lock order: sale, payments, number, period.
+- **T28**: a reconciliation posts nothing. It is saved only when earlier statements plus the ticked entries equal the statement balance exactly. Missing bank fees or interest are entered first as a money entry or journal. Only the last statement of an account can be undone.
+- **T28**: `modules/accounting/posting/queries.ts` reads the bank lines, because only the posting engine may use the journal tables.
+- **T28, open**: money that reached Clearing in another way, such as an opening balance, a journal or a cash transfer, has no payment to choose. Move it to the bank with a cash transfer.
+- **T28, open**: a provider that keeps more than it pays out, such as with chargebacks, needs a journal.
+- **T28, for T29**: a card refund credits Clearing. List refunds with a negative amount in `/settlements/unsettled`, so they net against a payout.
+- **T28, for T34**: check that Clearing equals the unsettled payments, for companies without other entries on it.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

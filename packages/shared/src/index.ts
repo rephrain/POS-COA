@@ -13,3 +13,4 @@ export * from './imports.ts';
 export * from './purchasing.ts';
 export * from './sales.ts';
 export * from './shifts.ts';
+export * from './banking.ts';

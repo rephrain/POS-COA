@@ -41,6 +41,7 @@ import { post, reverse } from '../accounting/posting/engine.ts';
 import { assertUsable } from '../catalog/references.ts';
 import { moveStock, reverseStock } from '../inventory/stock.ts';
 import { holdTenantSettings, loadTenantSettings } from '../tenancy/settings.ts';
+import { assertNotSettled } from './settlements.ts';
 import { holdOpenShift } from './shifts.ts';
 
 type Sale = typeof sales.$inferSelect;
@@ -359,6 +360,7 @@ async function voidSale(tx: Transaction, auth: Auth, id: string): Promise<Sale> 
   if (original?.status !== 'posted' || original.reversesId) {
     throw new AppError('business_rule', 'This sale was already voided', { code: 'not_reversible' });
   }
+  await assertNotSettled(tx, id);
   const { today } = await loadTenantSettings(tx, auth.tenantId);
   const lines = await tx.select({ id: saleLines.id }).from(saleLines).where(eq(saleLines.parentId, id));
   await reverseStock(tx, auth, 'sale', lines.map((line) => line.id));

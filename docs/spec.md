@@ -40,7 +40,7 @@ stock_balances	item_id, warehouse_id, quantity, total_value
 stock_counts, transfers and their lines	warehouse_id or from/to, is_opening (counts); item_id, expected_qty, counted_qty or qty, unit_cost (opening)
 money_entries	kind (expense, cash transfer, capital, drawings, opening balance, supplier refund, bad debt), from_account_id, to_account_id, amount, supplier_id, sale_id, note
 settlements	method_id, bank_account_id, gross, fee, net
-bank_reconciliations, reconciliation_lines	account_id, statement_date, statement_balance; journal_line_id
+bank_reconciliations, reconciliation_lines	account_id, statement_date, statement_balance, undone_at; journal_line_id
 tax_settlements	from_date, to_date, output, input, paid, bank_account_id
 journal_entries	entry_date, period_id, source_type, source_id, rule_version, is_closing, memo
 journal_lines	entry_id, account_id, debit, credit, customer_id, supplier_id
@@ -59,10 +59,10 @@ API
 Module	Endpoints
 Identity	/signup, /login, /logout, /password-reset, /totp, /users, /invitations
 Catalog	/items, /units, /categories, /customers, /suppliers, /warehouses, /registers, /imports
-Sales	/shifts, /shifts/{id}/close, /sales, /sales/{id}/void, /sales-returns, /customer-receipts, /settlements
+Sales	/shifts, /shifts/{id}/close, /sales, /sales/{id}/void, /sales-returns, /customer-receipts, /settlements, /settlements/unsettled
 Purchasing	/purchase-orders, /goods-receipts, /supplier-bills, /supplier-bills/unbilled, /supplier-payments, /supplier-payments/open, /purchase-returns, /purchase-returns/returnable
 Inventory	/stock, /stock-counts, /transfers, /opening-stock
-Accounting	/accounts, /tax-codes, /tax-registration, /go-live, /company-settings, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /tax-settlements
+Accounting	/accounts, /tax-codes, /tax-registration, /go-live, /company-settings, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /bank-reconciliations/unreconciled, /bank-reconciliations/{id}/undo, /tax-settlements
 Reports	/reports/{name} with format=json or csv
 Platform	/platform/tenants with suspend, export and delete actions
 Documents are posted with POST /{resource}/{id}/post and reversed with /reverse. A POS sale posts in one request.

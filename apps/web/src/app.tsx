@@ -14,6 +14,7 @@ import {
 import { CompanySettings } from './company-settings.tsx';
 import { Import, OpeningBalances } from './opening.tsx';
 import { Customers, Suppliers } from './partners.tsx';
+import { BankReconciliation, Settlements } from './banking.tsx';
 import { SupplierBills } from './bills.tsx';
 import { SupplierPayments } from './payments.tsx';
 import { Sell } from './pos.tsx';
@@ -57,6 +58,8 @@ function Layout() {
         )}
         {can(tenant.role, 'manage_accounting') && (
           <>
+            <Link to="/settlements">Settlements</Link>
+            <Link to="/bank-reconciliation">Bank reconciliation</Link>
             <Link to="/money-entries">Money entries</Link>
             <Link to="/journals">Journals</Link>
             <Link to="/periods">Periods</Link>
@@ -132,6 +135,8 @@ export function App() {
         <Route path="import" element={<Import />} />
         <Route path="units" element={<UnitsAndCategories />} />
         <Route path="warehouses" element={<Warehouses />} />
+        <Route path="settlements" element={<Settlements />} />
+        <Route path="bank-reconciliation" element={<BankReconciliation />} />
         <Route path="money-entries" element={<MoneyEntries />} />
         <Route path="journals" element={<Journals />} />
         <Route path="periods" element={<Periods />} />

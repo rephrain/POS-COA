@@ -11,7 +11,14 @@ import {
   withTenant,
 } from '@pos/db';
 import { createTenant, createTestDatabase } from '@pos/db/testing';
-import { Decimal, type Role, type Sale, type Shift } from '@pos/shared';
+import {
+  Decimal,
+  type Role,
+  type Sale,
+  type Settlement,
+  type Shift,
+  type Unsettled,
+} from '@pos/shared';
 import { sql } from 'drizzle-orm';
 import * as fc from 'fast-check';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
@@ -840,3 +847,140 @@ test('random trading days: the cash in the books is what was counted, and voids 
     { numRuns: 15 },
   );
 }, 60_000);
+
+// --- Settlements
+
+let bank: string;
+const useBank = async () => {
+  const [account] = await query<{ id: string }>(
+    "SELECT account_id AS id FROM account_roles WHERE role = 'BANK'",
+  );
+  bank = account?.id ?? '';
+  const [day] = await query<{ d: string }>(
+    "SELECT (now() AT TIME ZONE timezone)::date::text AS d FROM tenants WHERE id = current_setting('app.tenant_id')::uuid",
+  );
+  return day?.d ?? '';
+};
+const unsettled = async (methodId = card) =>
+  (await send('GET', `settlements/unsettled?methodId=${methodId}`)).json<{ items: Unsettled[] }>().items;
+const settle = (paymentIds: string[], fee: string, date: string, change: object = {}, key?: string) =>
+  send('POST', 'settlements', { methodId: card, bankAccountId: bank, date, fee, paymentIds, ...change }, key);
+
+test('a payout clears its payments, and the difference is the fee', async () => {
+  const date = await useBank();
+  const item = await addItem({ price: '100000', code: 'none', kind: 'service' });
+  await sell([[item, '1', '100000']], [[card, '100000']]);
+  const mixed = await sell([[item, '1', '100000']], [[card, '30000'], [cash, '70000']]);
+  await sell([[item, '1', '100000']], [[card, '100000']]);
+  const open = await unsettled();
+  expect(open.map(({ amount }) => plain(amount))).toEqual(['100000', '30000', '100000']);
+  expect(open[1]).toMatchObject({ saleNumber: mixed.number, docDate: date });
+
+  const ids = open.slice(0, 2).map(({ id }) => id);
+  const response = await settle(ids, '910', date);
+  expect(response.statusCode, response.body).toBe(201);
+  const payout = response.json<Settlement>();
+  expect(payout).toMatchObject({
+    methodName: 'QR', gross: '130000.0000', fee: '910.0000', net: '129090.0000', status: 'posted',
+  });
+  expect(payout.number).toMatch(/^STL-\d{4}-000001$/);
+  const after = { CASH: '70000', CLEARING: '100000', BANK: '129090', FEES: '910', SALES: '-300000' };
+  expect(await ledger()).toEqual(after);
+  expect((await unsettled()).map(({ id }) => id)).toEqual([open[2]?.id]);
+
+  // Not a second time, alone or with others, and a settled sale is not voided.
+  expect(result(await settle(open.map(({ id }) => id), '0', date))).toEqual([409, 'not_open']);
+  expect(result(await voidSale(mixed))).toEqual([422, 'settled']);
+  expect(await ledger()).toEqual(after);
+
+  const reversal = await send('POST', `settlements/${payout.id}/reverse`, {});
+  expect(reversal.json()).toMatchObject({ reversesId: payout.id, note: `Reversal of ${payout.number ?? ''}` });
+  expect(await ledger()).toEqual({ CASH: '70000', CLEARING: '230000', SALES: '-300000' });
+  expect(await unsettled()).toEqual(open);
+  expect(result(await send('POST', `settlements/${payout.id}/reverse`, {}))).toEqual([422, 'not_reversible']);
+  expect((await voidSale(mixed)).statusCode).toBe(201);
+  expect((await unsettled()).map(({ id }) => id)).toEqual([open[0]?.id, open[2]?.id]);
+  expect(result(await settle([open[1]?.id ?? ''], '0', date))).toEqual([409, 'not_open']);
+  // Everything that is left, without a fee: Clearing is empty.
+  expect((await settle([open[0]?.id ?? '', open[2]?.id ?? ''], '0', date)).statusCode).toBe(201);
+  expect(await ledger()).toEqual({ BANK: '200000', SALES: '-200000' });
+});
+
+test('a settlement that does not fit is refused', async () => {
+  const date = await useBank();
+  const item = await addItem({ price: '1000', code: 'none', kind: 'service' });
+  await sell([[item, '2', '1000']], [[card, '1000'], [cash, '1000']]);
+  const [open] = await unsettled();
+  const ids = [open?.id ?? ''];
+  const accounts = await query<{ role: string; id: string }>('SELECT role, account_id AS id FROM account_roles');
+  const inHand = accounts.find(({ role }) => role === 'CASH')?.id;
+  expect(result(await settle(ids, '1001', date))).toEqual([422, 'wrong_amount']);
+  expect(result(await settle(ids, '0', '2020-01-01'))).toEqual([422, 'invalid_date']);
+  expect(result(await settle(ids, '0', date, { methodId: cash }))).toEqual([422, 'invalid_reference']);
+  expect(result(await settle(ids, '0', date, { bankAccountId: inHand }))).toEqual([422, 'invalid_account']);
+  expect(result(await settle([randomUUID()], '0', date))).toEqual([409, 'not_open']);
+  const [byCash] = await query<{ id: string }>(`SELECT id FROM sale_payments WHERE method_id = '${cash}'`);
+  expect(result(await settle([byCash?.id ?? ''], '0', date))).toEqual([409, 'not_open']);
+  for (const [paymentIds, fee] of [[[], '0'], [[...ids, ...ids], '0'], [ids, '-1'], [ids, '0.5']] as const) {
+    expect((await settle([...paymentIds], fee, date)).statusCode).toBe(400);
+  }
+  for (const role of ['manager', 'cashier'] as const) {
+    expect((await as(role, () => settle(ids, '0', date))).statusCode).toBe(403);
+    expect((await as(role, () => send('GET', 'settlements'))).statusCode).toBe(403);
+  }
+  // The whole payment can be kept as a fee.
+  expect((await as('accountant', () => settle(ids, '1000', date))).statusCode).toBe(201);
+  expect(await ledger()).toEqual({ CASH: '1000', FEES: '1000', SALES: '-2000' });
+
+  const settled = (await send('GET', 'settlements')).json<{ items: Settlement[] }>().items;
+  expect(settled).toHaveLength(1);
+  await newCompany();
+  await useBank();
+  expect((await send('GET', 'settlements')).json<{ items: Settlement[] }>().items).toEqual([]);
+  expect(result(await settle(ids, '0', date))).toEqual([409, 'not_open']);
+  expect((await send('POST', `settlements/${settled[0]?.id ?? ''}/reverse`, {})).statusCode).toBe(404);
+});
+
+test('settling and voiding at once: each payment ends in one place', async () => {
+  const date = await useBank();
+  const item = await addItem({ price: '1000', code: 'none', kind: 'service' });
+  for (let round = 0; round < 5; round += 1) {
+    const sales = [
+      await sell([[item, '1', '1000']], [[card, '1000']]),
+      await sell([[item, '1', '1000']], [[card, '600'], [card, '400']]),
+    ];
+    const ids = (await unsettled()).map(({ id }) => id);
+    const key = randomUUID();
+    const sent = await Promise.all([
+      settle(ids, '10', date, {}, key),
+      ...sales.map((sale) => voidSale(sale)),
+      settle([...ids].reverse(), '10', date),
+      settle(ids, '10', date, {}, key),
+    ]);
+    for (const { statusCode } of sent) expect([201, 409, 422]).toContain(statusCode);
+    const waiting = Decimal.sum(0, ...(await unsettled()).map(({ amount }) => amount));
+    expect((await ledger()).CLEARING ?? '0').toBe(waiting.toFixed());
+    // The rest, so the next round starts empty.
+    const rest = (await unsettled()).map(({ id }) => id);
+    if (rest.length > 0) expect((await settle(rest, '0', date)).statusCode).toBe(201);
+    expect((await ledger()).CLEARING).toBeUndefined();
+  }
+});
+
+test('a posted payment changes only in what settled it', async () => {
+  const date = await useBank();
+  const item = await addItem({ price: '1000', code: 'none', kind: 'service' });
+  await sell([[item, '1', '1000']], [[card, '1000']]);
+  const [open] = await unsettled();
+  await settle([open?.id ?? ''], '0', date);
+  for (const statement of [
+    'UPDATE sale_payments SET amount = 1',
+    "UPDATE sale_payments SET settlement_id = NULL, reference = 'x'",
+    'DELETE FROM sale_payments',
+    'UPDATE settlements SET fee = 1',
+    "UPDATE settlements SET number = 'X'",
+    'DELETE FROM settlements',
+  ]) {
+    await expect(query(statement), statement).rejects.toThrow();
+  }
+});
