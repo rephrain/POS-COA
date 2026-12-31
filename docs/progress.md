@@ -37,7 +37,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 - [x] T20 Purchase orders and goods receipts
 - [x] T21 Supplier bills and price differences
-- [ ] T22 Supplier payments, returns and credits
+- [x] T22 Supplier payments, returns and credits
 - [ ] T23 Direct cash and service purchases
 
 ## Phase 5: Sales
@@ -162,5 +162,16 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T21, open, for the accountant**: tax invoice number, date and status, and the deadline for claiming input tax. A bill keeps the supplier's number, but not yet these.
 - **T21, for T22**: refuse reversing a bill once it is paid or its goods were returned. An unbilled return must lower the open quantity in `loadReceived` in `modules/purchasing/bills.ts`.
 - **T21, for T23**: bills for services need `receipt_line_id` to be optional; the posting rule takes `expenses` already.
+- **T22, spec changed**: returns store their total, item, net price and tax per line. Added `GET /supplier-payments/open` (open bills and credit of a supplier) and `GET /purchase-returns/returnable` (goods of a bill that can still go back).
+- **T22**: Accounts Payable always equals open bills less supplier credit. `modules/purchasing/payables.ts` works both out from posted documents; nothing stores a balance. T31 can use it for the payables report.
+- **T22**: everything that changes what a supplier is owed calls `lockSupplier` first, then locks receipts, then stock, then takes the number. Keep this order, or two documents can wait for each other.
+- **T22**: a return lowers its bill first, up to what is open. The rest is credit. A payment whose bills add up to more than the money takes the difference from the credit; with no money at all it has no payment method and posts no journal.
+- **T22**: goods go back at their current average cost, from the warehouse that received them. A difference with the credit goes to PPV. The credit per unit cannot be more than the price on the bill.
+- **T22**: a return is dated the day it is posted, like all stock. A payment can have any date in an open period, but not before its bills.
+- **T22**: tax goes back in proportion. Returning everything in parts credits exactly what was billed.
+- **T22**: a refund is a money entry of the kind `supplier_refund`, and never more than the credit. Bad debt (T30) still has to be added there.
+- **T22**: undo in the opposite order: a bill cannot be reversed while a payment or return settles it, nor a return whose credit was used.
+- **T22, open**: money paid to a supplier before there is a bill (an advance) is refused, as the architecture leaves it out of version 1.
+- **T22, for T33**: opening bills must be included in `loadBills`, which they are once they are posted `supplier_bills`.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

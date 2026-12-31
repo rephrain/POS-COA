@@ -406,6 +406,7 @@ const moneyEntry = (extra: object = {}) => ({
   kind: 'expense',
   amount: '1250000.0000',
   fromAccountId: cash.id,
+  supplierId: null,
   toAccountId: rent.id,
   note: 'March',
   reversesId: null,
@@ -467,6 +468,7 @@ test('drafts an expense, then posts it with a key that a retry reuses', async ()
     docDate: '2027-03-10',
     amount: '1250000',
     fromAccountId: cash.id,
+    supplierId: null,
     toAccountId: rent.id,
     note: 'March',
   });
@@ -504,6 +506,7 @@ test('asks only for the accounts that a kind needs, and edits a draft in place',
   expect(requests(fetch)[0]?.body).toMatchObject({
     kind: 'capital',
     fromAccountId: null,
+    supplierId: null,
     toAccountId: bank.id,
     version: 1,
   });
@@ -1184,6 +1187,7 @@ test('bills received goods, corrects the price and posts', async () => {
     dueDate: '2027-01-14',
     taxCreditable: false,
     total: '133200.0000',
+    openAmount: '133200.0000',
     lines: [
       {
         ...goods,
@@ -1242,4 +1246,112 @@ test('bills received goods, corrects the price and posts', async () => {
     lines: [{ receiptLineId, qty: '10', price: '12000', taxCodeId: noTax.id }],
   });
   expect(post).toMatchObject({ body: { version: 1 }, key: `post-${draft.id}-1` });
+});
+
+const transfer = {
+  id: crypto.randomUUID(),
+  name: 'Transfer',
+  kind: 'bank',
+  accountId: crypto.randomUUID(),
+  active: true,
+  version: 1,
+};
+
+test('pays a bill with supplier credit and money', async () => {
+  const billId = crypto.randomUUID();
+  const payment = stockDocument({
+    docDate: '2026-12-31',
+    supplierId: jaya.id,
+    supplierName: 'PT Jaya',
+    methodId: transfer.id,
+    amount: '70000.0000',
+    allocations: [{ billId, billNumber: 'BILL-2026-000001', supplierRef: 'INV-7', amount: '100000.0000' }],
+  });
+  let saved: object[] = [];
+  const fetch = openWith('/supplier-payments', {
+    'GET /session': () => Response.json(ready),
+    'GET /suppliers': () => list(jaya),
+    'GET /payment-methods': () => list(transfer, { ...transfer, id: crypto.randomUUID(), name: 'QRIS', kind: 'clearing' }),
+    'GET /supplier-payments': () => list(...saved),
+    'GET /supplier-payments/open': () =>
+      Response.json({
+        credit: '30000.0000',
+        bills: [
+          {
+            id: billId,
+            number: 'BILL-2026-000001',
+            supplierRef: 'INV-7',
+            docDate: '2026-12-30',
+            dueDate: '2027-01-14',
+            total: '100000.0000',
+            openAmount: '100000.0000',
+          },
+        ],
+      }),
+    'POST /supplier-payments': () => {
+      saved = [payment];
+      return Response.json(payment, { status: 201 });
+    },
+  });
+  await screen.findByRole('option', { name: 'S1 PT Jaya' });
+  // Suppliers are not paid through card or QRIS clearing.
+  expect(screen.queryByRole('option', { name: 'QRIS' })).toBeNull();
+  type('Supplier', jaya.id);
+  await click('Pay BILL-2026-000001 in full');
+  type('Supplier credit used', '100000');
+  // Nothing is left to pay with money.
+  expect(screen.queryByLabelText('Paid from')).toBeNull();
+  type('Supplier credit used', '30000');
+  type('Paid from', transfer.id);
+  type('Date', '2026-12-31');
+  await click('Save draft');
+  expect(await screen.findByRole('row', { name: 'Supplier credit used -30,000' })).toBeTruthy();
+  expect(requests(fetch)[0]?.body).toEqual({
+    supplierId: jaya.id,
+    docDate: '2026-12-31',
+    methodId: transfer.id,
+    amount: '70000',
+    note: '',
+    allocations: [{ billId, amount: '100000' }],
+  });
+});
+
+test('returns some goods of a bill', async () => {
+  const billId = crypto.randomUUID();
+  const goods = (name: string) => ({
+    receiptLineId: crypto.randomUUID(),
+    receiptNumber: 'GR-2026-000001',
+    itemId: crypto.randomUUID(),
+    sku: name.toUpperCase(),
+    name,
+    openQty: '10.0000',
+    price: '10000.0000',
+  });
+  const [kopi, teh] = [goods('Kopi'), goods('Teh')];
+  const fetch = openWith(`/purchase-returns?bill=${billId}`, {
+    'GET /session': () => Response.json(ready),
+    'GET /suppliers': () => list(jaya),
+    'GET /purchase-returns': () => list(),
+    'GET /purchase-returns/returnable': () =>
+      Response.json({
+        supplierId: jaya.id,
+        supplierName: 'PT Jaya',
+        billNumber: 'BILL-2026-000001',
+        items: [kopi, teh],
+      }),
+    'POST /purchase-returns': () => failure(422, 'Only 1 of Kopi can go back'),
+  });
+  await screen.findByText('Goods of BILL-2026-000001 from PT Jaya');
+  type('Return of Kopi on GR-2026-000001', '2');
+  type('Credit for Kopi on GR-2026-000001', '9000');
+  await click('Save draft');
+  expect(await screen.findByText('Only 1 of Kopi can go back')).toBeTruthy();
+  // What was typed is still there.
+  expect(screen.getByLabelText<HTMLInputElement>('Return of Kopi on GR-2026-000001').value).toBe('2');
+  expect(requests(fetch)[0]?.body).toEqual({
+    supplierId: jaya.id,
+    billId,
+    note: '',
+    lines: [{ receiptLineId: kopi.receiptLineId, qty: '2', creditPrice: '9000' }],
+  });
 });

@@ -148,10 +148,11 @@ export const moneyEntries = pgTable('money_entries', {
   fromAccountId: uuid('from_account_id'),
   toAccountId: uuid('to_account_id'),
   amount: numeric({ precision: 19, scale: 4 }).notNull(),
+  supplierId: uuid('supplier_id'),
   note: text(),
 });
 
-/** The columns that stock counts and transfers share. */
+/** The columns that most documents share. */
 const stockDocument = { ...document, note: text() };
 export type StockDocumentTable = ReturnType<typeof pgTable<string, typeof stockDocument>>;
 
@@ -237,4 +238,31 @@ export const billLines = pgTable('bill_lines', {
   taxRate: numeric('tax_rate', { precision: 7, scale: 4 }).notNull(),
   taxAmount: numeric('tax_amount', { precision: 19, scale: 4 }).notNull(),
   receivedValue: numeric('received_value', { precision: 19, scale: 4 }),
+});
+export const supplierPayments = pgTable('supplier_payments', {
+  ...stockDocument,
+  supplierId: uuid('supplier_id').notNull(),
+  methodId: uuid('method_id'),
+  amount: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const paymentAllocations = pgTable('payment_allocations', {
+  ...documentLine,
+  billId: uuid('bill_id').notNull(),
+  amount: numeric({ precision: 19, scale: 4 }).notNull(),
+});
+export const purchaseReturns = pgTable('purchase_returns', {
+  ...stockDocument,
+  supplierId: uuid('supplier_id').notNull(),
+  billId: uuid('bill_id'),
+  total: numeric({ precision: 19, scale: 4 }).notNull(),
+  appliedAmount: numeric('applied_amount', { precision: 19, scale: 4 }).notNull().default('0'),
+});
+export const purchaseReturnLines = pgTable('purchase_return_lines', {
+  ...documentLine,
+  receiptLineId: uuid('receipt_line_id').notNull(),
+  itemId: uuid('item_id').notNull(),
+  qty: numeric({ precision: 19, scale: 4 }).notNull(),
+  creditPrice: numeric('credit_price', { precision: 19, scale: 4 }).notNull(),
+  netAmount: numeric('net_amount', { precision: 19, scale: 4 }).notNull(),
+  taxAmount: numeric('tax_amount', { precision: 19, scale: 4 }).notNull(),
 });

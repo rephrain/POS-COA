@@ -14,7 +14,9 @@ import {
 import { Import, OpeningBalances } from './opening.tsx';
 import { Customers, Suppliers } from './partners.tsx';
 import { SupplierBills } from './bills.tsx';
+import { SupplierPayments } from './payments.tsx';
 import { GoodsReceipts, PurchaseOrders } from './purchasing.tsx';
+import { PurchaseReturns } from './returns.tsx';
 import { SessionGate, useSession } from './session.tsx';
 import { StockCounts, Transfers } from './stock-documents.tsx';
 import { StockCard, StockList } from './stock.tsx';
@@ -35,6 +37,7 @@ function Layout() {
             <Link to="/suppliers">Suppliers</Link>
             <Link to="/purchase-orders">Purchase orders</Link>
             <Link to="/supplier-bills">Supplier bills</Link>
+            <Link to="/supplier-payments">Supplier payments</Link>
             <Link to="/opening-balances">Opening balances</Link>
           </>
         )}
@@ -107,6 +110,8 @@ export function App() {
         <Route path="suppliers" element={<Suppliers />} />
         <Route path="purchase-orders" element={<PurchaseOrders />} />
         <Route path="supplier-bills" element={<SupplierBills />} />
+        <Route path="supplier-payments" element={<SupplierPayments />} />
+        <Route path="purchase-returns" element={<PurchaseReturns />} />
         <Route path="goods-receipts" element={<GoodsReceipts />} />
         <Route path="opening-balances" element={<OpeningBalances />} />
         <Route path="import" element={<Import />} />

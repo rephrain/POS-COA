@@ -10,6 +10,7 @@ import {
   type Unbilled,
 } from '@pos/shared';
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import { Messages, text } from './accounting-setup.tsx';
 import { api } from './api.ts';
 import {
@@ -264,6 +265,15 @@ function BillLines({ bill: { lines, total, taxCreditable } }: { bill: SupplierBi
   );
 }
 
+function describeOpen({ status, reversesId, dueDate, total, openAmount }: SupplierBill): string {
+  if (status === 'reversed') return ', reversed';
+  if (reversesId) return '';
+  const open = new Decimal(openAmount);
+  if (status === 'posted' && open.isZero()) return ', settled';
+  const due = `, due ${showDate(dueDate)}`;
+  return status === 'posted' && open.lt(total) ? `${due}, ${showAmount(openAmount)} open` : due;
+}
+
 export function SupplierBills() {
   const { tenant } = useSession();
   const canEdit = can(tenant.role, 'manage_operations');
@@ -302,6 +312,7 @@ export function SupplierBills() {
   return (
     <>
       <h1>Supplier bills</h1>
+      <p><Link to="/purchase-returns">Purchase returns</Link></p>
       {canEdit && data && (
         <>
           <p>
@@ -350,7 +361,7 @@ export function SupplierBills() {
       )}
       <ul className="records" aria-busy={!data}>
         {data?.items.map((bill) => {
-          const { id, number, status, docDate, dueDate, supplierName, supplierRef, note } = bill;
+          const { id, number, status, docDate, supplierName, supplierRef, note } = bill;
           const name = number ?? `draft for ${supplierName}`;
           return (
             <li key={id}>
@@ -360,8 +371,7 @@ export function SupplierBills() {
               </span>
               <small>
                 {showDate(docDate)}
-                {bill.reversesId === null && status !== 'reversed' && `, due ${showDate(dueDate)}`}
-                {status === 'reversed' && ', reversed'}
+                {describeOpen(bill)}
               </small>
               <strong>{showAmount(bill.total)}</strong>
               {canEdit && status === 'draft' && (
@@ -385,14 +395,19 @@ export function SupplierBills() {
                 </>
               )}
               {canEdit && status === 'posted' && !bill.reversesId && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={`Reverse ${name}`}
-                  onClick={() => { if (confirmReversal()) act(bill, 'reverse'); }}
-                >
-                  Reverse
-                </button>
+                <>
+                  <Link to={`/purchase-returns?bill=${id}`} aria-label={`Return goods of ${name}`}>
+                    Return goods
+                  </Link>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={`Reverse ${name}`}
+                    onClick={() => { if (confirmReversal()) act(bill, 'reverse'); }}
+                  >
+                    Reverse
+                  </button>
+                </>
               )}
               {bill.lines.length > 0 && <BillLines bill={bill} />}
             </li>

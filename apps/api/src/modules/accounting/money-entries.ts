@@ -23,6 +23,7 @@ import { AppError, assertVersion, onDuplicate } from '../../errors.ts';
 import { runOnce } from '../../idempotency.ts';
 import { toPage } from '../../list.ts';
 import { nextNumber } from '../../numbering.ts';
+import { assertCredit, lockSupplier } from '../purchasing/payables.ts';
 import { loadTenantSettings, openingDate, requireGoLive } from '../tenancy/settings.ts';
 import { checkEvent, post, reverse } from './posting/engine.ts';
 import type { PostingEvents } from './posting/rules.ts';
@@ -36,6 +37,7 @@ const NUMBER_PREFIX: Record<MoneyKind, string> = {
   capital: 'CAP',
   drawings: 'DRW',
   opening_balance: 'OPM',
+  supplier_refund: 'RFS',
 };
 
 /** The event to post. Each kind of money entry has a posting rule of the same name. */
@@ -51,6 +53,7 @@ function toEvent(entry: Fields): PostingEvents[MoneyKind] {
     case 'cash_transfer':
       return { fromAccountId: chosen(fromAccountId), toAccountId: chosen(toAccountId), amount };
     case 'capital':
+    case 'supplier_refund':
       return { accountId: chosen(toAccountId), amount };
     case 'drawings':
       return { accountId: chosen(fromAccountId), amount };
@@ -65,6 +68,7 @@ function toEvent(entry: Fields): PostingEvents[MoneyKind] {
 async function checkDraft(tx: Transaction, auth: Auth, entry: Fields): Promise<Fields> {
   assertDecimals(entry.amount, (await loadTenantSettings(tx, auth.tenantId)).decimals);
   await checkEvent(tx, auth, entry.kind, toEvent(entry));
+  if (entry.supplierId) await assertCredit(tx, entry.supplierId, entry.amount);
   return entry.kind === 'opening_balance'
     ? { ...entry, docDate: await requireGoLive(tx, auth.tenantId) }
     : entry;
@@ -88,12 +92,13 @@ function assertDraft({ status }: Entry): void {
 }
 
 const memo = (number: string, note: string | null) => (note ? `${number}: ${note}` : number);
-const fieldsOf = ({ kind, docDate, amount, fromAccountId, toAccountId, note }: Entry) => ({
+const fieldsOf = ({ kind, docDate, amount, fromAccountId, toAccountId, supplierId, note }: Entry) => ({
   kind,
   docDate,
   amount,
   fromAccountId,
   toAccountId,
+  supplierId,
   note,
 });
 
@@ -218,9 +223,15 @@ export function registerMoneyEntries(root: FastifyInstance, db: Database): void 
         assertVersion(entry, request.body.version);
         const { id, kind } = entry;
         const isOpening = kind === 'opening_balance';
+        if (entry.supplierId) await assertCredit(tx, entry.supplierId, entry.amount);
         const date = isOpening ? await openingDate(tx, auth.tenantId) : entry.docDate;
         const number = await nextNumber(tx, auth, NUMBER_PREFIX[kind], Number(date.slice(0, 4)));
-        await post(tx, auth, kind, toEvent(entry), { id, date, memo: memo(number, entry.note) });
+        await post(tx, auth, kind, toEvent(entry), {
+          id,
+          date,
+          memo: memo(number, entry.note),
+          ...(entry.supplierId && { supplierId: entry.supplierId }),
+        });
         const [posted] = await onDuplicate(
           'This account already has an opening balance',
           tx
@@ -276,6 +287,7 @@ export function registerMoneyEntries(root: FastifyInstance, db: Database): void 
           kind === 'opening_balance'
             ? docDate
             : (request.body.date ?? (today > docDate ? today : docDate));
+        if (original.supplierId) await lockSupplier(tx, original.supplierId);
         const number = await nextNumber(tx, auth, NUMBER_PREFIX[kind], Number(date.slice(0, 4)));
         const note = `Reversal of ${original.number ?? ''}`;
         await reverse(tx, auth, kind, id, { date, memo: memo(number, note) });

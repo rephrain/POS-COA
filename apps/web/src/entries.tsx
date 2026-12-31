@@ -14,6 +14,7 @@ import {
 import { useMemo, useRef, useState } from 'react';
 import { accountsUnder, capitalize, loadAccounts, Messages, text } from './accounting-setup.tsx';
 import { api } from './api.ts';
+import { SupplierSelect } from './purchasing.tsx';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 
 const periodList = listResponseSchema(periodSchema);
@@ -127,6 +128,7 @@ const KIND: Record<MoneyKind, { label: string; from: string; to: string }> = {
   capital: { label: 'Owner puts money in', from: '', to: 'Paid into' },
   drawings: { label: 'Owner takes money out', from: 'Paid from', to: '' },
   opening_balance: { label: 'Opening balance', from: '', to: 'Balance of' },
+  supplier_refund: { label: 'Supplier pays back a credit', from: '', to: 'Paid into' },
 };
 
 /** Expense accounts, except the system ones that only automatic posting uses. */
@@ -169,6 +171,7 @@ function MoneyEntryForm(props: {
           amount: toAmount(text(form, 'amount')),
           fromAccountId: from ? text(form, 'from') : null,
           toAccountId: to ? text(form, 'to') : null,
+          supplierId: kind === 'supplier_refund' ? text(form, 'supplier') : null,
           note: text(form, 'note'),
         });
       }}
@@ -198,6 +201,7 @@ function MoneyEntryForm(props: {
           required
         />
       </label>
+      {kind === 'supplier_refund' && <SupplierSelect selected={draft?.supplierId ?? undefined} />}
       {from && (
         <label>
           {KIND[kind].from}
