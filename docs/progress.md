@@ -43,7 +43,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 ## Phase 5: Sales
 
 - [x] T24 Sale API: price, discount, tax, rounding, stock, journal
-- [ ] T25 POS screen with barcode input
+- [x] T25 POS screen with barcode input
 - [ ] T26 Receipt printing, 58 and 80 mm
 - [ ] T27 Cash shifts and sale void
 - [ ] T28 Settlements and bank reconciliation
@@ -117,7 +117,6 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **PPN, for the tax adviser**: the base is rounded before the tax is worked out, and per line. Confirm this matches the tax invoice.
 - **T15**: signup also creates a main warehouse and a first register, and migration `0013` adds them to existing companies.
 - **T15**: an item's kind is fixed once created. Unit and category are optional; a tax code is required. SKUs differ by more than case, and barcodes are unique, also among inactive items.
-- **T15, for T25**: the barcode of one item can equal the SKU of another. A scan should look for a barcode first.
 - **T15, for T27**: a register can move to another warehouse. Refuse that while it has an open shift.
 - **T16**: customers and suppliers have a code that is unique per company, ignoring case. Cashiers cannot read them, as the permission table says. T30 must decide how a cashier picks the customer of a credit sale.
 - **T16, for T30**: a credit limit of null means no limit, and 0 means no credit. Payment terms count days from the invoice date; 0 means due at once.
@@ -126,7 +125,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T17, for T19 to T29**: call `moveStock` or `reverseStock` once per transaction, with every line. A second call can deadlock.
 - **T17**: leave out the value for stock going out at average cost. Give it for stock coming in, for undoing a movement at its own cost, and with quantity 0 for a price difference. If undoing would leave value without stock, or less than nothing, it is refused (`stock_value`).
 - **T17**: a warehouse with stock cannot be deactivated, and an inactive one takes no movements. An item with stock can still be deactivated; its stock stays in the list.
-- **T17**: added `GET /stock/{item}/movements` for the stock card. Cashiers cannot see stock, because it shows costs. T25 must decide whether the POS shows the quantity left.
+- **T17**: added `GET /stock/{item}/movements` for the stock card. Cashiers cannot see stock, because it shows costs.
 - **T18**: there is no separate adjustment document, because the spec has none. Stock is adjusted with a count of only the items that are wrong, with the reason in the note.
 - **T18**: a count line keeps the stock at the moment it was saved, and posting applies the difference, so sales in between are not undone. When a draft is edited, only changed numbers are compared with the stock again.
 - **T18**: stock found takes the current average cost. If none is left, it takes the unit cost of the item's last movement in any warehouse. An item that was never received is refused (`no_cost`).
@@ -188,5 +187,12 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T24**: a cashier sees only their own sales. Sales never show costs. `sale_lines.unit_cost` is rounded; returns (T29) must use the value of the stock movement.
 - **T24, for T27**: add `shift_id`. Voiding a sale can use `reverse` and `reverseStock` with the type `sale`, and the reversal columns exist.
 - **T24, for T28, T30 and T33**: `settlement_id`, then `customer_id` and `due_date`, then `is_opening` still have to be added.
+- **T25, API changed**: `GET /items?code=` finds the item with exactly this barcode or SKU. A scan uses it, and a barcode goes before a SKU. Part of a code or name only shows choices, so an unknown barcode never adds another item.
+- **T25**: the Sell screen is in `apps/web/src/pos.tsx`. Scans are queued and looked up in order. Enter in another field goes back to scanning and never completes a sale, because scanners end with Enter.
+- **T25**: when a sale gets no answer, the screen keeps it in the browser tab and only offers to send the same sale with the same key again, also after a reload. So it cannot be sold twice. Closing the tab loses it.
+- **T25**: the screen does not show the quantity left, because cashiers cannot see stock. The server refuses what is not there and says how much is left.
+- **T25**: the screen works with one cash method per sale. The register is remembered on the device.
+- **T25, for T26**: the message after a sale is where a receipt can be printed. There is no list of sales yet, so an older receipt cannot be opened again.
+- **T25, for T27**: show the open shift instead of the register.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

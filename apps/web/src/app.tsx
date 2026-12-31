@@ -16,6 +16,7 @@ import { Import, OpeningBalances } from './opening.tsx';
 import { Customers, Suppliers } from './partners.tsx';
 import { SupplierBills } from './bills.tsx';
 import { SupplierPayments } from './payments.tsx';
+import { Sell } from './pos.tsx';
 import { GoodsReceipts, PurchaseOrders } from './purchasing.tsx';
 import { PurchaseReturns } from './returns.tsx';
 import { SessionGate, useSession } from './session.tsx';
@@ -30,6 +31,7 @@ function Layout() {
     <>
       <header>
         <Link to="/" className="brand">{tenant.name}</Link>
+        {can(tenant.role, 'sell') && <Link to="/sell">Sell</Link>}
         <Link to="/items">Items</Link>
         {can(tenant.role, 'view_operations') && (
           <>
@@ -107,6 +109,7 @@ export function App() {
       <Route path="accept-invitation" element={<AcceptInvitation />} />
       <Route element={<SessionGate><Layout /></SessionGate>}>
         <Route index element={<Home />} />
+        <Route path="sell" element={<Sell />} />
         <Route path="items" element={<Items />} />
         <Route path="stock" element={<StockList />} />
         <Route path="stock/:id" element={<StockCard />} />

@@ -217,6 +217,12 @@ test('items are found by SKU, barcode or name, and paged', async () => {
   expect(await skus('q=222')).toEqual(['A']);
   expect(await skus('q=SUSU')).toEqual(['c']);
   expect(await skus('limit=1&cursor=a')).toEqual(['b']);
+  // A scan finds the whole code only, including an item whose SKU is that barcode.
+  await addItem({ sku: '111', barcode: null, name: 'Beras' });
+  expect(await skus('code=111')).toEqual(['111', 'b']);
+  expect(await skus('code=a')).toEqual(['A']);
+  expect(await skus('code=11')).toEqual([]);
+  expect(await skus('code=Teh')).toEqual([]);
 });
 
 test('another company sees and changes nothing', async () => {

@@ -1,0 +1,590 @@
+import {
+  can,
+  cashDue,
+  companySettingsSchema,
+  createSaleSchema,
+  Decimal,
+  isTaxRegistered,
+  itemSchema,
+  listResponseSchema,
+  nonNegativeDecimalString,
+  paymentMethodSchema,
+  positiveDecimalString,
+  priceLine,
+  registerSchema,
+  roundMoney,
+  saleSchema,
+  taxCodeSchema,
+  taxRegistrationSchema,
+  type Item,
+  type PaymentMethod,
+  type PricedLine,
+} from '@pos/shared';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { z } from 'zod';
+import { api, ApiRequestError } from './api.ts';
+import { showAmount, toAmount } from './entries.tsx';
+import { loadAll, useRecords } from './records.ts';
+import { useSession } from './session.tsx';
+import { showCost } from './stock-documents.tsx';
+
+const itemList = listResponseSchema(itemSchema);
+const registerList = listResponseSchema(registerSchema);
+const methodList = listResponseSchema(paymentMethodSchema);
+const taxCodeList = listResponseSchema(taxCodeSchema);
+const MATCHES = 10;
+
+async function loadSetup() {
+  const [registers, methods, taxCodes, settings, registration] = await Promise.all([
+    loadAll('/registers', registerList),
+    loadAll('/payment-methods', methodList),
+    loadAll('/tax-codes', taxCodeList),
+    api('/company-settings', companySettingsSchema),
+    api('/tax-registration', taxRegistrationSchema),
+  ]);
+  const active = methods.filter((method) => method.active);
+  return {
+    registers: registers.filter((register) => register.active),
+    // Cash first, because it is what most customers pay with.
+    methods: [...active].sort((a, b) => Number(b.kind === 'cash') - Number(a.kind === 'cash')),
+    taxCodes: new Map(taxCodes.map((code) => [code.id, code])),
+    settings,
+    registration,
+  };
+}
+type Setup = Awaited<ReturnType<typeof loadSetup>>;
+
+const cartLineSchema = z.object({
+  item: itemSchema,
+  quantity: z.string(),
+  price: z.string(),
+  /** For the whole line. Empty for none. */
+  discount: z.string(),
+});
+type CartLine = z.infer<typeof cartLineSchema>;
+
+const paymentSchema = z.object({
+  id: z.string(),
+  /** Empty for the first method of the company. */
+  methodId: z.string(),
+  /** Cash received, or the amount of another payment. Empty for exactly what is due. */
+  amount: z.string(),
+  reference: z.string(),
+});
+type Payment = z.infer<typeof paymentSchema>;
+const newPayment = (methodId = ''): Payment => ({
+  id: crypto.randomUUID(),
+  methodId,
+  amount: '',
+  reference: '',
+});
+
+/** A sale that was sent, with what the screen needs to go on after its answer. */
+const sentSchema = z.object({
+  key: z.string(),
+  body: createSaleSchema,
+  lines: z.array(cartLineSchema),
+  payments: z.array(paymentSchema),
+  change: z.string(),
+});
+type Sent = z.infer<typeof sentSchema>;
+
+/**
+ * Keeps a sale until its answer is known, also when the page is reloaded meanwhile. Entering it
+ * again would sell it twice, while sending it again with the same key does not.
+ */
+function readSent(place: string): Sent | null {
+  try {
+    return sentSchema.parse(JSON.parse(sessionStorage.getItem(place) ?? 'null'));
+  } catch {
+    return null;
+  }
+}
+
+/** Whether an answer leaves open if the sale was saved. An earlier try may have been. */
+function isUndecided(error: unknown, triedBefore: boolean): boolean {
+  if (!(error instanceof ApiRequestError) || error.status >= 500) return true;
+  return triedBefore && [401, 403, 429].includes(error.status);
+}
+
+const amountOf = (typed: string) => {
+  const parsed = nonNegativeDecimalString.safeParse(toAmount(typed));
+  return parsed.success ? new Decimal(parsed.data) : null;
+};
+
+/** Null while something on the line is missing or wrong. */
+function priceCartLine({ item, quantity, price, discount }: CartLine, setup: Setup): PricedLine | null {
+  const { settings, registration, taxCodes } = setup;
+  const code = taxCodes.get(item.taxCodeId);
+  const qty = positiveDecimalString.safeParse(toAmount(quantity));
+  const each = amountOf(price);
+  const off = amountOf(discount || '0');
+  if (!code || !qty.success || !each || !off) return null;
+  if (roundMoney(each.times(qty.data), settings.decimals).lt(off)) return null;
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: settings.timezone }).format();
+  return priceLine(
+    { qty: qty.data, price: each, discount: off },
+    code,
+    { registered: isTaxRegistered(registration, today), decimals: settings.decimals },
+  );
+}
+
+interface Settled {
+  total: Decimal;
+  rounding: Decimal;
+  change: Decimal;
+  payments: { methodId: string; amount: string; reference: string | null }[];
+  /** What each payment comes to, in the order on the screen. */
+  due: Decimal[];
+  /** Why the sale cannot be completed yet. */
+  problem: string | null;
+}
+
+/** Works out what each payment must be. Cash comes last, because it takes the rounding. */
+function settle(exact: Decimal, step: string, payments: (Payment & { method: PaymentMethod })[]): Settled {
+  const none = new Decimal(0);
+  const typed = payments.map(({ amount }) => (amount.trim() === '' ? null : amountOf(amount)));
+  const isCash = payments.map(({ method }) => method.kind === 'cash');
+  let problem = payments.some(({ amount }, index) => amount.trim() !== '' && !typed[index])
+    ? 'Check the amounts of the payments.'
+    : null;
+
+  const empty = payments.filter((_, index) => !isCash[index] && !typed[index]).length;
+  if (empty > 1 || (empty === 1 && isCash.includes(true))) {
+    problem ??= 'Enter the amount of each payment that is not cash.';
+  }
+  const entered = Decimal.sum(0, ...typed.map((amount, index) => (isCash[index] ? none : amount ?? none)));
+  const rest = exact.minus(entered);
+  const cash = rest.gt(0) ? cashDue(rest, step) : none;
+  if (rest.isNegative()) problem ??= 'The payments are more than the total.';
+  if (rest.gt(0) && empty === 0 && !isCash.includes(true)) problem ??= `${showAmount(rest.toFixed())} is still to be paid.`;
+
+  const due = payments.map((_, index) =>
+    isCash[index] ? cash : typed[index] ?? Decimal.max(rest, 0),
+  );
+  const received = typed.find((_, index) => isCash[index]) ?? cash;
+  if (received.lt(cash)) problem ??= `${showAmount(cash.minus(received).toFixed())} more cash is needed.`;
+
+  const usesCash = isCash.includes(true) && rest.gt(0);
+  return {
+    total: usesCash ? entered.plus(cash) : exact,
+    rounding: usesCash ? cash.minus(rest) : none,
+    change: Decimal.max(received.minus(cash), 0),
+    due,
+    problem,
+    payments: payments.flatMap(({ method, reference }, index) => {
+      // Cash rounded down to nothing is still sent, because it explains the rounding.
+      if (isCash[index] ? !usesCash : due[index]?.isZero()) return [];
+      return {
+        methodId: method.id,
+        amount: (due[index] ?? none).toFixed(),
+        reference: isCash[index] ? null : reference.trim() || null,
+      };
+    }),
+  };
+}
+
+const findByCode = async (code: string) =>
+  (await api(`/items?code=${encodeURIComponent(code)}`, itemList)).items;
+
+const asLine = (item: Item): CartLine => ({
+  item,
+  quantity: '1',
+  price: showCost(item.price),
+  discount: '',
+});
+
+/** Reads the items again after a refusal. Prices that were typed in stay as they are. */
+const refresh = (lines: CartLine[]) =>
+  Promise.all(
+    lines.map(async (line) => {
+      const found = (await findByCode(line.item.sku)).find(({ id }) => id === line.item.id);
+      if (!found) return line;
+      const typed = line.price !== showCost(line.item.price);
+      return { ...line, item: found, price: typed ? line.price : showCost(found.price) };
+    }),
+  );
+
+export function Sell() {
+  const { tenant, email } = useSession();
+  const { busy, error, data: setup, change: request } = useRecords(loadSetup);
+  const mayChangePrice = can(tenant.role, 'manage_operations');
+  const place = `pos-sale ${tenant.id} ${email}`;
+  const registerPlace = `pos-register ${tenant.id}`;
+
+  const [sent, setSent] = useState(() => readSent(place));
+  const [lines, setLines] = useState<CartLine[]>(sent?.lines ?? []);
+  const [payments, setPayments] = useState<Payment[]>(sent?.payments ?? [newPayment()]);
+  const [chosen, setChosen] = useState(() => localStorage.getItem(registerPlace) ?? '');
+  const [sold, setSold] = useState<{ number: string; total: string; change: string } | null>(null);
+
+  const scanner = useRef<HTMLInputElement>(null);
+  const queue = useRef(Promise.resolve());
+  const [searching, setSearching] = useState(0);
+  const [choices, setChoices] = useState<Item[]>([]);
+  const [misses, setMisses] = useState<string[]>([]);
+
+  const locked = busy || sent !== null;
+  const ready = setup !== null;
+  useEffect(() => {
+    if (ready && !locked) scanner.current?.focus();
+  }, [ready, locked]);
+  // A tax code that was added after this screen was opened.
+  const outdated = ready && lines.some(({ item }) => !setup.taxCodes.has(item.taxCodeId));
+  useEffect(() => {
+    if (outdated) request(() => Promise.resolve(''));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outdated]);
+
+  const add = (item: Item) => {
+    setSold(null);
+    setLines((now) => {
+      const line = now.find((other) => other.item.id === item.id);
+      if (!line) return [...now, asLine(item)];
+      const quantity = amountOf(line.quantity)?.plus(1).toFixed() ?? '1';
+      return now.map((other) => (other === line ? { ...line, quantity } : other));
+    });
+  };
+  const miss = (message: string) => { setMisses((now) => [...now, message]); };
+
+  const lookUp = async (wanted: string) => {
+    const exact = await findByCode(wanted);
+    // The barcode of one item can be the SKU of another.
+    const item = exact.find(({ barcode }) => barcode === wanted) ?? exact[0];
+    if (item) {
+      if (item.active) add(item);
+      else miss(`${item.name} is no longer sold.`);
+      return;
+    }
+    // Part of a code or name is never added without asking, because it can be another item.
+    const path = `/items?limit=${MATCHES}&q=${encodeURIComponent(wanted)}`;
+    const found = (await api(path, itemList)).items.filter(({ active }) => active);
+    if (found.length > 0) setChoices(found);
+    else miss(`No item found for ${wanted}.`);
+  };
+  /** Takes the code at once, so the next scan can start, and looks codes up in order. */
+  const scan = () => {
+    const input = scanner.current;
+    const wanted = input?.value.trim();
+    if (!input || !wanted) return;
+    input.value = '';
+    setChoices([]);
+    setSearching((n) => n + 1);
+    queue.current = queue.current
+      .then(() => lookUp(wanted))
+      .catch(() => { miss(`Could not look up ${wanted}. Try it again.`); })
+      .finally(() => { setSearching((n) => n - 1); });
+  };
+
+  const startOver = () => {
+    setLines([]);
+    setPayments([newPayment()]);
+    setChoices([]);
+    setMisses([]);
+  };
+  const send = (sale: Sent, triedBefore: boolean) => {
+    sessionStorage.setItem(place, JSON.stringify(sale));
+    setSent(sale);
+    const decided = () => {
+      sessionStorage.removeItem(place);
+      setSent(null);
+    };
+    request(async () => {
+      try {
+        const { number, total } = await api('/sales', saleSchema, {
+          method: 'POST',
+          body: sale.body,
+          idempotencyKey: sale.key,
+        });
+        decided();
+        startOver();
+        setSold({ number: number ?? '', total, change: sale.change });
+      } catch (cause) {
+        if (!isUndecided(cause, triedBefore)) {
+          decided();
+          // Shows the current prices. The refusal matters more than a failure to load them.
+          await refresh(sale.lines).then(setLines, () => undefined);
+        }
+        throw cause;
+      }
+      return '';
+    });
+  };
+
+  if (!setup) return <><h1>Sell</h1>{error && <p role="alert">{error}</p>}</>;
+  const register = setup.registers.find(({ id }) => id === chosen) ?? setup.registers[0];
+  const [firstMethod] = setup.methods;
+  if (!register || !firstMethod) {
+    return (
+      <>
+        <h1>Sell</h1>
+        <p role="alert">Selling needs an active register and an active payment method.</p>
+      </>
+    );
+  }
+
+  const priced = lines.map((line) => priceCartLine(line, setup));
+  const complete = priced.flatMap((line) => line ?? []);
+  const sum = (pick: (line: PricedLine) => Decimal) => Decimal.sum(0, ...complete.map(pick));
+  const paying = payments.map((payment) => ({
+    ...payment,
+    method: setup.methods.find(({ id }) => id === payment.methodId) ?? firstMethod,
+  }));
+  const settled = settle(sum(({ due }) => due), setup.settings.cashRoundingStep, paying);
+  const problem = complete.length < lines.length ? 'Check the marked items.' : settled.problem;
+  const tax = sum((line) => line.tax);
+
+  const edit = (id: string, change: Partial<CartLine>) => {
+    setLines((now) => now.map((line) => (line.item.id === id ? { ...line, ...change } : line)));
+  };
+  const editPayment = (id: string, change: Partial<Payment>) => {
+    setPayments((now) => now.map((payment) => (payment.id === id ? { ...payment, ...change } : payment)));
+  };
+  /** Cash is one payment, however it is received. */
+  const methodsFor = (id: string) =>
+    paying.some((other) => other.id !== id && other.method.kind === 'cash')
+      ? setup.methods.filter(({ kind }) => kind !== 'cash')
+      : setup.methods;
+  const split = methodsFor('').find(({ id }) => !paying.some(({ method }) => method.id === id));
+
+  const sell = () => {
+    const body = createSaleSchema.parse({
+      registerId: register.id,
+      lines: lines.map(({ item, quantity, price, discount }) => ({
+        itemId: item.id,
+        qty: toAmount(quantity),
+        price: toAmount(price),
+        discount: toAmount(discount || '0'),
+      })),
+      payments: settled.payments,
+    });
+    const change = settled.change.toFixed();
+    send({ key: crypto.randomUUID(), body, lines, payments, change }, false);
+  };
+  /** A scan ends with Enter. In another field it goes back to scanning, and never sells. */
+  const onEnter = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return;
+    event.preventDefault();
+    if (event.target === scanner.current) scan();
+    else scanner.current?.focus();
+  };
+
+  return (
+    <>
+      <h1>Sell</h1>
+      {setup.registers.length > 1 ? (
+        <label>
+          Register
+          <select
+            value={register.id}
+            disabled={locked}
+            onChange={({ target }) => {
+              localStorage.setItem(registerPlace, target.value);
+              setChosen(target.value);
+            }}
+          >
+            {setup.registers.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
+      ) : <p>{register.name}</p>}
+      {sold && (
+        <div role="status" className="sold">
+          Sold {sold.number} for {showAmount(sold.total)}.
+          <strong>Change: {showAmount(sold.change)}</strong>
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {sent && !busy && (
+        <div role="alert" className="row">
+          <span>
+            It is not known yet whether this sale was saved. Do not enter it again. Sending it
+            again never sells it twice.
+          </span>
+          <button type="button" onClick={() => { send(sent, true); }}>Send again</button>
+        </div>
+      )}
+      <fieldset className="pos" disabled={locked} onKeyDown={onEnter}>
+        <section aria-label="Items">
+          <div className="row">
+            <label className="grow">
+              Scan a barcode, or type a SKU or name
+              <input ref={scanner} type="search" autoComplete="off" />
+            </label>
+            <button type="button" onClick={() => { scan(); scanner.current?.focus(); }}>Add</button>
+          </div>
+          {misses.length > 0 && (
+            <div role="alert" className="row">
+              <span>{misses.join(' ')}</span>
+              <button
+                type="button"
+                onClick={() => { setMisses([]); scanner.current?.focus(); }}
+              >
+                OK
+              </button>
+            </div>
+          )}
+          {choices.length > 0 && (
+            <div className="row" role="group" aria-label="Items found">
+              {choices.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => { add(item); setChoices([]); scanner.current?.focus(); }}
+                >
+                  {item.sku} {item.name}, {showAmount(item.price)}
+                </button>
+              ))}
+              {choices.length === MATCHES && <small>Type more to narrow this down.</small>}
+            </div>
+          )}
+          {lines.length === 0 && <p>No items yet.</p>}
+          <ul className="records cart">
+            {lines.map(({ item, quantity, price, discount }, index) => {
+              const due = priced[index]?.due;
+              return (
+                <li key={item.id}>
+                  <span className="grow">
+                    <strong>{item.name}</strong>{' '}
+                    <small>{item.sku}{!mayChangePrice && `, ${showAmount(item.price)} each`}</small>
+                  </span>
+                  <label>
+                    Quantity
+                    <input
+                      aria-label={`Quantity of ${item.name}`}
+                      inputMode="decimal"
+                      value={quantity}
+                      onChange={({ target }) => { edit(item.id, { quantity: target.value }); }}
+                    />
+                  </label>
+                  {mayChangePrice && (
+                    <>
+                      <label>
+                        Price
+                        <input
+                          aria-label={`Price of ${item.name}`}
+                          inputMode="decimal"
+                          value={price}
+                          onChange={({ target }) => { edit(item.id, { price: target.value }); }}
+                        />
+                      </label>
+                      <label>
+                        Discount
+                        <input
+                          aria-label={`Discount on ${item.name}, for the whole line`}
+                          inputMode="decimal"
+                          placeholder="0"
+                          value={discount}
+                          onChange={({ target }) => { edit(item.id, { discount: target.value }); }}
+                        />
+                      </label>
+                    </>
+                  )}
+                  <span className="amount">
+                    {due ? showAmount(due.toFixed()) : 'Check this item'}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${item.name}`}
+                    onClick={() => {
+                      setLines((now) => now.filter((line) => line.item.id !== item.id));
+                      scanner.current?.focus();
+                    }}
+                  >
+                    Remove
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+        <section aria-label="Payment">
+          <dl>
+            {!tax.isZero() && <><dt>Tax in the total</dt><dd>{showAmount(tax.toFixed())}</dd></>}
+            {!settled.rounding.isZero() && (
+              <><dt>Cash rounding</dt><dd>{showAmount(settled.rounding.toFixed())}</dd></>
+            )}
+            <dt className="total">Total</dt>
+            <dd className="total">{showAmount(settled.total.toFixed())}</dd>
+          </dl>
+          {paying.map(({ id, method, amount, reference }, index) => {
+            const nth = paying.length > 1 ? ` ${index + 1}` : '';
+            const isCash = method.kind === 'cash';
+            return (
+              <div key={id} className="row">
+                <label>
+                  Payment method{nth}
+                  <select
+                    value={method.id}
+                    onChange={({ target }) => {
+                      editPayment(id, { methodId: target.value, amount: '', reference: '' });
+                    }}
+                  >
+                    {methodsFor(id).map((other) => (
+                      <option key={other.id} value={other.id}>{other.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {isCash ? 'Cash received' : 'Amount'}{nth}
+                  <input
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder={showAmount((settled.due[index] ?? new Decimal(0)).toFixed())}
+                    value={amount}
+                    onChange={({ target }) => { editPayment(id, { amount: target.value }); }}
+                  />
+                </label>
+                {!isCash && (
+                  <label>
+                    Reference{nth}
+                    <input
+                      autoComplete="off"
+                      maxLength={100}
+                      value={reference}
+                      onChange={({ target }) => { editPayment(id, { reference: target.value }); }}
+                    />
+                  </label>
+                )}
+                {paying.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label={`Remove payment${nth}`}
+                    onClick={() => { setPayments((now) => now.filter((other) => other.id !== id)); }}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          {split && (
+            <button
+              type="button"
+              onClick={() => {
+                // Fixes the method shown first, so it does not change with the list.
+                setPayments((now) => [
+                  ...now.map((payment) => ({ ...payment, methodId: payment.methodId || firstMethod.id })),
+                  newPayment(split.id),
+                ]);
+              }}
+            >
+              Split the payment
+            </button>
+          )}
+          {settled.change.gt(0) && !problem && lines.length > 0 && (
+            <p className="total">Change: {showAmount(settled.change.toFixed())}</p>
+          )}
+          {lines.length > 0 && problem && <p>{problem}</p>}
+          <button
+            type="button"
+            className="primary"
+            disabled={lines.length === 0 || problem !== null || searching > 0}
+            onClick={sell}
+          >
+            Complete sale
+          </button>
+        </section>
+      </fieldset>
+    </>
+  );
+}
