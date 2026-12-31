@@ -14,6 +14,7 @@ export const accountRoleSchema = z.enum([
   'AP',
   'GRNI',
   'TAX_OUT',
+  'TAX_DUE',
   'CAPITAL',
   'DRAWINGS',
   'RETAINED',
@@ -28,6 +29,7 @@ export const accountRoleSchema = z.enum([
   'OPEX',
   'BAD_DEBT',
   'FEES',
+  'CASH_DIFF',
   'ROUNDING',
 ]);
 export type AccountRole = z.infer<typeof accountRoleSchema>;

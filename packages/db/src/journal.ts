@@ -15,6 +15,7 @@ export const journalEntries = pgTable('journal_entries', {
   ruleVersion: integer('rule_version').notNull(),
   isClosing: boolean('is_closing').notNull().default(false),
   memo: text(),
+  number: text(),
 });
 
 export const journalLines = pgTable('journal_lines', {

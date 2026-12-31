@@ -56,9 +56,17 @@ Code	Account	Type	System role
 1200	Accounts Receivable	Asset	AR
 1300	Inventory	Asset	INVENTORY
 1400	Input Tax	Asset	TAX_IN
+1410	Prepaid Expenses	Asset	
+1420	Supplier Advances	Asset	
+1500	Fixed Assets	Asset	
+1590	Accumulated Depreciation	Contra asset	
 2100	Accounts Payable	Liability	AP
 2110	Goods Received Not Invoiced	Liability	GRNI
+2120	Customer Deposits	Liability	
+2130	Accrued Expenses	Liability	
 2200	Output Tax	Liability	TAX_OUT
+2210	Tax Payable	Liability	TAX_DUE
+2300	Loans	Liability	
 3100	Owner Capital	Equity	CAPITAL
 3150	Owner Drawings	Contra equity	DRAWINGS
 3200	Retained Earnings	Equity	RETAINED
@@ -72,8 +80,12 @@ Code	Account	Type	System role
 5300	Inventory Shrinkage	Expense	SHRINKAGE
 6100	Operating Expenses	Expense	OPEX
 6200	Bad Debt Expense	Expense	BAD_DEBT
+6500	Depreciation	Expense	
 6900	Payment Fees	Expense	FEES
-6990	Cash Over/Short and Rounding	Expense	ROUNDING
+6980	Cash Over/Short	Expense	CASH_DIFF
+6990	Cash Rounding	Expense	ROUNDING
+7100	Interest Expense	Expense	
+8100	Income Tax	Expense	
 Posting rules refer to system roles, not codes. Tenants may rename, renumber or add sub-accounts without breaking automation. System accounts cannot be deleted. Control accounts (AR, AP, Inventory, GRNI, tax) reject manual entries so they always match their detail records.
 Tax rates are configurable per tenant, inclusive or exclusive, for example PPN. Have a local accountant confirm the template and tax treatment.
 6. Posting rules
@@ -96,15 +108,19 @@ Supplier payment	AP	Cash or Bank
 Purchase return	AP (or GRNI if unbilled); PPV if average cost exceeds credit	Inventory (average cost); Input Tax (if billed); PPV if credit exceeds average cost
 Supplier refunds a credit	Cash or Bank	AP
 Stock count loss	Inventory Shrinkage	Inventory
-Stock count gain	Inventory	Other Income
+Stock count gain	Inventory	Inventory Shrinkage
 Opening stock, cash or bank	Inventory, Cash or Bank	Opening Balance Equity
 Opening customer invoice	AR	Opening Balance Equity
 Opening supplier bill	Opening Balance Equity	AP
+Opening input tax	Input Tax	Opening Balance Equity
+Opening output tax or tax payable	Opening Balance Equity	Output Tax or Tax Payable
+Opening goods received, not billed	Opening Balance Equity	GRNI
 Deposit cash to bank	Bank	Cash
 Withdraw cash from bank	Cash	Bank
 Owner puts money in	Cash or Bank	Owner Capital
 Owner takes money out	Owner Drawings	Cash or Bank
-Pay tax for a period	Output Tax	Input Tax; Bank (net amount)
+Settle tax for a period	Output Tax	Input Tax; Tax Payable (net amount)
+Pay the settled tax	Tax Payable	Bank
 Expense voucher	Operating Expenses	Cash or Bank
 Cash shift short	Cash Over/Short	Cash
 Cash shift over	Cash	Cash Over/Short

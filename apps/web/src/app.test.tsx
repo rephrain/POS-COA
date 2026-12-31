@@ -488,6 +488,7 @@ test('posts a manual journal only when it balances', async () => {
   ];
   const entry = {
     id: crypto.randomUUID(),
+    number: 'JV-2027-000001',
     date: '2027-03-10',
     sourceType: 'manual_journal',
     memo: 'Loan',
@@ -521,7 +522,7 @@ test('posts a manual journal only when it balances', async () => {
   expect(postButton().disabled).toBe(false);
   await click('Post journal');
   expect(await screen.findByText('Journal posted')).toBeTruthy();
-  expect(await screen.findByRole('button', { name: 'Reverse Loan of Mar 10, 2027' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Reverse JV-2027-000001 of Mar 10, 2027' })).toBeTruthy();
   expect(requests(fetch)[0]).toMatchObject({
     url: '/api/v1/journals',
     key: expect.any(String) as string,
@@ -554,7 +555,11 @@ test('opens the next month and closes one', async () => {
     list(january, december),
     Response.json(closed),
     list(january, closed),
+    Response.json({ ...december, version: 3 }),
+    list(january, { ...december, version: 3 }),
   );
+  const prompt = vi.fn<() => string | null>().mockReturnValueOnce(null).mockReturnValue('Late bill');
+  vi.stubGlobal('prompt', prompt);
   expect(await screen.findByRole('button', { name: 'Open November 2026' })).toBeTruthy();
   await click('Open January 2027');
   expect(await screen.findByText('Opened January 2027')).toBeTruthy();
@@ -564,4 +569,10 @@ test('opens the next month and closes one', async () => {
     { month: '2027-01' },
     { status: 'closed', version: 1 },
   ]);
+  // Without a reason nothing is sent.
+  await click('Reopen December 2026');
+  expect(requests(fetch)).toHaveLength(2);
+  await click('Reopen December 2026');
+  expect(await screen.findByRole('button', { name: 'Close December 2026' })).toBeTruthy();
+  expect(requests(fetch)[2]?.body).toEqual({ status: 'open', version: 2, reason: 'Late bill' });
 });

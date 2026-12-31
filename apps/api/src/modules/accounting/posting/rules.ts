@@ -4,7 +4,7 @@ import { Decimal, type AccountRole, type Amount } from '@pos/shared';
  * The posting table of docs/architecture.md, section 6, as code. Each rule turns one business
  * event into journal lines and does nothing else. Raise the version when a rule changes.
  */
-export const RULE_VERSION = 1;
+export const RULE_VERSION = 2;
 
 /** An account found by its role, or a chosen account limited to what the rule allows. */
 export type Target =
@@ -28,7 +28,10 @@ interface Expense {
   amount: Amount;
 }
 
-/** Amounts are zero or more, except those marked as signed. */
+/**
+ * Amounts are zero or more, except those marked as signed. On purchases, `tax` is only the tax
+ * that can be credited. Any other tax is part of the cost of the goods or the expense.
+ */
 export interface PostingEvents {
   sale: {
     payments: Money[];
@@ -83,13 +86,26 @@ export interface PostingEvents {
   };
   supplier_refund: Money;
   stock_count: { loss: Amount; gain: Amount };
-  opening_balance: { stock: Amount; money: Money[] };
+  opening_balance: {
+    stock: Amount;
+    money: Money[];
+    /** Input tax not yet credited, including any carried forward. */
+    inputTax: Amount;
+    /** Output tax of a period not yet settled. */
+    outputTax: Amount;
+    /** Net tax of settled periods, not yet paid. */
+    taxDue: Amount;
+  };
+  /** Goods received but not billed. Their value is part of the opening stock. */
+  opening_receipt: { amount: Amount };
   opening_invoice: { amount: Amount };
   opening_bill: { amount: Amount };
   cash_transfer: { fromAccountId: string; toAccountId: string; amount: Amount };
   capital: Money;
   drawings: Money;
-  tax_settlement: { bankAccountId: string; output: Amount; input: Amount };
+  /** At the end of a tax period. The input tax is only what is claimed in that return. */
+  tax_settlement: { output: Amount; input: Amount };
+  tax_payment: { bankAccountId: string; amount: Amount };
   expense: Money & { expenseAccountId?: string };
   /** Signed: counted minus expected cash. */
   shift_difference: { accountId: string; difference: Amount };
@@ -194,16 +210,25 @@ const RULES: { [T in EventType]: (event: PostingEvents[T]) => Line[] } = {
     debit('SHRINKAGE', e.loss),
     credit('INVENTORY', e.loss),
     debit('INVENTORY', e.gain),
-    credit('OTHER_INCOME', e.gain),
+    // Gains often undo an earlier loss that was a counting mistake.
+    credit('SHRINKAGE', e.gain),
   ],
   opening_balance: (e) => [
     debit('INVENTORY', e.stock),
     ...e.money.map(({ accountId, amount }) => debit(money(accountId), amount)),
-    credit(
+    debit('TAX_IN', e.inputTax),
+    credit('TAX_OUT', e.outputTax),
+    credit('TAX_DUE', e.taxDue),
+    signed(
       'OPENING',
-      e.money.reduce((sum, { amount }) => sum.plus(amount), new Decimal(e.stock)),
+      e.money
+        .reduce((sum, { amount }) => sum.minus(amount), new Decimal(e.outputTax))
+        .plus(e.taxDue)
+        .minus(e.stock)
+        .minus(e.inputTax),
     ),
   ],
+  opening_receipt: (e) => [debit('OPENING', e.amount), credit('GRNI', e.amount)],
   opening_invoice: (e) => [debit('AR', e.amount), credit('OPENING', e.amount)],
   opening_bill: (e) => [debit('OPENING', e.amount), credit('AP', e.amount)],
   cash_transfer: (e) => {
@@ -218,16 +243,20 @@ const RULES: { [T in EventType]: (event: PostingEvents[T]) => Line[] } = {
     return [
       debit('TAX_OUT', e.output),
       credit('TAX_IN', offset),
-      credit(money(e.bankAccountId, ['BANK']), new Decimal(e.output).minus(offset)),
+      credit('TAX_DUE', new Decimal(e.output).minus(offset)),
     ];
   },
+  tax_payment: (e) => [
+    debit('TAX_DUE', e.amount),
+    credit(money(e.bankAccountId, ['BANK']), e.amount),
+  ],
   expense: (e) => [
     debit(expense(e.expenseAccountId), e.amount),
     credit(money(e.accountId), e.amount),
   ],
   shift_difference: (e) => [
     signed(money(e.accountId, ['CASH']), e.difference),
-    signed('ROUNDING', minus(e.difference)),
+    signed('CASH_DIFF', minus(e.difference)),
   ],
   manual_journal: (e) =>
     e.lines.map((line) => ({

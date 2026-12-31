@@ -106,5 +106,15 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T14, for later documents**: use `protect_document()` on every document table. A posted row can then only become `reversed`. A reversal is a new, posted row with its own number and `reverses_id`; its journal entry belongs to the original.
 - **T14**: amounts with more decimals than the company uses are refused even if they are zeros (`assertDecimals`). Otherwise "1.000", typed for a thousand rupiah, would become 1.
 - **T14**: only the document can reverse its journal. `/journals/{id}/reverse` accepts manual journals only.
+- **Accountant review, 2026-12-31, applied** (migration `0011`, posting rules version 2): 12 accounts added; tax is settled at period end and paid later through Tax Payable; opening tax and opening unbilled receipts; count gains go to Inventory Shrinkage; drawer differences are separate from rounding; manual journals are numbered `JV`; reopening a month needs a reason.
+- **Accountant review, already covered**: an unbilled return clears GRNI at receipt cost with the difference in PPV; a return of a discounted sale posts Sales Returns net of the discount; card refunds credit Clearing; negative stock is blocked and leftover value is cleared at zero quantity; the share on hand is the smaller of on-hand and received quantity.
+- **Accountant review, open, not approved yet**: these change the spec, so each needs a decision before its task.
+  - Before T15: taxable base separate from price (such as 11/12), and a dated setting for companies not registered for PPN.
+  - Before T19: clearing and locking Opening Balance Equity; stock taken by the owner or given away; freight-in.
+  - Before T21: tax that cannot be credited goes into cost; tax invoice number and status; the claim deadline.
+  - Before T27 to T30: drawer differences per cashier; matching each payout to Clearing; recovery of written-off debts.
+  - Before T31: PPV within cost of sales; net sales below discounts; reporting standard, with a bad-debt allowance and inventory write-downs if SAK EP.
+  - Before T33: no reopening after the tax return is filed; settle only the input tax claimed.
+  - No task yet: second approval above an amount, limits on manual posting to 3200 and 3900, equity accounts for a PT, regional restaurant tax.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.
