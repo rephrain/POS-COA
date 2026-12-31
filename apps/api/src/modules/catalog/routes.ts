@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { AppError } from '../../errors.ts';
 import { assertNoStock } from '../inventory/stock.ts';
+import { registerImports } from './imports.ts';
 import { registerItems } from './items.ts';
 import { registerNamed } from './named.ts';
 import { registerPartners } from './partners.ts';
@@ -32,4 +33,5 @@ export function registerCatalog(root: FastifyInstance, db: Database): void {
   registerRegisters(root, db);
   registerItems(root, db);
   registerPartners(root, db);
+  registerImports(root, db);
 }

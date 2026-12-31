@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_ROWS } from './imports.ts';
 import { nonNegativeDecimalString, positiveDecimalString } from './decimal.ts';
 import { documentStatusSchema, noteSchema, versionSchema } from './entries.ts';
 
@@ -36,7 +37,7 @@ const itemLines = <T extends z.ZodObject<{ itemId: z.ZodUUID }>>(line: T) =>
   z
     .array(line)
     .min(1, 'Add an item')
-    .max(1000)
+    .max(MAX_ROWS, `Use at most ${MAX_ROWS} items`)
     .refine(
       (lines) => new Set(lines.map(({ itemId }) => itemId)).size === lines.length,
       'List each item once',
@@ -89,3 +90,18 @@ export const transferSchema = stockDocumentSchema.extend({
   lines: z.array(documentItem.extend({ qty: z.string() })),
 });
 export type Transfer = z.infer<typeof transferSchema>;
+
+/** Stock on the day the company starts using the app. */
+export const createOpeningStockSchema = z.object({
+  warehouseId: z.uuid(),
+  note: noteSchema,
+  lines: itemLines(
+    z.object({ itemId: z.uuid(), qty: positiveDecimalString, unitCost: nonNegativeDecimalString }),
+  ),
+});
+export const updateOpeningStockSchema = createOpeningStockSchema.extend(versionSchema.shape);
+export const openingStockSchema = stockDocumentSchema.extend({
+  warehouseId: z.uuid(),
+  lines: z.array(documentItem.extend({ qty: z.string(), unitCost: z.string() })),
+});
+export type OpeningStock = z.infer<typeof openingStockSchema>;

@@ -206,7 +206,7 @@ const action = fc.record({
   warehouse: fc.nat(1),
   units: fc.integer({ min: 1, max: 200_000 }),
   /** For stock coming in. Null takes stock out. */
-  value: fc.option(fc.integer({ min: 0, max: 1_000_000 })),
+  value: fc.option(fc.integer({ min: 0, max: 1_000_000 }), { freq: 2 }),
 });
 
 test('random movements: balances are the sum of the movements, exact and never negative', async () => {

@@ -166,6 +166,15 @@ label.check input {
   text-align: start;
   white-space: nowrap;
 }
+.lines.errors :is(th, td) {
+  text-align: start;
+}
+.lines.errors :is(th, td):last-child {
+  width: auto;
+}
+.lines.errors :is(th, td):first-child {
+  width: 4rem;
+}
 .scroll {
   overflow-x: auto;
 }

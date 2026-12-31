@@ -37,8 +37,8 @@ supplier_payments, payment_allocations	supplier_id, method_id, amount; bill_id, 
 purchase_returns, purchase_return_lines	supplier_id, bill_id; receipt_line_id, qty, credit_price
 stock_movements	item_id, warehouse_id, qty, value, source_type, source_line_id
 stock_balances	item_id, warehouse_id, quantity, total_value
-stock_counts, transfers and their lines	warehouse_id or from/to; item_id, expected_qty, counted_qty or qty
-money_entries	kind (expense, cash transfer, capital, drawings, supplier refund, bad debt), from_account_id, to_account_id, amount, supplier_id, sale_id, note
+stock_counts, transfers and their lines	warehouse_id or from/to, is_opening (counts); item_id, expected_qty, counted_qty or qty, unit_cost (opening)
+money_entries	kind (expense, cash transfer, capital, drawings, opening balance, supplier refund, bad debt), from_account_id, to_account_id, amount, supplier_id, sale_id, note
 settlements	method_id, bank_account_id, gross, fee, net
 bank_reconciliations, reconciliation_lines	account_id, statement_date, statement_balance; journal_line_id
 tax_settlements	from_date, to_date, output, input, paid, bank_account_id
@@ -61,15 +61,15 @@ Identity	/signup, /login, /logout, /password-reset, /totp, /users, /invitations
 Catalog	/items, /units, /categories, /customers, /suppliers, /warehouses, /registers, /imports
 Sales	/shifts, /sales, /sales/{id}/void, /sales-returns, /customer-receipts, /settlements
 Purchasing	/purchase-orders, /goods-receipts, /supplier-bills, /supplier-payments, /purchase-returns
-Inventory	/stock, /stock-counts, /transfers
-Accounting	/accounts, /tax-codes, /tax-registration, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /tax-settlements
+Inventory	/stock, /stock-counts, /transfers, /opening-stock
+Accounting	/accounts, /tax-codes, /tax-registration, /go-live, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /tax-settlements
 Reports	/reports/{name} with format=json or csv
 Platform	/platform/tenants with suspend, export and delete actions
 Documents are posted with POST /{resource}/{id}/post and reversed with /reverse. A POS sale posts in one request.
 Screens
 Area	Screens
 Access	Signup, login, password reset, two-factor, users
-Setup	Company settings, accounts, tax codes, payment methods, periods, warehouses, registers
+Setup	Company settings, opening balances, accounts, tax codes, payment methods, periods, warehouses, registers
 Catalog	Items, partners, CSV import
 POS	Open shift, sell, receipt, return, close shift
 Sales	Sales list, invoices, customer receipts, settlements

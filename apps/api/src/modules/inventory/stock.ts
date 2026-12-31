@@ -1,7 +1,7 @@
 import { items, warehouses, type Transaction } from '@pos/db';
 import { stockBalances, stockMovements } from '@pos/db/stock';
 import { Decimal, roundMoney, type Amount } from '@pos/shared';
-import { and, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import type { Auth } from '../../app.ts';
 import { AppError, onDuplicate } from '../../errors.ts';
 import { assertUsable } from '../catalog/references.ts';
@@ -42,12 +42,15 @@ const keyOf = ({ itemId, warehouseId }: { itemId: string; warehouseId: string })
  *
  * Call it once per transaction with every line. It locks the balances in a fixed order, and a
  * second call could lock them in another order than someone else and end in a deadlock.
+ *
+ * Opening stock is dated at go-live, so it is refused once the item has moved in any other way.
  */
 export async function moveStock(
   tx: Transaction,
   auth: Auth,
   sourceType: string,
   lines: StockLine[],
+  { openingDate }: { openingDate?: string | undefined } = {},
 ): Promise<Decimal[]> {
   if (lines.length === 0) return [];
   const { decimals, today } = await loadTenantSettings(tx, auth.tenantId);
@@ -56,6 +59,7 @@ export async function moveStock(
   }
   const names = await stockItemNames(tx, lines);
   const balances = await lockBalances(tx, auth, lines);
+  if (openingDate) await assertOnlyOpening(tx, lines, balances, names);
 
   const values: Decimal[] = [];
   for (const [index, line] of lines.entries()) {
@@ -109,7 +113,7 @@ export async function moveStock(
     tx.insert(stockMovements).values(
       lines.map(({ sourceLineId, itemId, warehouseId, quantity }, index) => ({
         ...owned,
-        movementDate: today,
+        movementDate: openingDate ?? today,
         itemId,
         warehouseId,
         qty: new Decimal(quantity).toFixed(4),
@@ -191,6 +195,7 @@ export async function reverseStock(
   auth: Auth,
   sourceType: string,
   sourceLineIds: string[],
+  options: { openingDate?: string | undefined } = {},
 ): Promise<void> {
   const movements = await tx
     .select()
@@ -213,6 +218,7 @@ export async function reverseStock(
       quantity: new Decimal(qty).negated(),
       value: new Decimal(value).negated(),
     })),
+    options,
   );
 }
 
@@ -248,6 +254,42 @@ export async function stockItemNames(
     );
   }
   return new Map(found.map(({ id, name }) => [id, name]));
+}
+
+async function assertOnlyOpening(
+  tx: Transaction,
+  lines: StockLine[],
+  balances: Map<string, Balance>,
+  names: Map<string, string>,
+): Promise<void> {
+  const refuse = (itemId: string, problem: string) => {
+    throw new AppError('business_rule', `${names.get(itemId) ?? ''} ${problem}`, {
+      code: 'already_moved',
+      details: { itemId },
+    });
+  };
+  const moved = await tx
+    .selectDistinct({
+      itemId: stockMovements.itemId,
+      warehouseId: stockMovements.warehouseId,
+    })
+    .from(stockMovements)
+    .where(
+      and(
+        inArray(stockMovements.itemId, lines.map(({ itemId }) => itemId)),
+        notInArray(stockMovements.sourceType, ['opening_balance', 'opening_balance_reversal']),
+      ),
+    );
+  const others = new Set(moved.map(keyOf));
+  for (const line of lines) {
+    if (others.has(keyOf(line))) {
+      refuse(line.itemId, 'has moved here already. Correct it with a stock count');
+    }
+    const comesIn = new Decimal(line.quantity).gt(0);
+    if (comesIn && !balances.get(keyOf(line))?.quantity.isZero()) {
+      refuse(line.itemId, 'already has opening stock here');
+    }
+  }
 }
 
 /** Creates the balances that do not exist yet, then locks all of them, always in the same order. */

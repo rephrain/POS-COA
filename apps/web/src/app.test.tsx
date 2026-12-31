@@ -967,3 +967,89 @@ test('edits a transfer between two warehouses, and an accountant only looks', as
   expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Post draft of Dec 31, 2026' })).toBeNull();
 });
+
+const chooseFile = (csv: string) => {
+  const file = new File([csv], 'items.csv', { type: 'text/csv' });
+  fireEvent.change(screen.getByLabelText('CSV file'), { target: { files: [file] } });
+  // jsdom does not submit a form whose required file was set by a script.
+  const form = screen.getByRole('button', { name: 'Import file' }).closest('form');
+  if (form) fireEvent.submit(form);
+};
+
+test('an import lists the rows with errors, then imports the corrected file', async () => {
+  const details = { total: 2, errors: [{ line: 3, column: 'price', message: 'Fill this in' }] };
+  const message = 'Nothing was imported, because 2 rows have errors';
+  const fetch = open(
+    '/import',
+    Response.json(ready),
+    list(toko),
+    Response.json({ code: 'invalid_file', message, details }, { status: 422 }),
+    list(toko),
+    Response.json({ rows: 2 }, { status: 201 }),
+    list(toko),
+  );
+  await screen.findByText(/^The first line names the columns/);
+  chooseFile('sku,name\nA,B');
+  expect((await screen.findByRole('alert')).textContent).toBe(message);
+  expect(screen.getByRole('row', { name: '3 price Fill this in' })).toBeTruthy();
+  expect(screen.getByText('These are the first 1 of 2 errors.')).toBeTruthy();
+  chooseFile('sku,name\nA,C');
+  expect(await screen.findByText('Imported 2 items')).toBeTruthy();
+  expect(screen.queryByRole('row', { name: '3 price Fill this in' })).toBeNull();
+  const [first, second] = requests(fetch);
+  expect(first?.body).toEqual({ kind: 'items', csv: 'sku,name\nA,B' });
+  expect(second?.body).toEqual({ kind: 'items', csv: 'sku,name\nA,C' });
+  expect(second?.key).not.toBe(first?.key);
+});
+
+test('sets the go-live date and enters opening stock with its cost', async () => {
+  const { itemId, sku, name } = inStock('Kopi', 'KOPI');
+  const saved = stockDocument({
+    warehouseId: toko.id,
+    lines: [{ itemId, sku, name, qty: '3.0000', unitCost: '12500.0000' }],
+  });
+  const goLive = { date: '2026-01-01', version: 2 };
+  // Both parts of the screen load at the same time, so answers go by address.
+  const answers: Record<string, () => Response> = {
+    'GET /session': () => Response.json(ready),
+    'GET /go-live': () => Response.json(requests(fetch).length ? goLive : { date: null, version: 1 }),
+    'PUT /go-live': () => Response.json(goLive),
+    'GET /warehouses': () => list(toko),
+    'GET /stock': () => list(inStockOnly),
+    'GET /opening-stock': () => (requests(fetch).length > 1 ? list(saved) : list()),
+    'POST /opening-stock': () => Response.json(saved, { status: 201 }),
+  };
+  const inStockOnly = { ...inStock(name, sku), itemId };
+  const fetch = open('/opening-balances');
+  fetch.mockImplementation((url, init) => {
+    const path = url.replace('/api/v1', '').split('?')[0] ?? '';
+    const answer = answers[`${init.method ?? 'GET'} ${path}`];
+    return Promise.resolve(answer?.() ?? failure(404, path));
+  });
+  cleanup();
+  render(<MemoryRouter initialEntries={['/opening-balances']}><App /></MemoryRouter>);
+  await screen.findByText(/^Choose the day you start/);
+  await screen.findByText('There is no opening stock yet.');
+  type('Go-live date', '2026-01-01');
+  await click('Save date');
+  expect(await screen.findByText(/^The books start on Jan 1, 2026/)).toBeTruthy();
+  type('Add an item by SKU, barcode or name', 'kopi');
+  await click('Add item');
+  await screen.findByLabelText('Unit cost of Kopi');
+  type('Quantity of Kopi', '3');
+  type('Unit cost of Kopi', '12500');
+  await click('Save draft');
+  expect(await screen.findByRole('row', { name: 'KOPI Kopi 3 12,500' })).toBeTruthy();
+  expect(requests(fetch).map(({ body }) => body)).toEqual([
+    { date: '2026-01-01', version: 1 },
+    { warehouseId: toko.id, note: '', lines: [{ itemId, qty: '3', unitCost: '12500' }] },
+  ]);
+});
+
+test('an opening balance has no date field, because it is dated at go-live', async () => {
+  open('/money-entries', Response.json(ready), list(), list(cash, bank));
+  await screen.findByLabelText('Amount');
+  type('Kind', 'opening_balance');
+  expect(screen.queryByLabelText('Date')).toBeNull();
+  expect(optionsOf('Balance of')).toEqual(['1100 Account 1100', '1110 Account 1110']);
+});

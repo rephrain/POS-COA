@@ -11,6 +11,7 @@ import {
   ResetPassword,
   SignUp,
 } from './email-links.tsx';
+import { Import, OpeningBalances } from './opening.tsx';
 import { Customers, Suppliers } from './partners.tsx';
 import { SessionGate, useSession } from './session.tsx';
 import { StockCounts, Transfers } from './stock-documents.tsx';
@@ -30,12 +31,14 @@ function Layout() {
             <Link to="/stock">Stock</Link>
             <Link to="/customers">Customers</Link>
             <Link to="/suppliers">Suppliers</Link>
+            <Link to="/opening-balances">Opening balances</Link>
           </>
         )}
         {can(tenant.role, 'manage_operations') && (
           <>
             <Link to="/units">Units and categories</Link>
             <Link to="/warehouses">Warehouses</Link>
+            <Link to="/import">Import</Link>
           </>
         )}
         {can(tenant.role, 'manage_accounting') && (
@@ -98,6 +101,8 @@ export function App() {
         <Route path="transfers" element={<Transfers />} />
         <Route path="customers" element={<Customers />} />
         <Route path="suppliers" element={<Suppliers />} />
+        <Route path="opening-balances" element={<OpeningBalances />} />
+        <Route path="import" element={<Import />} />
         <Route path="units" element={<UnitsAndCategories />} />
         <Route path="warehouses" element={<Warehouses />} />
         <Route path="money-entries" element={<MoneyEntries />} />

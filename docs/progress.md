@@ -31,7 +31,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T16 Customers and suppliers
 - [x] T17 Stock ledger and average costing
 - [x] T18 Counts, adjustments, transfers
-- [ ] T19 CSV import and opening stock, cash and bank
+- [x] T19 CSV import and opening stock, cash and bank
 
 ## Phase 4: Purchasing
 
@@ -96,7 +96,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T11, for T35**: triggers stop even the table owner from deleting journals. Deleting a tenant needs a reviewed way around them.
 - **T13**: signup first sends a link to the email address (valid 1 day), then creates the company from it. Otherwise someone could register another person's address and receive their later invitations. Endpoints added: `/signup/lookup` and `/signup/complete`.
 - **T13**: `provisionTenant` creates everything in one transaction. T15 adds the warehouse and register there. Number sequences start by themselves with the first document.
-- **T13, open**: the spec has a company settings screen, but no task or endpoint for it. It is needed for the cash rounding step (T24) and the go-live date (T19).
+- **T13, open**: the spec has a company settings screen, but no task or endpoint for it. It is needed for the cash rounding step (T24). The go-live date is on the Opening balances screen (T19).
 - **T14**: periods are calendar months. A new one must be next to an existing one, so there are no gaps. A closed period can be opened again; T33 must decide whether that still holds after the year-end close.
 - **T14, for T34**: a new company starts with only the current month. Until T34 opens periods automatically, someone must open each new month on the Periods screen, or posting stops.
 - **T14**: a manual journal posts in one request, because the spec has no table that could hold a draft. Money entries are drafted, edited, posted and reversed like other documents.
@@ -107,7 +107,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **Accountant review, 2026-12-31, applied** (migration `0011`, posting rules version 2): 12 accounts added; tax is settled at period end and paid later through Tax Payable; opening tax and opening unbilled receipts; count gains go to Inventory Shrinkage; drawer differences are separate from rounding; manual journals are numbered `JV`; reopening a month needs a reason.
 - **Accountant review, already covered**: an unbilled return clears GRNI at receipt cost with the difference in PPV; a return of a discounted sale posts Sales Returns net of the discount; card refunds credit Clearing; negative stock is blocked and leftover value is cleared at zero quantity; the share on hand is the smaller of on-hand and received quantity.
 - **Accountant review, open, not approved yet**: these change the spec, so each needs a decision before its task.
-  - Before T19: clearing and locking Opening Balance Equity; stock taken by the owner or given away; freight-in.
+  - Left out of T19: clearing and locking Opening Balance Equity; stock taken by the owner or given away; freight-in.
   - Before T21: tax that cannot be credited goes into cost; tax invoice number and status; the claim deadline.
   - Before T27 to T30: drawer differences per cashier; matching each payout to Clearing; recovery of written-off debts.
   - Before T31: PPV within cost of sales; net sales below discounts; reporting standard, with a bad-debt allowance and inventory write-downs if SAK EP.
@@ -128,7 +128,6 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T17**: only `moveStock` in `modules/inventory/stock.ts` writes stock, and lint enforces it through `@pos/db/stock`. Documents call it in their own transaction and post the values it returns, so stock and journal get the same amounts.
 - **T17, for T19 to T29**: call `moveStock` or `reverseStock` once per transaction, with every line. A second call can deadlock.
 - **T17**: leave out the value for stock going out at average cost. Give it for stock coming in, for undoing a movement at its own cost, and with quantity 0 for a price difference. If undoing would leave value without stock, or less than nothing, it is refused (`stock_value`).
-- **T17, for T19**: movements are always dated today. Opening stock is dated at go-live, so T19 must add a date for it.
 - **T17**: a warehouse with stock cannot be deactivated, and an inactive one takes no movements. An item with stock can still be deactivated; its stock stays in the list.
 - **T17**: added `GET /stock/{item}/movements` for the stock card. Cashiers cannot see stock, because it shows costs. T25 must decide whether the POS shows the quantity left.
 - **T18**: there is no separate adjustment document, because the spec has none. Stock is adjusted with a count of only the items that are wrong, with the reason in the note.
@@ -138,5 +137,11 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T18**: numbers are `CNT` for counts and `STF` for stock transfers, because `TRF` is taken by cash transfers. A reversal has a number but no lines; they are those of the original.
 - **T18**: a reversal moves stock back at its original value. It is refused if the stock is gone (`insufficient_stock`) or its value no longer fits (`stock_value`). Then a new count or transfer corrects it.
 - **T18, for T20 to T29**: line tables use the trigger `protect_document_line('parent_table')`. Insert the document as a draft, then its lines, then post it.
+- **T19, spec changed**: opening stock is a stock count with `is_opening` and a unit cost per line, and opening cash or bank is a money entry of the kind `opening_balance`. Added `/opening-stock`, `/go-live` and the Opening balances screen.
+- **T19**: only the owner sets the go-live date. It cannot be later than the first entry, and it cannot change while an opening balance is posted. No entry can be dated before it, because the opening balances contain that already.
+- **T19**: opening balances are posted from the go-live day on, dated then, and undone on the same date. An account has one opening balance. An item gets opening stock only while it has not moved in that warehouse in any other way.
+- **T19**: imports only add records, and never change existing ones. The file is checked completely first; then everything is saved in one transaction, or nothing. Units, categories, tax codes and suppliers must exist. Opening stock becomes a draft.
+- **T19**: a quantity or cost such as `1.250` is refused in a file, because it can mean 1250. So are numbers that Excel shortened, such as `8,99E+12`.
+- **T19, for T33**: opening invoices, bills, tax and unbilled receipts are still to be built. Date them with `openingDate`. An overdrawn bank account needs a manual journal, because amounts are positive.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset. Set `PUBLIC_URL`, `MAIL_FROM` and an `SMTP_URL` that uses TLS (`smtps://`), and leave out the test mailbox.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

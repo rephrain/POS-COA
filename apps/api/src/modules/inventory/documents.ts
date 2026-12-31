@@ -12,21 +12,26 @@ import {
 } from '@pos/db';
 import {
   API_PREFIX,
+  createOpeningStockSchema,
   createStockCountSchema,
   createTransferSchema,
   datedQuerySchema,
   Decimal,
   idempotencyHeadersSchema,
   listResponseSchema,
+  openingStockSchema,
+  roundMoney,
   stockCountSchema,
   transferSchema,
+  updateOpeningStockSchema,
   updateStockCountSchema,
   updateTransferSchema,
   versionSchema,
+  type OpeningStock,
   type StockCount,
   type Transfer,
 } from '@pos/shared';
-import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -39,7 +44,7 @@ import { toPage } from '../../list.ts';
 import { nextNumber } from '../../numbering.ts';
 import { post, reverse } from '../accounting/posting/engine.ts';
 import { assertUsable } from '../catalog/references.ts';
-import { loadTenantSettings } from '../tenancy/settings.ts';
+import { loadTenantSettings, openingDate, requireGoLive } from '../tenancy/settings.ts';
 import { moveStock, reverseStock, stockItemNames, stockOf, type StockLine } from './stock.ts';
 
 type Document = StockDocumentTable['$inferSelect'];
@@ -53,11 +58,14 @@ interface Kind<Row extends Document, Input extends Fields, Line extends { parent
   entity: 'stock_counts' | 'transfers';
   path: string;
   /** Also the source type of its movements, and of its journal entry if it has one. */
-  type: 'stock_count' | 'transfer';
+  type: 'stock_count' | 'transfer' | 'opening_balance';
   label: string;
   prefix: string;
   /** The real table, typed as the columns that both have. */
   table: StockDocumentTable;
+  /** Tells apart kinds that share a table: which rows are of this kind, and how to make one. */
+  where?: SQL;
+  fixed?: { isOpening: boolean };
   createSchema: z.ZodType<Input>;
   updateSchema: z.ZodType<Input & { version: number }>;
   schema: z.ZodType;
@@ -66,12 +74,74 @@ interface Kind<Row extends Document, Input extends Fields, Line extends { parent
   /** Replaces the lines of a draft. `before` is the draft before this edit. */
   saveLines: (tx: Transaction, auth: Auth, id: string, input: Input, before?: Row) => Promise<void>;
   loadLines: (tx: Transaction, ids: string[]) => Promise<(Line & { id: string })[]>;
-  movements: (row: Row, lines: (Line & { id: string })[]) => StockLine[];
+  movements: (row: Row, lines: (Line & { id: string })[], decimals: number) => StockLine[];
   /** Posts the journal entry for the values that were moved. */
-  postJournal?: (tx: Transaction, auth: Auth, id: string, values: Decimal[], memo: string) => Promise<void>;
+  postJournal?: (
+    tx: Transaction,
+    auth: Auth,
+    id: string,
+    values: Decimal[],
+    memo: string,
+    date: string,
+  ) => Promise<void>;
 }
 
+const total = (values: Decimal[]) => Decimal.sum(0, ...values);
 const memo = (number: string, note: string | null) => (note ? `${number}: ${note}` : number);
+
+async function withLines<R extends Document, I extends Fields, L extends { parentId: string }>(
+  kind: Kind<R, I, L>,
+  tx: Transaction,
+  rows: Document[],
+) {
+  const lines = await kind.loadLines(tx, rows.map(({ id }) => id));
+  const byDocument = Map.groupBy(lines, ({ parentId }) => parentId);
+  return rows.map((row) => ({ ...row, lines: byDocument.get(row.id) ?? [] }));
+}
+
+async function assertValid<R extends Document, I extends Fields, L extends { parentId: string }>(
+  kind: Kind<R, I, L>,
+  tx: Transaction,
+  input: I,
+): Promise<void> {
+  for (const id of Object.values(kind.warehousesOf(input)).sort()) {
+    await assertUsable(tx, warehouses, id, 'warehouse');
+  }
+  await stockItemNames(tx, input.lines);
+}
+
+async function createDraft<R extends Document, I extends Fields, L extends { parentId: string }>(
+  kind: Kind<R, I, L>,
+  tx: Transaction,
+  auth: Auth,
+  input: I,
+): Promise<Document> {
+  await assertValid(kind, tx, input);
+  const docDate =
+    kind.type === 'opening_balance'
+      ? await requireGoLive(tx, auth.tenantId)
+      : (await loadTenantSettings(tx, auth.tenantId)).today;
+  const [row] = await tx
+    .insert(kind.table)
+    .values({
+      ...kind.fixed,
+      ...kind.warehousesOf(input),
+      note: input.note,
+      docDate,
+      tenantId: auth.tenantId,
+      createdBy: auth.userId,
+    })
+    .returning();
+  if (!row) throw new Error(`The ${kind.label} was not created`);
+  await kind.saveLines(tx, auth, row.id, input);
+  await writeAudit(tx, auth, {
+    action: 'create',
+    entity: kind.entity,
+    entityId: row.id,
+    after: { ...kind.warehousesOf(input), note: input.note, lines: input.lines },
+  });
+  return row;
+}
 
 function registerStockDocument<
   Row extends Document,
@@ -82,16 +152,12 @@ function registerStockDocument<
   const { entity, table, type, label, prefix, schema } = kind;
   const path = `${API_PREFIX}/${kind.path}`;
 
-  const withLines = async (tx: Transaction, rows: Document[]) => {
-    const lines = await kind.loadLines(tx, rows.map(({ id }) => id));
-    const byDocument = Map.groupBy(lines, ({ parentId }) => parentId);
-    return rows.map((row) => ({ ...row, lines: byDocument.get(row.id) ?? [] }));
-  };
-  const one = async (tx: Transaction, row: Document) => (await withLines(tx, [row]))[0];
+  const isOpening = type === 'opening_balance';
+  const one = async (tx: Transaction, row: Document) => (await withLines(kind, tx, [row]))[0];
 
   /** Holds the document, so two requests cannot post, edit or reverse it together. */
   const lock = async (tx: Transaction, id: string): Promise<Row> => {
-    const [row] = await tx.select().from(table).where(eq(table.id, id)).for('no key update');
+    const [row] = await tx.select().from(table).where(and(kind.where, eq(table.id, id))).for('no key update');
     if (!row) throw new AppError('not_found', `This ${label} was not found`);
     // Drizzle reads the columns of the real table.
     return row as Row;
@@ -100,12 +166,6 @@ function registerStockDocument<
     if (status !== 'draft') {
       throw new AppError('business_rule', `This ${label} is already posted`, { code: 'not_draft' });
     }
-  };
-  const assertValid = async (tx: Transaction, input: Input) => {
-    for (const id of Object.values(kind.warehousesOf(input)).sort()) {
-      await assertUsable(tx, warehouses, id, 'warehouse');
-    }
-    await stockItemNames(tx, input.lines);
   };
 
   app.get(
@@ -123,6 +183,7 @@ function registerStockDocument<
           .from(table)
           .where(
             and(
+              kind.where,
               cursor
                 ? sql`(${docDate}, ${id}) < (SELECT c.doc_date, c.id FROM ${table} c WHERE c.id = ${cursor})`
                 : undefined,
@@ -136,7 +197,7 @@ function registerStockDocument<
           .orderBy(desc(docDate), desc(id))
           .limit(limit + 1);
         const page = toPage(rows, limit, (row) => row.id);
-        return { ...page, items: await withLines(tx, page.items) };
+        return { ...page, items: await withLines(kind, tx, page.items) };
       });
     },
   );
@@ -150,29 +211,9 @@ function registerStockDocument<
     async (request, reply) => {
       const auth = requireAuth(request);
       const input = request.body as Input;
-      const created = await withTenant(db, auth.tenantId, async (tx) => {
-        await assertValid(tx, input);
-        const { today } = await loadTenantSettings(tx, auth.tenantId);
-        const [row] = await tx
-          .insert(table)
-          .values({
-            ...kind.warehousesOf(input),
-            note: input.note,
-            docDate: today,
-            tenantId: auth.tenantId,
-            createdBy: auth.userId,
-          })
-          .returning();
-        if (!row) throw new Error(`The ${label} was not created`);
-        await kind.saveLines(tx, auth, row.id, input);
-        await writeAudit(tx, auth, {
-          action: 'create',
-          entity,
-          entityId: row.id,
-          after: { ...kind.warehousesOf(input), note: input.note, lines: input.lines },
-        });
-        return one(tx, row);
-      });
+      const created = await withTenant(db, auth.tenantId, async (tx) =>
+        one(tx, await createDraft(kind, tx, auth, input)),
+      );
       return reply.status(201).send(created);
     },
   );
@@ -191,7 +232,7 @@ function registerStockDocument<
         const before = await lock(tx, request.params.id);
         assertDraft(before);
         assertVersion(before, version);
-        await assertValid(tx, edited);
+        await assertValid(kind, tx, edited);
         const old = await one(tx, before);
         const [after] = await tx
           .update(table)
@@ -232,17 +273,21 @@ function registerStockDocument<
         assertDraft(draft);
         assertVersion(draft, request.body.version);
         const lines = await kind.loadLines(tx, [draft.id]);
-        const values = await moveStock(tx, auth, type, kind.movements(draft, lines));
-        const { today } = await loadTenantSettings(tx, auth.tenantId);
-        const number = await nextNumber(tx, auth, prefix, Number(today.slice(0, 4)));
-        await kind.postJournal?.(tx, auth, draft.id, values, memo(number, draft.note));
+        const { today, decimals } = await loadTenantSettings(tx, auth.tenantId);
+        const opening = isOpening ? await openingDate(tx, auth.tenantId) : undefined;
+        const date = opening ?? today;
+        const values = await moveStock(tx, auth, type, kind.movements(draft, lines, decimals), {
+          openingDate: opening,
+        });
+        const number = await nextNumber(tx, auth, prefix, Number(date.slice(0, 4)));
+        await kind.postJournal?.(tx, auth, draft.id, values, memo(number, draft.note), date);
         const [posted] = await tx
           .update(table)
           .set({
             status: 'posted',
             number,
             // The date of the stock movements, which may be later than that of the draft.
-            docDate: today,
+            docDate: date,
             postedAt: sql`now()`,
             version: draft.version + 1,
           })
@@ -285,12 +330,14 @@ function registerStockDocument<
           );
         }
         const lines = await kind.loadLines(tx, [original.id]);
-        await reverseStock(tx, auth, type, lines.map(({ id }) => id));
-        const { today } = await loadTenantSettings(tx, auth.tenantId);
-        const number = await nextNumber(tx, auth, prefix, Number(today.slice(0, 4)));
+        // Opening stock is undone on its own date, as if it had never been there.
+        const opening = isOpening ? original.docDate : undefined;
+        const date = opening ?? (await loadTenantSettings(tx, auth.tenantId)).today;
+        await reverseStock(tx, auth, type, lines.map(({ id }) => id), { openingDate: opening });
+        const number = await nextNumber(tx, auth, prefix, Number(date.slice(0, 4)));
         const note = `Reversal of ${original.number ?? ''}`;
-        if (type === 'stock_count') {
-          await reverse(tx, auth, type, original.id, { memo: memo(number, note) });
+        if (type !== 'transfer') {
+          await reverse(tx, auth, type, original.id, { date, memo: memo(number, note) });
         }
         const { id, version, ...copied } = original;
         const [reversal] = await tx
@@ -299,7 +346,7 @@ function registerStockDocument<
             ...copied,
             createdAt: sql`now()`,
             createdBy: auth.userId,
-            docDate: today,
+            docDate: date,
             note,
             number,
             postedAt: sql`now()`,
@@ -362,6 +409,80 @@ async function saveCountLines(
   );
 }
 
+const OPENING_STOCK: Kind<
+  typeof stockCounts.$inferSelect,
+  z.infer<typeof createOpeningStockSchema>,
+  OpeningStock['lines'][number] & { parentId: string }
+> = {
+  entity: 'stock_counts',
+  path: 'opening-stock',
+  type: 'opening_balance',
+  label: 'opening stock',
+  prefix: 'OPS',
+  table: stockCounts,
+  where: eq(stockCounts.isOpening, true),
+  fixed: { isOpening: true },
+  createSchema: createOpeningStockSchema,
+  updateSchema: updateOpeningStockSchema,
+  schema: openingStockSchema,
+  warehousesOf: ({ warehouseId }) => ({ warehouseId }),
+  saveLines: async (tx, auth, parentId, { lines }) => {
+    await tx.delete(stockCountLines).where(eq(stockCountLines.parentId, parentId));
+    await tx.insert(stockCountLines).values(
+      lines.map(({ itemId, qty, unitCost }, index) => ({
+        tenantId: auth.tenantId,
+        createdBy: auth.userId,
+        parentId,
+        lineNo: index + 1,
+        itemId,
+        expectedQty: '0',
+        countedQty: qty,
+        unitCost,
+      })),
+    );
+  },
+  loadLines: (tx, ids) =>
+    tx
+      .select({
+        id: stockCountLines.id,
+        parentId: stockCountLines.parentId,
+        itemId: stockCountLines.itemId,
+        sku: items.sku,
+        name: items.name,
+        qty: stockCountLines.countedQty,
+        unitCost: sql<string>`coalesce(${stockCountLines.unitCost}, 0)`,
+      })
+      .from(stockCountLines)
+      .innerJoin(items, eq(items.id, stockCountLines.itemId))
+      .where(inArray(stockCountLines.parentId, ids))
+      .orderBy(asc(stockCountLines.lineNo)),
+  movements: ({ warehouseId }, lines, decimals) =>
+    lines.map(({ id, itemId, qty, unitCost }) => ({
+      sourceLineId: id,
+      itemId,
+      warehouseId,
+      quantity: qty,
+      value: roundMoney(new Decimal(qty).times(unitCost), decimals),
+    })),
+  postJournal: async (tx, auth, id, values, text, date) => {
+    const none = { money: [], inputTax: '0', outputTax: '0', taxDue: '0' };
+    await post(
+      tx,
+      auth,
+      'opening_balance',
+      { ...none, stock: total(values) },
+      { id, date, memo: text },
+    );
+  },
+};
+
+/** For imports. The draft is checked and posted on its screen. */
+export const draftOpeningStock = (
+  tx: Transaction,
+  auth: Auth,
+  input: z.infer<typeof createOpeningStockSchema>,
+) => createDraft(OPENING_STOCK, tx, auth, input);
+
 export function registerStockDocuments(root: FastifyInstance, db: Database): void {
   // Also how stock is adjusted: count only the items that are wrong, and say why in the note.
   registerStockDocument<
@@ -375,6 +496,7 @@ export function registerStockDocuments(root: FastifyInstance, db: Database): voi
     label: 'stock count',
     prefix: 'CNT',
     table: stockCounts,
+    where: eq(stockCounts.isOpening, false),
     createSchema: createStockCountSchema,
     updateSchema: updateStockCountSchema,
     schema: stockCountSchema,
@@ -402,17 +524,20 @@ export function registerStockDocuments(root: FastifyInstance, db: Database): voi
         const line = { sourceLineId: id, itemId, warehouseId, quantity };
         return quantity.gt(0) ? { ...line, costing: 'found' as const } : line;
       }),
-    postJournal: async (tx, auth, id, values, text) => {
-      const sum = (some: Decimal[]) => Decimal.sum(0, ...some).abs();
+    postJournal: async (tx, auth, id, values, text, date) => {
+      const loss = total(values.filter((value) => value.lt(0))).abs();
+      const gain = total(values.filter((value) => value.gt(0)));
       await post(
         tx,
         auth,
         'stock_count',
-        { loss: sum(values.filter((v) => v.lt(0))), gain: sum(values.filter((v) => v.gt(0))) },
-        { id, memo: text },
+        { loss, gain },
+        { id, date, memo: text },
       );
     },
   });
+
+  registerStockDocument(root, db, OPENING_STOCK);
 
   // Posts no journal entry, because the value stays in the same Inventory account.
   registerStockDocument<

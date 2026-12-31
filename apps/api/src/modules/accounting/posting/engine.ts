@@ -208,6 +208,13 @@ async function insertEntry(
   lines: ResolvedLine[],
   { date, ...entry }: Entry,
 ): Promise<string> {
+  const { goLiveDate } = await loadTenantSettings(tx, auth.tenantId);
+  if (goLiveDate && date < goLiveDate) {
+    // The opening balances contain everything before that day already.
+    throw new AppError('business_rule', `The books start on ${goLiveDate}, when you went live`, {
+      code: 'before_go_live',
+    });
+  }
   const [period] = await tx
     .select()
     .from(periods)

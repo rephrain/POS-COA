@@ -157,6 +157,7 @@ export type StockDocumentTable = ReturnType<typeof pgTable<string, typeof stockD
 export const stockCounts = pgTable('stock_counts', {
   ...stockDocument,
   warehouseId: uuid('warehouse_id').notNull(),
+  isOpening: boolean('is_opening').notNull().default(false),
 });
 export const transfers = pgTable('transfers', {
   ...stockDocument,
@@ -177,6 +178,7 @@ export const stockCountLines = pgTable('stock_count_lines', {
   itemId: uuid('item_id').notNull(),
   expectedQty: numeric('expected_qty', { precision: 19, scale: 4 }).notNull(),
   countedQty: numeric('counted_qty', { precision: 19, scale: 4 }).notNull(),
+  unitCost: numeric('unit_cost', { precision: 19, scale: 4 }),
 });
 export const transferLines = pgTable('transfer_lines', {
   ...documentLine,

@@ -12,7 +12,9 @@ interface Change {
   after?: Record<string, unknown>;
 }
 
-/** Records a change in the same transaction, so neither exists without the other. */
-export async function writeAudit(tx: Transaction, auth: Auth, change: Change): Promise<void> {
-  await tx.insert(auditLog).values({ tenantId: auth.tenantId, userId: auth.userId, ...change });
+/** Records changes in the same transaction, so neither exists without the other. */
+export async function writeAudit(tx: Transaction, auth: Auth, ...changes: Change[]): Promise<void> {
+  await tx
+    .insert(auditLog)
+    .values(changes.map((change) => ({ tenantId: auth.tenantId, userId: auth.userId, ...change })));
 }

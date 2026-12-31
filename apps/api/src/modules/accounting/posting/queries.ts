@@ -1,7 +1,7 @@
 import type { Transaction } from '@pos/db';
 import { journalEntries, journalLines } from '@pos/db/journal';
 import type { datedQuerySchema, Journal } from '@pos/shared';
-import { and, asc, desc, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, min, notInArray, sql, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 
 async function select(tx: Transaction, where: SQL | undefined, limit: number): Promise<Journal[]> {
@@ -72,4 +72,13 @@ export async function getJournalSource(tx: Transaction, id: string) {
     .from(journalEntries)
     .where(eq(journalEntries.id, id));
   return entry;
+}
+
+/** The date of the first entry that is not an opening balance or the reversal of one. */
+export async function firstEntryDate(tx: Transaction): Promise<string | null> {
+  const [first] = await tx
+    .select({ date: min(journalEntries.entryDate) })
+    .from(journalEntries)
+    .where(notInArray(journalEntries.sourceType, ['opening_balance', 'opening_balance_reversal']));
+  return first?.date ?? null;
 }
