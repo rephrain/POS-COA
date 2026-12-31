@@ -16,14 +16,14 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { z } from 'zod';
 import { idParams, requireAuth } from '../../access.ts';
+import { assertDecimals } from '../../amounts.ts';
 import type { Auth } from '../../app.ts';
 import { writeAudit } from '../../audit.ts';
-import { AppError, assertVersion } from '../../errors.ts';
+import { AppError, assertVersion, onDuplicate } from '../../errors.ts';
 import { runOnce } from '../../idempotency.ts';
 import { toPage } from '../../list.ts';
 import { nextNumber } from '../../numbering.ts';
-import { loadTenantSettings } from '../tenancy/settings.ts';
-import { assertDecimals } from './amounts.ts';
+import { loadTenantSettings, openingDate, requireGoLive } from '../tenancy/settings.ts';
 import { checkEvent, post, reverse } from './posting/engine.ts';
 import type { PostingEvents } from './posting/rules.ts';
 
@@ -35,6 +35,7 @@ const NUMBER_PREFIX: Record<MoneyKind, string> = {
   cash_transfer: 'TRF',
   capital: 'CAP',
   drawings: 'DRW',
+  opening_balance: 'OPM',
 };
 
 /** The event to post. Each kind of money entry has a posting rule of the same name. */
@@ -53,13 +54,20 @@ function toEvent(entry: Fields): PostingEvents[MoneyKind] {
       return { accountId: chosen(toAccountId), amount };
     case 'drawings':
       return { accountId: chosen(fromAccountId), amount };
+    case 'opening_balance': {
+      const money = [{ accountId: chosen(toAccountId), amount }];
+      return { stock: '0', money, inputTax: '0', outputTax: '0', taxDue: '0' };
+    }
   }
 }
 
 /** Catches mistakes when a draft is saved. They are checked again when it is posted. */
-async function assertPostable(tx: Transaction, auth: Auth, entry: Fields): Promise<void> {
+async function checkDraft(tx: Transaction, auth: Auth, entry: Fields): Promise<Fields> {
   assertDecimals(entry.amount, (await loadTenantSettings(tx, auth.tenantId)).decimals);
   await checkEvent(tx, auth, entry.kind, toEvent(entry));
+  return entry.kind === 'opening_balance'
+    ? { ...entry, docDate: await requireGoLive(tx, auth.tenantId) }
+    : entry;
 }
 
 /** Holds the entry, so two requests cannot post, edit or reverse it together. */
@@ -136,9 +144,8 @@ export function registerMoneyEntries(root: FastifyInstance, db: Database): void 
     },
     async (request, reply) => {
       const auth = requireAuth(request);
-      const input = request.body;
       const created = await withTenant(db, auth.tenantId, async (tx) => {
-        await assertPostable(tx, auth, input);
+        const input = await checkDraft(tx, auth, request.body);
         const [row] = await tx
           .insert(moneyEntries)
           .values({ ...input, tenantId: auth.tenantId, createdBy: auth.userId })
@@ -168,12 +175,12 @@ export function registerMoneyEntries(root: FastifyInstance, db: Database): void 
     },
     async (request) => {
       const auth = requireAuth(request);
-      const { version, ...input } = request.body;
+      const { version, ...fields } = request.body;
       return withTenant(db, auth.tenantId, async (tx) => {
         const before = await lockEntry(tx, request.params.id);
         assertDraft(before);
         assertVersion(before, version);
-        await assertPostable(tx, auth, input);
+        const input = await checkDraft(tx, auth, fields);
         const [after] = await tx
           .update(moneyEntries)
           .set({ ...input, version: version + 1 })
@@ -209,14 +216,25 @@ export function registerMoneyEntries(root: FastifyInstance, db: Database): void 
         const entry = await lockEntry(tx, request.params.id);
         assertDraft(entry);
         assertVersion(entry, request.body.version);
-        const { id, kind, docDate: date } = entry;
+        const { id, kind } = entry;
+        const isOpening = kind === 'opening_balance';
+        const date = isOpening ? await openingDate(tx, auth.tenantId) : entry.docDate;
         const number = await nextNumber(tx, auth, NUMBER_PREFIX[kind], Number(date.slice(0, 4)));
         await post(tx, auth, kind, toEvent(entry), { id, date, memo: memo(number, entry.note) });
-        const [posted] = await tx
-          .update(moneyEntries)
-          .set({ status: 'posted', number, postedAt: sql`now()`, version: entry.version + 1 })
-          .where(eq(moneyEntries.id, id))
-          .returning();
+        const [posted] = await onDuplicate(
+          'This account already has an opening balance',
+          tx
+            .update(moneyEntries)
+            .set({
+              status: 'posted',
+              number,
+              docDate: date,
+              postedAt: sql`now()`,
+              version: entry.version + 1,
+            })
+            .where(eq(moneyEntries.id, id))
+            .returning(),
+        );
         if (!posted) throw new Error('Money entry was not posted');
         await writeAudit(tx, auth, {
           action: 'post',
@@ -253,7 +271,11 @@ export function registerMoneyEntries(root: FastifyInstance, db: Database): void 
         }
         const { id, kind, docDate } = original;
         const { today } = await loadTenantSettings(tx, auth.tenantId);
-        const date = request.body.date ?? (today > docDate ? today : docDate);
+        // An opening balance is undone on its own date, as if it had never been there.
+        const date =
+          kind === 'opening_balance'
+            ? docDate
+            : (request.body.date ?? (today > docDate ? today : docDate));
         const number = await nextNumber(tx, auth, NUMBER_PREFIX[kind], Number(date.slice(0, 4)));
         const note = `Reversal of ${original.number ?? ''}`;
         await reverse(tx, auth, kind, id, { date, memo: memo(number, note) });

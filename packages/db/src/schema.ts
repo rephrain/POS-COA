@@ -2,6 +2,7 @@ import type {
   AccountRole,
   AccountType,
   DocumentStatus,
+  ItemKind,
   MoneyKind,
   PaymentKind,
 } from '@pos/shared';
@@ -74,6 +75,46 @@ export const paymentMethods = pgTable('payment_methods', {
   accountId: uuid('account_id').notNull(),
 });
 
+/** Units, categories and warehouses have only a name, so they share one type. */
+const namedTable = (name: string) => pgTable(name, masterData);
+export type NamedTable = ReturnType<typeof namedTable>;
+export const units = namedTable('units');
+export const categories = namedTable('categories');
+export const warehouses = namedTable('warehouses');
+
+export const registers = pgTable('registers', {
+  ...masterData,
+  warehouseId: uuid('warehouse_id').notNull(),
+});
+
+const partner = {
+  ...masterData,
+  code: text().notNull(),
+  phone: text(),
+  email: text(),
+  taxNumber: text('tax_number'),
+  paymentTermsDays: integer('payment_terms_days').notNull().default(0),
+};
+export const suppliers = pgTable('suppliers', partner);
+export const customers = pgTable('customers', {
+  ...partner,
+  creditLimit: numeric('credit_limit', { precision: 19, scale: 4 }),
+});
+
+export const items = pgTable('items', {
+  ...masterData,
+  sku: text().notNull(),
+  barcode: text(),
+  kind: text().$type<ItemKind>().notNull(),
+  unitId: uuid('unit_id'),
+  categoryId: uuid('category_id'),
+  price: numeric({ precision: 19, scale: 4 }).notNull(),
+  taxCodeId: uuid('tax_code_id').notNull(),
+  reorderPoint: numeric('reorder_point', { precision: 19, scale: 4 }),
+  reorderQty: numeric('reorder_qty', { precision: 19, scale: 4 }),
+  preferredSupplierId: uuid('preferred_supplier_id'),
+});
+
 export const periods = pgTable('periods', {
   id: uuid().primaryKey().default(sql`uuidv7()`),
   tenantId: uuid('tenant_id').notNull(),
@@ -107,4 +148,40 @@ export const moneyEntries = pgTable('money_entries', {
   toAccountId: uuid('to_account_id'),
   amount: numeric({ precision: 19, scale: 4 }).notNull(),
   note: text(),
+});
+
+/** The columns that stock counts and transfers share. */
+const stockDocument = { ...document, note: text() };
+export type StockDocumentTable = ReturnType<typeof pgTable<string, typeof stockDocument>>;
+
+export const stockCounts = pgTable('stock_counts', {
+  ...stockDocument,
+  warehouseId: uuid('warehouse_id').notNull(),
+  isOpening: boolean('is_opening').notNull().default(false),
+});
+export const transfers = pgTable('transfers', {
+  ...stockDocument,
+  fromWarehouseId: uuid('from_warehouse_id').notNull(),
+  toWarehouseId: uuid('to_warehouse_id').notNull(),
+});
+
+/** The columns every line of a document has. */
+const documentLine = {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  parentId: uuid('parent_id').notNull(),
+  lineNo: integer('line_no').notNull(),
+};
+export const stockCountLines = pgTable('stock_count_lines', {
+  ...documentLine,
+  itemId: uuid('item_id').notNull(),
+  expectedQty: numeric('expected_qty', { precision: 19, scale: 4 }).notNull(),
+  countedQty: numeric('counted_qty', { precision: 19, scale: 4 }).notNull(),
+  unitCost: numeric('unit_cost', { precision: 19, scale: 4 }),
+});
+export const transferLines = pgTable('transfer_lines', {
+  ...documentLine,
+  itemId: uuid('item_id').notNull(),
+  qty: numeric({ precision: 19, scale: 4 }).notNull(),
 });

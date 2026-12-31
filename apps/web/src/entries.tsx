@@ -30,18 +30,18 @@ async function loadWithAccounts<T>(list: Promise<{ items: T[]; hasMore: boolean 
 const PAGE = 50;
 /** Exact, because the amount stays a string. */
 const amountFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 4 });
-const showAmount = (amount: string) => amountFormat.format(amount as Intl.StringNumericLiteral);
+export const showAmount = (amount: string) => amountFormat.format(amount as Intl.StringNumericLiteral);
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
-const showDate = (date: string) => dateFormat.format(new Date(date));
+export const showDate = (date: string) => dateFormat.format(new Date(date));
 /** 2027-03-10 for today, as date inputs need it. */
 const today = () => new Intl.DateTimeFormat('en-CA').format();
 
 // The server also refuses separators, which would otherwise turn 1.000 into 1.
-const AMOUNT_PATTERN = String.raw`\s*\d{1,15}([.,]\d{1,4})?\s*`;
-const AMOUNT_TITLE = 'Digits only, without thousands separators';
-const toAmount = (typed: string) => typed.trim().replace(',', '.');
+export const AMOUNT_PATTERN = String.raw`\s*\d{1,15}([.,]\d{1,4})?\s*`;
+export const AMOUNT_TITLE = 'Digits only, without thousands separators';
+export const toAmount = (typed: string) => typed.trim().replace(',', '.');
 /** Shows 1000.0000 as 1000, ready to edit. */
-const trimAmount = (amount: string) => new Decimal(amount).toFixed();
+export const trimAmount = (amount: string) => new Decimal(amount).toFixed();
 
 const accountLabel = ({ code, name }: Account) => `${code} ${name}`;
 
@@ -51,7 +51,7 @@ function AccountOptions({ accounts }: { accounts: Account[] }) {
   ));
 }
 
-const confirmReversal = () =>
+export const confirmReversal = () =>
   window.confirm('Reverse this entry? This posts the opposite entry and cannot be undone.');
 
 // --- Periods
@@ -126,6 +126,7 @@ const KIND: Record<MoneyKind, { label: string; from: string; to: string }> = {
   cash_transfer: { label: 'Cash transfer', from: 'From', to: 'To' },
   capital: { label: 'Owner puts money in', from: '', to: 'Paid into' },
   drawings: { label: 'Owner takes money out', from: 'Paid from', to: '' },
+  opening_balance: { label: 'Opening balance', from: '', to: 'Balance of' },
 };
 
 /** Expense accounts, except the system ones that only automatic posting uses. */
@@ -153,6 +154,8 @@ function MoneyEntryForm(props: {
   const { accounts, draft, busy, onSave, onCancel } = props;
   const [kind, setKind] = useState<MoneyKind>(draft?.kind ?? 'expense');
   const { from, to } = MONEY_KIND_ACCOUNTS[kind];
+  // The server dates it at go-live.
+  const isOpening = kind === 'opening_balance';
   const money = accountsUnder(['CASH', 'BANK'], accounts);
   return (
     <form
@@ -162,7 +165,7 @@ function MoneyEntryForm(props: {
         const form = new FormData(event.currentTarget);
         onSave({
           kind,
-          docDate: text(form, 'docDate'),
+          docDate: isOpening ? today() : text(form, 'docDate'),
           amount: toAmount(text(form, 'amount')),
           fromAccountId: from ? text(form, 'from') : null,
           toAccountId: to ? text(form, 'to') : null,
@@ -178,10 +181,12 @@ function MoneyEntryForm(props: {
           ))}
         </select>
       </label>
-      <label>
-        Date
-        <input name="docDate" type="date" defaultValue={draft?.docDate ?? today()} required />
-      </label>
+      {!isOpening && (
+        <label>
+          Date
+          <input name="docDate" type="date" defaultValue={draft?.docDate ?? today()} required />
+        </label>
+      )}
       <label>
         Amount
         <input
@@ -218,6 +223,7 @@ function MoneyEntryForm(props: {
       </label>
       <button disabled={busy}>Save draft</button>
       {draft && <button type="button" onClick={onCancel}>Cancel editing</button>}
+      {isOpening && <small>Dated on the go-live date, which is set under Opening balances.</small>}
     </form>
   );
 }

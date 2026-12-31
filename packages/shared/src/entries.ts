@@ -5,8 +5,8 @@ export const documentStatusSchema = z.enum(['draft', 'posted', 'reversed']);
 export type DocumentStatus = z.infer<typeof documentStatusSchema>;
 
 /** The accounting date of a record. */
-const entryDateSchema = z.iso.date().refine((date) => date >= '2000-01-01', 'Must be 2000 or later');
-const noteSchema = z.string().trim().max(500).transform((note) => note || null).nullable();
+export const entryDateSchema = z.iso.date().refine((date) => date >= '2000-01-01', 'Must be 2000 or later');
+export const noteSchema = z.string().trim().max(500).transform((note) => note || null).nullable();
 
 /** Posts or edits the version the user saw, not one that someone else changed since. */
 export const versionSchema = z.object({ version: z.number().int() });
@@ -29,7 +29,13 @@ export const updatePeriodSchema = periodSchema
   .extend({ reason: z.string().trim().min(1).max(500).optional() })
   .refine(({ status, reason }) => status === 'closed' || reason, 'Give a reason to reopen');
 
-export const moneyKindSchema = z.enum(['expense', 'cash_transfer', 'capital', 'drawings']);
+export const moneyKindSchema = z.enum([
+  'expense',
+  'cash_transfer',
+  'capital',
+  'drawings',
+  'opening_balance',
+]);
 export type MoneyKind = z.infer<typeof moneyKindSchema>;
 /** The accounts a person chooses. The rest follow from the posting rules. */
 export const MONEY_KIND_ACCOUNTS = {
@@ -37,10 +43,12 @@ export const MONEY_KIND_ACCOUNTS = {
   cash_transfer: { from: true, to: true },
   capital: { from: false, to: true },
   drawings: { from: true, to: false },
+  opening_balance: { from: false, to: true },
 } as const satisfies Record<MoneyKind, { from: boolean; to: boolean }>;
 
 const moneyEntryFields = z.object({
   kind: moneyKindSchema,
+  /** Ignored for an opening balance, which is dated at go-live. */
   docDate: entryDateSchema,
   amount: positiveDecimalString,
   fromAccountId: z.uuid().nullable(),

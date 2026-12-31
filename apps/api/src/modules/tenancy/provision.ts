@@ -7,6 +7,7 @@ import type { Auth } from '../../app.ts';
 import { writeAudit } from '../../audit.ts';
 import { AppError } from '../../errors.ts';
 import { createAccountingSetup } from '../accounting/template.ts';
+import { createCatalogSetup } from '../catalog/template.ts';
 import { loadTenantSettings } from './settings.ts';
 
 type Company = z.infer<typeof companySchema>;
@@ -44,6 +45,7 @@ export async function provisionTenant(tx: Transaction, auth: Auth, company: Comp
     .values({ id: tenantId, slug: newSlug(company.name, tenantId), ...company });
   await tx.insert(memberships).values({ tenantId, userId, createdBy: userId, role: 'owner' });
   await createAccountingSetup(tx, auth);
+  await createCatalogSetup(tx, auth);
 
   const { today } = await loadTenantSettings(tx, tenantId);
   await tx.insert(periods).values({

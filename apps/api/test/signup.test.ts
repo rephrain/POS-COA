@@ -90,6 +90,8 @@ test('signing up creates a complete company in one step', async () => {
     tax_codes: 1,
     payment_methods: 3,
     periods: 1,
+    warehouses: 1,
+    registers: 1,
     audit_log: 1,
   });
 
@@ -135,7 +137,7 @@ test('the new company can post at once, in the current month of its own time zon
   ]);
 });
 
-test.each(['tenants', 'memberships', 'accounts', 'payment_methods', 'periods', 'audit_log'])(
+test.each(['tenants', 'memberships', 'accounts', 'payment_methods', 'periods', 'warehouses', 'registers', 'audit_log'])(
   'nothing is left behind when saving %s fails, and the link still works',
   async (table) => {
     const email = newEmail();

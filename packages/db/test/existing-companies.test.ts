@@ -8,7 +8,7 @@ import { createEmptyDatabase } from './test-database.ts';
 
 const MIGRATIONS = new URL('../migrations/', import.meta.url).pathname;
 
-test('0011 adds the new accounts to companies that already exist', async () => {
+test('0011 and 0013 give existing companies what signup now creates', async () => {
   const url = await createEmptyDatabase();
   const directory = await mkdtemp(join(tmpdir(), 'migrations-'));
   const client = new Client({ connectionString: url });
@@ -66,9 +66,16 @@ test('0011 adds the new accounts to companies that already exist', async () => {
       '7100 Interest Expense',
       '8100 Income Tax',
     ]);
+    const places = await client.query(`
+      SELECT w.name AS warehouse, r.name AS register, r.tenant_id
+      FROM registers r JOIN warehouses w ON w.id = r.warehouse_id`);
+    expect(places.rows).toEqual([
+      { warehouse: 'Main warehouse', register: 'Register 1', tenant_id: set },
+    ]);
     // A company without accounts stays without.
     await client.query("SELECT set_config('app.tenant_id', $1, false)", [unset]);
     expect((await client.query('SELECT FROM accounts')).rowCount).toBe(0);
+    expect((await client.query('SELECT FROM warehouses')).rowCount).toBe(0);
   } finally {
     await client.end();
     await rm(directory, { recursive: true });

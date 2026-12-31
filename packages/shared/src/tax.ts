@@ -1,7 +1,6 @@
 import { z } from 'zod';
+import { entryDateSchema as dateSchema } from './entries.ts';
 import { Decimal, roundMoney, type Amount } from './money.ts';
-
-const dateSchema = z.iso.date().refine((date) => date >= '2000-01-01', 'Must be 2000 or later');
 
 export const taxRegistrationSchema = z.object({
   /** The first day the company charges tax. Null if it is not registered. */

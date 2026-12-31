@@ -615,3 +615,441 @@ test('opens the next month and closes one', async () => {
   expect(await screen.findByRole('button', { name: 'Close December 2026' })).toBeTruthy();
   expect(requests(fetch)[2]?.body).toEqual({ status: 'open', version: 2, reason: 'Late bill' });
 });
+
+const named = (name: string, extra: object = {}) => ({
+  id: crypto.randomUUID(),
+  name,
+  active: true,
+  version: 1,
+  ...extra,
+});
+const noTax = named('No tax', { rate: '0', inclusive: false, baseNumerator: 1, baseDenominator: 1 });
+const pcs = named('pcs');
+const coffee = named('Kopi', {
+  sku: 'KOPI',
+  barcode: '899',
+  kind: 'stock',
+  unitId: pcs.id,
+  categoryId: null,
+  price: '20000.0000',
+  taxCodeId: noTax.id,
+  reorderPoint: '5.0000',
+  reorderQty: null,
+  preferredSupplierId: null,
+});
+
+const jaya = named('PT Jaya', {
+  code: 'S1',
+  phone: null,
+  email: null,
+  taxNumber: null,
+  paymentTermsDays: 14,
+});
+
+test('adds an item, then deactivates it', async () => {
+  const lists = (...items: object[]) => [
+    list(...items),
+    list(pcs),
+    list(),
+    list(noTax),
+    list(jaya),
+  ];
+  const off = { ...coffee, active: false, version: 2 };
+  const fetch = open(
+    '/items',
+    Response.json(ready),
+    ...lists(),
+    Response.json(coffee, { status: 201 }),
+    ...lists(coffee),
+    Response.json(off),
+    ...lists(off),
+  );
+  await screen.findByText('There are no items yet.');
+  type('SKU', 'KOPI');
+  type('Barcode', '899');
+  // Scanners press Enter after the code. It must not submit the form.
+  expect(fireEvent.keyDown(screen.getByLabelText('Barcode'), { key: 'Enter' })).toBe(false);
+  type('Name', 'Kopi');
+  type('Price', '20000');
+  type('Unit', pcs.id);
+  type('Reorder at', '5');
+  type('Preferred supplier', jaya.id);
+  await click('Add item');
+  expect(await screen.findByText('20,000 / pcs')).toBeTruthy();
+  await click('Deactivate Kopi');
+  expect(await screen.findByRole('button', { name: 'Activate Kopi' })).toBeTruthy();
+
+  const fields = {
+    sku: 'KOPI',
+    barcode: '899',
+    name: 'Kopi',
+    unitId: pcs.id,
+    categoryId: null,
+    price: '20000',
+    taxCodeId: noTax.id,
+    preferredSupplierId: jaya.id,
+  };
+  expect(requests(fetch).map(({ body }) => body)).toEqual([
+    { ...fields, reorderPoint: '5', reorderQty: null, kind: 'stock' },
+    { ...fields, reorderPoint: '5.0000', reorderQty: null, preferredSupplierId: null, active: false, version: 1 },
+  ]);
+});
+
+test('a service has no reorder fields, and searching asks the server', async () => {
+  const lists = (...items: object[]) => [list(...items), list(), list(), list(noTax), list()];
+  const fetch = open('/items', Response.json(ready), ...lists(), ...lists(coffee));
+  await screen.findByLabelText('Reorder at');
+  type('Kind', 'service');
+  expect(screen.queryByLabelText('Reorder at')).toBeNull();
+  type('Find by name, SKU or barcode', 'kopi & teh');
+  await click('Find');
+  expect(await screen.findByText('20,000')).toBeTruthy();
+  expect(fetch.mock.calls[6]?.[0]).toBe('/api/v1/items?q=kopi%20%26%20teh&limit=50');
+});
+
+test('a cashier sees items but cannot change them', async () => {
+  const tenant = { ...shop, role: 'cashier' as const };
+  open('/items', Response.json({ ...ready, tenant }), list(coffee), list(pcs), list(), list(noTax));
+  expect(await screen.findByText('20,000 / pcs')).toBeTruthy();
+  expect(screen.queryByLabelText('SKU')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Edit Kopi' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Warehouses' })).toBeNull();
+});
+
+test('moves a register to another warehouse', async () => {
+  const [main, second, closed] = [named('Main'), named('Gudang 2'), named('Old', { active: false })];
+  const register = named('Register 1', { warehouseId: main.id });
+  const moved = { ...register, warehouseId: second.id, version: 2 };
+  const fetch = open(
+    '/warehouses',
+    Response.json(ready),
+    list(main, second, closed),
+    list(register),
+    Response.json(moved),
+    list(main, second, closed),
+    list(moved),
+  );
+  const select = await screen.findByLabelText<HTMLSelectElement>('Warehouse of Register 1');
+  expect([...select.options].map(({ text }) => text)).toEqual(['Main', 'Gudang 2']);
+  type('Warehouse of Register 1', second.id);
+  await click('Save Register 1');
+  expect(await screen.findByText('Saved Register 1')).toBeTruthy();
+  const body = { name: 'Register 1', warehouseId: second.id, active: true, version: 1 };
+  expect(requests(fetch)[0]?.body).toEqual(body);
+});
+
+test('adds a customer, edits the credit limit and deactivates them', async () => {
+  const budi = { ...jaya, name: 'Budi', code: 'C1', creditLimit: '5000000.0000', paymentTermsDays: 0 };
+  const strict = { ...budi, creditLimit: '0.0000', version: 2 };
+  const off = { ...strict, active: false, version: 3 };
+  const fetch = open(
+    '/customers',
+    Response.json(ready),
+    list(),
+    Response.json(budi, { status: 201 }),
+    list(budi),
+    Response.json(strict),
+    list(strict),
+    Response.json(off),
+    list(off),
+  );
+  await screen.findByText('There are no customers yet.');
+  type('Code', 'C1');
+  type('Name', 'Budi');
+  type('Credit limit', '5000000');
+  await click('Add customer');
+  expect(await screen.findByText('pays at once, credit up to 5,000,000')).toBeTruthy();
+  await click('Edit Budi');
+  expect(screen.getByLabelText<HTMLInputElement>('Credit limit').value).toBe('5000000');
+  type('Credit limit', '0');
+  await click('Save customer');
+  expect(await screen.findByText('pays at once, no credit')).toBeTruthy();
+  await click('Deactivate Budi');
+  expect(await screen.findByText('pays at once, no credit, inactive')).toBeTruthy();
+
+  const fields = {
+    code: 'C1',
+    name: 'Budi',
+    phone: null,
+    email: null,
+    taxNumber: null,
+    paymentTermsDays: 0,
+  };
+  expect(requests(fetch).map(({ body }) => body)).toEqual([
+    { ...fields, creditLimit: '5000000' },
+    { ...fields, creditLimit: '0', active: true, version: 1 },
+    { ...fields, creditLimit: '0', active: false, version: 2 },
+  ]);
+});
+
+test('suppliers have no credit limit, and an accountant only looks', async () => {
+  const tenant = { ...shop, role: 'accountant' as const };
+  open('/suppliers', Response.json({ ...ready, tenant }), list(jaya));
+  expect(await screen.findByText('14 days to pay')).toBeTruthy();
+  expect(screen.queryByLabelText('Code')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Edit PT Jaya' })).toBeNull();
+  cleanup();
+  open('/suppliers', Response.json(ready), list(jaya));
+  expect(await screen.findByLabelText('Days to pay')).toBeTruthy();
+  expect(screen.queryByLabelText('Credit limit')).toBeNull();
+});
+
+test('lists stock per warehouse, and opens the stock card', async () => {
+  const stock = {
+    itemId: coffee.id,
+    sku: 'KOPI',
+    name: 'Kopi',
+    unit: 'pcs',
+    active: true,
+    quantity: '12.5000',
+    value: '125000.0000',
+    averageCost: '10000.0000',
+    warehouses: [
+      { id: crypto.randomUUID(), name: 'Gudang', quantity: '10.0000', value: '100000.0000' },
+      { id: crypto.randomUUID(), name: 'Toko', quantity: '2.5000', value: '25000.0000' },
+    ],
+  };
+  const empty = {
+    ...stock,
+    itemId: crypto.randomUUID(),
+    name: 'Teh',
+    quantity: '0.0000',
+    averageCost: null,
+    warehouses: [],
+  };
+  const sold = {
+    id: crypto.randomUUID(),
+    date: '2026-12-31',
+    warehouse: 'Toko',
+    sourceType: 'sale_return',
+    quantity: '-1.5000',
+    value: '-15000.0000',
+    balanceQuantity: '2.5000',
+    balanceValue: '25000.0000',
+  };
+  const fetch = open('/stock', Response.json(ready), list(stock, empty), list(sold));
+  expect(await screen.findByText('12.5 pcs, worth 125,000, average cost 10,000')).toBeTruthy();
+  expect(screen.getByText('none in stock')).toBeTruthy();
+  expect(screen.getByRole('row', { name: 'Toko 2.5 25,000' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('link', { name: 'Stock card of Kopi' }));
+  expect(await screen.findByRole('heading', { name: 'Stock card of Kopi' })).toBeTruthy();
+  const row = 'Dec 31, 2026 Sale return Toko -1.5 -15,000 2.5 25,000';
+  expect(await screen.findByRole('row', { name: row })).toBeTruthy();
+  expect(fetch.mock.calls[2]?.[0]).toBe(`/api/v1/stock/${coffee.id}/movements?limit=50`);
+});
+
+const toko = named('Toko');
+const gudang = named('Gudang');
+const inStock = (name: string, sku: string) => ({
+  itemId: crypto.randomUUID(),
+  sku,
+  name,
+  unit: null,
+  active: true,
+  quantity: '10.0000',
+  value: '1000.0000',
+  averageCost: '100.0000',
+  warehouses: [],
+});
+const stockDocument = (extra: object) => ({
+  id: crypto.randomUUID(),
+  number: null,
+  status: 'draft',
+  docDate: '2026-12-31',
+  note: null,
+  reversesId: null,
+  reversedById: null,
+  version: 1,
+  ...extra,
+});
+
+test('counts items found by scanning or searching, shows the difference and posts', async () => {
+  const kopi = inStock('Kopi', 'KOPI');
+  const kopiSusu = inStock('Kopi susu', 'KOPI-S');
+  const teh = inStock('Teh', 'TEH');
+  const line = ({ itemId, sku, name }: typeof kopi, countedQty: string) => ({
+    itemId,
+    sku,
+    name,
+    expectedQty: '10.0000',
+    countedQty,
+  });
+  const draft = stockDocument({
+    warehouseId: toko.id,
+    lines: [line(teh, '8.5000'), line(kopiSusu, '12.0000')],
+  });
+  const done = { ...draft, status: 'posted', number: 'CNT-2026-000001', version: 2 };
+  const fetch = open(
+    '/stock-counts',
+    Response.json(ready),
+    list(),
+    list(toko),
+    list(teh),
+    list(kopiSusu, inStock('Kopi hitam', 'HITAM')),
+    list(kopi, kopiSusu),
+    Response.json(draft, { status: 201 }),
+    list(draft),
+    list(toko),
+    Response.json(done),
+    list(done),
+    list(toko),
+  );
+  const search = await screen.findByLabelText('Add an item by SKU, barcode or name');
+  // The only warehouse is chosen already.
+  expect(screen.getByLabelText<HTMLSelectElement>('Warehouse').value).toBe(toko.id);
+  const scan = (value: string) => {
+    fireEvent.change(search, { target: { value } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+  };
+  scan('899123');
+  expect(await screen.findByLabelText('Counted of Teh')).toBeTruthy();
+  scan('kopi');
+  await click('KOPI-S Kopi susu');
+  scan('kopi');
+  expect(await screen.findByLabelText('Counted of Kopi')).toBeTruthy();
+  await click('Remove Kopi');
+  type('Counted of Teh', '8,5');
+  type('Counted of Kopi susu', '12');
+  await click('Save draft');
+  expect(await screen.findByRole('row', { name: 'TEH Teh 10 8.5 -1.5' })).toBeTruthy();
+  expect(screen.getByRole('row', { name: 'KOPI-S Kopi susu 10 12 +2' })).toBeTruthy();
+  await click('Post draft of Dec 31, 2026');
+  expect(await screen.findByText('Posted CNT-2026-000001')).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Reverse CNT-2026-000001' })).toBeTruthy();
+  expect(requests(fetch)).toMatchObject([
+    {
+      url: '/api/v1/stock-counts',
+      body: {
+        warehouseId: toko.id,
+        note: '',
+        lines: [
+          { itemId: teh.itemId, countedQty: '8.5' },
+          { itemId: kopiSusu.itemId, countedQty: '12' },
+        ],
+      },
+    },
+    { url: `/api/v1/stock-counts/${draft.id}/post`, body: { version: 1 } },
+  ]);
+});
+
+test('edits a transfer between two warehouses, and an accountant only looks', async () => {
+  const { itemId, sku, name } = inStock('Kopi', 'KOPI');
+  const draft = stockDocument({
+    fromWarehouseId: gudang.id,
+    toWarehouseId: toko.id,
+    lines: [{ itemId, sku, name, qty: '2.0000' }],
+  });
+  const fetch = open(
+    '/transfers',
+    Response.json(ready),
+    list(draft),
+    list(gudang, toko),
+    Response.json({ ...draft, version: 2 }),
+    list({ ...draft, version: 2 }),
+    list(gudang, toko),
+  );
+  expect(await screen.findByText('Gudang → Toko', { exact: false })).toBeTruthy();
+  await click('Edit draft of Dec 31, 2026');
+  type('Quantity of Kopi', '3');
+  await click('Save draft');
+  expect(await screen.findByText(/^Draft saved/)).toBeTruthy();
+  expect(requests(fetch)[0]?.body).toEqual({
+    fromWarehouseId: gudang.id,
+    toWarehouseId: toko.id,
+    note: '',
+    lines: [{ itemId, qty: '3' }],
+    version: 1,
+  });
+  cleanup();
+  const tenant = { ...shop, role: 'accountant' as const };
+  open('/transfers', Response.json({ ...ready, tenant }), list(draft), list(gudang, toko));
+  expect(await screen.findByRole('row', { name: 'KOPI Kopi 2' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Post draft of Dec 31, 2026' })).toBeNull();
+});
+
+const chooseFile = (csv: string) => {
+  const file = new File([csv], 'items.csv', { type: 'text/csv' });
+  fireEvent.change(screen.getByLabelText('CSV file'), { target: { files: [file] } });
+  // jsdom does not submit a form whose required file was set by a script.
+  const form = screen.getByRole('button', { name: 'Import file' }).closest('form');
+  if (form) fireEvent.submit(form);
+};
+
+test('an import lists the rows with errors, then imports the corrected file', async () => {
+  const details = { total: 2, errors: [{ line: 3, column: 'price', message: 'Fill this in' }] };
+  const message = 'Nothing was imported, because 2 rows have errors';
+  const fetch = open(
+    '/import',
+    Response.json(ready),
+    list(toko),
+    Response.json({ code: 'invalid_file', message, details }, { status: 422 }),
+    list(toko),
+    Response.json({ rows: 2 }, { status: 201 }),
+    list(toko),
+  );
+  await screen.findByText(/^The first line names the columns/);
+  chooseFile('sku,name\nA,B');
+  expect((await screen.findByRole('alert')).textContent).toBe(message);
+  expect(screen.getByRole('row', { name: '3 price Fill this in' })).toBeTruthy();
+  expect(screen.getByText('These are the first 1 of 2 errors.')).toBeTruthy();
+  chooseFile('sku,name\nA,C');
+  expect(await screen.findByText('Imported 2 items')).toBeTruthy();
+  expect(screen.queryByRole('row', { name: '3 price Fill this in' })).toBeNull();
+  const [first, second] = requests(fetch);
+  expect(first?.body).toEqual({ kind: 'items', csv: 'sku,name\nA,B' });
+  expect(second?.body).toEqual({ kind: 'items', csv: 'sku,name\nA,C' });
+  expect(second?.key).not.toBe(first?.key);
+});
+
+test('sets the go-live date and enters opening stock with its cost', async () => {
+  const { itemId, sku, name } = inStock('Kopi', 'KOPI');
+  const saved = stockDocument({
+    warehouseId: toko.id,
+    lines: [{ itemId, sku, name, qty: '3.0000', unitCost: '12500.0000' }],
+  });
+  const goLive = { date: '2026-01-01', version: 2 };
+  // Both parts of the screen load at the same time, so answers go by address.
+  const answers: Record<string, () => Response> = {
+    'GET /session': () => Response.json(ready),
+    'GET /go-live': () => Response.json(requests(fetch).length ? goLive : { date: null, version: 1 }),
+    'PUT /go-live': () => Response.json(goLive),
+    'GET /warehouses': () => list(toko),
+    'GET /stock': () => list(inStockOnly),
+    'GET /opening-stock': () => (requests(fetch).length > 1 ? list(saved) : list()),
+    'POST /opening-stock': () => Response.json(saved, { status: 201 }),
+  };
+  const inStockOnly = { ...inStock(name, sku), itemId };
+  const fetch = open('/opening-balances');
+  fetch.mockImplementation((url, init) => {
+    const path = url.replace('/api/v1', '').split('?')[0] ?? '';
+    const answer = answers[`${init.method ?? 'GET'} ${path}`];
+    return Promise.resolve(answer?.() ?? failure(404, path));
+  });
+  cleanup();
+  render(<MemoryRouter initialEntries={['/opening-balances']}><App /></MemoryRouter>);
+  await screen.findByText(/^Choose the day you start/);
+  await screen.findByText('There is no opening stock yet.');
+  type('Go-live date', '2026-01-01');
+  await click('Save date');
+  expect(await screen.findByText(/^The books start on Jan 1, 2026/)).toBeTruthy();
+  type('Add an item by SKU, barcode or name', 'kopi');
+  await click('Add item');
+  await screen.findByLabelText('Unit cost of Kopi');
+  type('Quantity of Kopi', '3');
+  type('Unit cost of Kopi', '12500');
+  await click('Save draft');
+  expect(await screen.findByRole('row', { name: 'KOPI Kopi 3 12,500' })).toBeTruthy();
+  expect(requests(fetch).map(({ body }) => body)).toEqual([
+    { date: '2026-01-01', version: 1 },
+    { warehouseId: toko.id, note: '', lines: [{ itemId, qty: '3', unitCost: '12500' }] },
+  ]);
+});
+
+test('an opening balance has no date field, because it is dated at go-live', async () => {
+  open('/money-entries', Response.json(ready), list(), list(cash, bank));
+  await screen.findByLabelText('Amount');
+  type('Kind', 'opening_balance');
+  expect(screen.queryByLabelText('Date')).toBeNull();
+  expect(optionsOf('Balance of')).toEqual(['1100 Account 1100', '1110 Account 1110']);
+});

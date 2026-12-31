@@ -62,7 +62,7 @@ interface Editable {
 }
 
 /** One record with its name in place, ready to change. */
-function Row(props: {
+export function Row(props: {
   record: Editable;
   busy: boolean;
   canDeactivate?: boolean;
@@ -89,7 +89,7 @@ function Row(props: {
           maxLength={100}
           required
         />
-        <small>{active ? details : `${details}, inactive`}</small>
+        <small>{[details, !active && 'inactive'].filter(Boolean).join(', ')}</small>
         <button disabled={busy} aria-label={`Save ${name}`}>Save</button>
         {canDeactivate && (
           <button
@@ -110,7 +110,7 @@ function Row(props: {
 }
 
 // Rows are keyed by version, so a saved or reloaded record shows its current values.
-const rowKey = ({ id, version }: Editable) => `${id} ${version}`;
+export const rowKey = ({ id, version }: Editable) => `${id} ${version}`;
 
 export function Accounts() {
   const { busy, error, notice, data: accounts, change } = useRecords(loadAccounts);

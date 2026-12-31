@@ -27,4 +27,6 @@ export const journalLines = pgTable('journal_lines', {
   accountId: uuid('account_id').notNull(),
   debit: numeric({ precision: 19, scale: 4 }).notNull(),
   credit: numeric({ precision: 19, scale: 4 }).notNull(),
+  customerId: uuid('customer_id'),
+  supplierId: uuid('supplier_id'),
 });

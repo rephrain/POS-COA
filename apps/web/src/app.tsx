@@ -2,6 +2,7 @@ import { can } from '@pos/shared';
 import { useState } from 'react';
 import { Link, Outlet, Route, Routes } from 'react-router';
 import { Accounts, PaymentMethods, TaxCodes } from './accounting-setup.tsx';
+import { Items, UnitsAndCategories, Warehouses } from './catalog.tsx';
 import { Journals, MoneyEntries, Periods } from './entries.tsx';
 import {
   AcceptInvitation,
@@ -10,7 +11,11 @@ import {
   ResetPassword,
   SignUp,
 } from './email-links.tsx';
+import { Import, OpeningBalances } from './opening.tsx';
+import { Customers, Suppliers } from './partners.tsx';
 import { SessionGate, useSession } from './session.tsx';
+import { StockCounts, Transfers } from './stock-documents.tsx';
+import { StockCard, StockList } from './stock.tsx';
 import { Users } from './users.tsx';
 
 function Layout() {
@@ -20,6 +25,22 @@ function Layout() {
     <>
       <header>
         <Link to="/" className="brand">{tenant.name}</Link>
+        <Link to="/items">Items</Link>
+        {can(tenant.role, 'view_operations') && (
+          <>
+            <Link to="/stock">Stock</Link>
+            <Link to="/customers">Customers</Link>
+            <Link to="/suppliers">Suppliers</Link>
+            <Link to="/opening-balances">Opening balances</Link>
+          </>
+        )}
+        {can(tenant.role, 'manage_operations') && (
+          <>
+            <Link to="/units">Units and categories</Link>
+            <Link to="/warehouses">Warehouses</Link>
+            <Link to="/import">Import</Link>
+          </>
+        )}
         {can(tenant.role, 'manage_accounting') && (
           <>
             <Link to="/money-entries">Money entries</Link>
@@ -73,6 +94,17 @@ export function App() {
       <Route path="accept-invitation" element={<AcceptInvitation />} />
       <Route element={<SessionGate><Layout /></SessionGate>}>
         <Route index element={<Home />} />
+        <Route path="items" element={<Items />} />
+        <Route path="stock" element={<StockList />} />
+        <Route path="stock/:id" element={<StockCard />} />
+        <Route path="stock-counts" element={<StockCounts />} />
+        <Route path="transfers" element={<Transfers />} />
+        <Route path="customers" element={<Customers />} />
+        <Route path="suppliers" element={<Suppliers />} />
+        <Route path="opening-balances" element={<OpeningBalances />} />
+        <Route path="import" element={<Import />} />
+        <Route path="units" element={<UnitsAndCategories />} />
+        <Route path="warehouses" element={<Warehouses />} />
         <Route path="money-entries" element={<MoneyEntries />} />
         <Route path="journals" element={<Journals />} />
         <Route path="periods" element={<Periods />} />

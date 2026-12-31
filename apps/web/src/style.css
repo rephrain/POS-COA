@@ -162,6 +162,22 @@ label.check input {
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
+.lines.card :is(th, td):nth-child(-n + 3) {
+  text-align: start;
+  white-space: nowrap;
+}
+.lines.errors :is(th, td) {
+  text-align: start;
+}
+.lines.errors :is(th, td):last-child {
+  width: auto;
+}
+.lines.errors :is(th, td):first-child {
+  width: 4rem;
+}
+.scroll {
+  overflow-x: auto;
+}
 .lines :is(input, select) {
   width: 100%;
 }

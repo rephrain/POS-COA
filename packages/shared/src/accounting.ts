@@ -34,12 +34,12 @@ export const accountRoleSchema = z.enum([
 ]);
 export type AccountRole = z.infer<typeof accountRoleSchema>;
 
-const nameSchema = z.string().trim().min(1).max(100);
+export const nameSchema = z.string().trim().min(1).max(100);
 const codeSchema = z
   .string()
   .trim()
   .regex(/^[A-Za-z0-9][A-Za-z0-9.-]{0,19}$/, 'Use up to 20 letters, digits, dots or dashes');
-const editSchema = { active: z.boolean(), version: z.number().int() };
+export const editSchema = { active: z.boolean(), version: z.number().int() };
 
 export const accountSchema = z.object({
   id: z.uuid(),
