@@ -11,11 +11,13 @@ let app: Awaited<ReturnType<typeof buildApp>>;
 beforeAll(async () => {
   database = await createTestDatabase();
   app = await buildApp({ db: database.db, secretKey: Buffer.alloc(32) });
-  app.post('/api/v1/test/echo', { schema: { body: z.object({ name: z.string() }) } }, (r) => r.body);
-  app.get('/api/v1/test/rule', () => {
+  const config = { access: 'public' } as const;
+  const schema = { body: z.object({ name: z.string() }) };
+  app.post('/api/v1/test/echo', { config, schema }, (request) => request.body);
+  app.get('/api/v1/test/rule', { config }, () => {
     throw new AppError('business_rule', 'Out of stock', { details: { item: 'A' } });
   });
-  app.get('/api/v1/test/crash', () => {
+  app.get('/api/v1/test/crash', { config }, () => {
     throw new Error('secret connection string');
   });
 });

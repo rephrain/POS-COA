@@ -1,3 +1,4 @@
 export * from './api.ts';
 export * from './decimal.ts';
 export * from './identity.ts';
+export * from './permissions.ts';

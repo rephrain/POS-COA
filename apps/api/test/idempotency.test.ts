@@ -26,7 +26,9 @@ beforeAll(async () => {
     done();
   });
   const body = z.object({ amount: z.string(), note: z.string().optional() });
-  app.post(URL, { schema: { headers: idempotencyHeadersSchema, body } }, async (request, reply) => {
+  const config = { access: 'sell' } as const;
+  const schema = { headers: idempotencyHeadersSchema, body };
+  app.post(URL, { config, schema }, async (request, reply) => {
     const result = await runOnce(database.db, request, async (tx) => {
       const { rows } = await tx.execute(
         sql`INSERT INTO posted (amount) VALUES (${request.body.amount}) RETURNING id, amount`,
@@ -46,7 +48,7 @@ afterAll(async () => {
   await database.close();
 });
 beforeEach(async () => {
-  auth = await createTenant(database.db);
+  auth = { ...(await createTenant(database.db)), role: 'owner' };
   await database.owner.query('TRUNCATE posted');
 });
 
@@ -89,7 +91,7 @@ test('a failed request writes nothing and can be retried', async () => {
 });
 
 test('an expired key can be used again', async () => {
-  const { tenantId } = (auth = await createTenant(database.db));
+  const { tenantId } = (auth = { ...(await createTenant(database.db)), role: 'owner' });
   await post('k');
   await withTenant(database.db, tenantId, (tx) =>
     tx.execute(sql`UPDATE idempotency_keys SET expires_at = now() - interval '1 second'`),
@@ -100,7 +102,7 @@ test('an expired key can be used again', async () => {
 
 test('tenants do not share keys', async () => {
   await post('k');
-  auth = await createTenant(database.db);
+  auth = { ...(await createTenant(database.db)), role: 'owner' };
   expect((await post('k')).statusCode).toBe(201);
   expect(await postedCount()).toBe(2);
 });

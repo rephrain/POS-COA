@@ -13,7 +13,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 - [x] T05 Database roles, tenant tables, RLS helper
 - [x] T06 Login, sessions, TOTP, rate limit
-- [ ] T07 Role permissions and audit log
+- [x] T07 Role permissions and audit log
 - [ ] T08 Automatic isolation test over all tenant tables
 - [ ] T09 Users, invitations, password reset, email
 
@@ -76,6 +76,9 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T06**: endpoints added beyond the spec, which the screens need: `GET /session`, `PUT /session/tenant`, `POST /totp/verify`. Status 429 was added for rate limits.
 - **T06**: limits chosen: sessions last 12 hours; 10 logins per account and address, 100 logins per address and 10 codes per user, each per 15 minutes; 1,200 requests per company per minute. Counts are in memory, so they assume one app process.
 - **T06, decided 2026-12-31**: someone who loses their authenticator uses a one-time recovery code (8 are shown at setup) through `POST /totp/recover`, then must set up a new authenticator. The old one stays valid until the new one is confirmed.
+- **T07**: every API route sets `config.access` to `public`, `session`, `platform` or a permission from `packages/shared/src/permissions.ts`. The app does not start if one is missing. Reuse `can()` to hide buttons in the web app.
+- **T07**: every change to a tenant record calls `writeAudit` in its transaction. Nothing uses it yet; T09 is the first. The spec has no endpoint or screen for reading the log.
+- **T07, for T27**: "own shift" depends on the record, so the shift and sales routes must check it in addition to `sell`.
 - **T13**: until signup exists, accounts can only be created directly in the database.
 - **T36**: behind the tunnel or Caddy, configure Fastify `trustProxy`. Otherwise every visitor shares one address and one login limit. Set a real `APP_SECRET_KEY`, back it up separately, and leave `INSECURE_COOKIES` unset.
 - **Versions**: TypeScript stays on 6.0 until typescript-eslint supports 7.

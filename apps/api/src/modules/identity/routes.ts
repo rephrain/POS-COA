@@ -81,7 +81,11 @@ export async function registerIdentity(
     const tenant = request.session?.state.tenant;
     if (request.session && tenant) {
       requestsPerTenant.hit(tenant.id);
-      request.auth = { tenantId: tenant.id, userId: request.session.userId };
+      request.auth = {
+        tenantId: tenant.id,
+        userId: request.session.userId,
+        role: tenant.role,
+      };
     }
   });
 
@@ -96,7 +100,10 @@ export async function registerIdentity(
 
   app.post(
     `${API_PREFIX}/login`,
-    { schema: { body: loginSchema, ...sessionResponse } },
+    {
+      config: { access: 'public' },
+      schema: { body: loginSchema, ...sessionResponse },
+    },
     async (request, reply) => {
       const { email, password } = request.body;
       const account = `${request.ip} ${email}`;
@@ -119,20 +126,26 @@ export async function registerIdentity(
     },
   );
 
-  app.post(`${API_PREFIX}/logout`, async (request, reply) => {
+  app.post(`${API_PREFIX}/logout`, { config: { access: 'public' } }, async (request, reply) => {
     if (request.session) await revokeSession(db, request.session.id);
     return reply.clearCookie(cookieName, cookieOptions).status(204).send();
   });
 
   app.get(
     `${API_PREFIX}/session`,
-    { schema: sessionResponse },
+    {
+      config: { access: 'session' },
+      schema: sessionResponse,
+    },
     (request) => requireSession(request).state,
   );
 
   app.put(
     `${API_PREFIX}/session/tenant`,
-    { schema: { body: chooseTenantSchema, ...sessionResponse } },
+    {
+      config: { access: 'session' },
+      schema: { body: chooseTenantSchema, ...sessionResponse },
+    },
     async (request) => {
       const session = requireSession(request);
       const { tenantId } = request.body;
@@ -159,7 +172,10 @@ export async function registerIdentity(
   // Starts setup. It is kept on the session until /totp/verify accepts a first code.
   app.post(
     `${API_PREFIX}/totp`,
-    { schema: { response: { 200: totpSetupSchema } } },
+    {
+      config: { access: 'session' },
+      schema: { response: { 200: totpSetupSchema } },
+    },
     async (request) => {
       const session = requireSession(request);
       const { userId, state } = session;
@@ -186,7 +202,10 @@ export async function registerIdentity(
 
   app.post(
     `${API_PREFIX}/totp/verify`,
-    { schema: { body: totpCodeSchema, ...sessionResponse } },
+    {
+      config: { access: 'session' },
+      schema: { body: totpCodeSchema, ...sessionResponse },
+    },
     async (request) => {
       const session = requireSession(request);
       const { userId } = session;
@@ -241,7 +260,10 @@ export async function registerIdentity(
   // Uses up one recovery code. The user must then set up a new authenticator to get access.
   app.post(
     `${API_PREFIX}/totp/recover`,
-    { schema: { body: recoverySchema, ...sessionResponse } },
+    {
+      config: { access: 'session' },
+      schema: { body: recoverySchema, ...sessionResponse },
+    },
     async (request) => {
       const session = requireSession(request);
       const { userId } = session;

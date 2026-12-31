@@ -26,7 +26,7 @@ beforeAll(async () => {
 // A fresh app per test starts with empty rate limits.
 beforeEach(async () => {
   app = await buildApp({ db: database.db, secretKey: key });
-  app.get('/api/v1/test/auth', (request) => ({ auth: request.auth }));
+  app.get('/api/v1/test/auth', { config: { access: 'public' } }, (request) => ({ auth: request.auth }));
 });
 afterEach(async () => {
   vi.useRealTimers();
@@ -100,7 +100,7 @@ test('login sets a hardened cookie and gives access to the only company', async 
   ]);
   expect(response.json()).toMatchObject({ status: 'ready', tenant: { id: user.tenantId } });
   expect((await client.send('GET', '/test/auth')).json()).toEqual({
-    auth: { tenantId: user.tenantId, userId: user.userId },
+    auth: { tenantId: user.tenantId, userId: user.userId, role: 'cashier' },
   });
 });
 

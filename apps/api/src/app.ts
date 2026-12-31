@@ -1,7 +1,7 @@
 import fastifyStatic from '@fastify/static';
 import swagger from '@fastify/swagger';
 import type { Database } from '@pos/db';
-import { API_PREFIX, healthSchema, type ApiError } from '@pos/shared';
+import { API_PREFIX, healthSchema, type ApiError, type Role } from '@pos/shared';
 import { sql } from 'drizzle-orm';
 import fastify, { type FastifyError } from 'fastify';
 import {
@@ -11,6 +11,7 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
+import { registerAccess } from './access.ts';
 import { AppError } from './errors.ts';
 import { registerIdentity } from './modules/identity/routes.ts';
 import type { Session } from './modules/identity/sessions.ts';
@@ -18,6 +19,7 @@ import type { Session } from './modules/identity/sessions.ts';
 export interface Auth {
   tenantId: string;
   userId: string;
+  role: Role;
 }
 
 declare module 'fastify' {
@@ -52,6 +54,7 @@ export async function buildApp({
   app.setSerializerCompiler(serializerCompiler);
   app.decorateRequest('auth', null);
   app.decorateRequest('session', null);
+  registerAccess(app);
 
   app.setErrorHandler<FastifyError | AppError>((error, request, reply) => {
     if (error instanceof AppError) {
@@ -90,11 +93,11 @@ export async function buildApp({
     openapi: { info: { title: 'POS API', version: '1' } },
     transform: jsonSchemaTransform,
   });
-  app.get(`${API_PREFIX}/openapi.json`, { schema: { hide: true } }, () => app.swagger());
+  app.get(`${API_PREFIX}/openapi.json`, { config: { access: 'public' }, schema: { hide: true } }, () => app.swagger());
 
   app.get(
     `${API_PREFIX}/health`,
-    { schema: { response: { 200: healthSchema } } },
+    { config: { access: 'public' }, schema: { response: { 200: healthSchema } } },
     async () => {
       await db.execute(sql`SELECT 1`);
       return { status: 'ok' as const };

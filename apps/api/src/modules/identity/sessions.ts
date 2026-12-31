@@ -7,6 +7,7 @@ import { and, asc, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 export interface Session {
   id: string;
   userId: string;
+  isPlatformAdmin: boolean;
   /** A recovery code was used, so a new authenticator must be set up. */
   recovered: boolean;
   state: SessionState;
@@ -66,7 +67,12 @@ export async function loadSession(db: Database, token: string): Promise<Session 
 
   const available = await activeTenants(db, row.userId);
   const mustUseTotp = row.isPlatformAdmin || available.some(({ role }) => role === 'owner');
-  const session = { id: row.id, userId: row.userId, recovered: row.recovered !== null };
+  const session = {
+    id: row.id,
+    userId: row.userId,
+    isPlatformAdmin: row.isPlatformAdmin,
+    recovered: row.recovered !== null,
+  };
   const waiting = { email: row.email, tenant: null, tenants: [] };
 
   if (row.enabled && !row.verified && !row.recovered) {
