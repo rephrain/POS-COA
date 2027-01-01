@@ -136,7 +136,8 @@ const totalIs = (total: string) =>
 test('scans, takes cash, shows the change, and starts the next sale', async () => {
   answer = () => sold('49500.0000');
   await openAs('cashier');
-  expect(document.activeElement).toBe(field(SCANNER));
+  // An effect gives it the focus, just after the screen appears.
+  await waitFor(() => { expect(document.activeElement).toBe(field(SCANNER)); });
   // The barcode of Kopi is the SKU of Teh. A scan means the barcode.
   scan('899');
   scan('899');

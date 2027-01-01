@@ -289,3 +289,4 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T36, for T37**: back up before `migrate` in every update. The superuser password is in `postgres_password`. Back up the folder with secrets separately from the database. The network `data` has no internet, so an off-site copy needs another one.
 - **T36, for T38**: security headers such as HSTS and a content policy are not set yet. Limits on memory are not set either.
 - **T36, open**: the architecture builds the image in CI. Now the server builds it, because publishing it needs a registry that was not chosen. `POS_IMAGE` can name a published one.
+- **Web tests**: what an effect or the router changes (focus, `setParams`) can come a moment after the text a test waited for, when the computer is busy. Wait for it with `waitFor`. Two tests in `pos.test.tsx` and `sales-returns.test.tsx` did not.
