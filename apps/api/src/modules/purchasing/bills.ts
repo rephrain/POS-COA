@@ -104,14 +104,21 @@ export async function loadReceived(tx: Transaction, where: SQL | undefined) {
     .leftJoin(returned, eq(returned.receiptLineId, receiptLines.id))
     .where(and(eq(goodsReceipts.status, 'posted'), where))
     .orderBy(asc(goodsReceipts.docDate), asc(goodsReceipts.id), asc(receiptLines.lineNo));
+  const leftOf = ({ qty, cost, clearedValue }: (typeof lines)[number], decimals: number) =>
+    roundMoney(new Decimal(qty).times(cost), decimals).minus(clearedValue);
   return lines.map(({ clearedValue, ...line }) => ({
     ...line,
+    /** What GRNI still has for this line. */
+    left: (decimals: number): Decimal => leftOf({ ...line, clearedValue }, decimals),
     /** The part of GRNI for some of the open units. A share of what is left, so it ends at zero. */
     value: (qty: string, decimals: number): Decimal => {
-      const left = roundMoney(new Decimal(line.qty).times(line.cost), decimals).minus(clearedValue);
-      return roundMoney(left.times(qty).div(line.openQty), decimals);
+      return roundMoney(leftOf({ ...line, clearedValue }, decimals).times(qty).div(line.openQty), decimals);
     },
   }));
+}
+/** The value of everything that was received and not billed, which GRNI must equal. */
+export async function unbilledValue(tx: Transaction, decimals: number): Promise<string> {
+  return sum((await loadReceived(tx, undefined)).map(({ left }) => left(decimals))).toFixed();
 }
 type Received = Awaited<ReturnType<typeof loadReceived>>[number];
 

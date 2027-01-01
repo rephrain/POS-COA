@@ -1,12 +1,7 @@
 import { assertRestrictedRole, createDatabase } from '@pos/db';
 import { buildApp } from './app.ts';
+import { required } from './env.ts';
 import { smtpMailer } from './mail.ts';
-
-function required(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is required`);
-  return value;
-}
 
 const url = required('DATABASE_URL');
 const publicUrl = new URL(required('PUBLIC_URL')).origin;

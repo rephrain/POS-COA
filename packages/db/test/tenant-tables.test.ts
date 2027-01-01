@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { afterAll, afterEach, beforeEach, expect, inject, test } from 'vitest';
 import { createEmptyDatabase } from './test-database.ts';
+import { installJobs } from '../src/jobs.ts';
 import { migrate } from '../src/migrate.ts';
 import { isolationProblems, PLATFORM_TABLES, sampleInsert, tenantTables } from './tenant-tables.ts';
 
 // Reads the real schema, so a table added by a migration is tested without listing it here.
 const ownerUrl = await createEmptyDatabase();
 await migrate(ownerUrl);
+await installJobs(ownerUrl);
 const adminUrl = new URL(inject('postgresUrl'));
 adminUrl.pathname = new URL(ownerUrl).pathname;
 const admin = new Client({ connectionString: adminUrl.href });

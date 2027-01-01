@@ -11,6 +11,7 @@ export async function loadTenantSettings(tx: Transaction, tenantId: string) {
       cashRoundingStep: tenants.cashRoundingStep,
       taxRegistration: { from: tenants.taxRegisteredFrom, until: tenants.taxRegisteredUntil },
       goLiveDate: tenants.goLiveDate,
+      periodLockDays: tenants.periodLockDays,
       today: sql<string>`(now() AT TIME ZONE ${tenants.timezone})::date::text`,
     })
     .from(tenants)
@@ -18,6 +19,8 @@ export async function loadTenantSettings(tx: Transaction, tenantId: string) {
   if (!settings) throw new Error('Tenant not found');
   return settings;
 }
+
+export type Settings = Awaited<ReturnType<typeof loadTenantSettings>>;
 
 /** The date of opening balances. Holds it, so it cannot change until they are saved. */
 export async function requireGoLive(tx: Transaction, tenantId: string): Promise<string> {

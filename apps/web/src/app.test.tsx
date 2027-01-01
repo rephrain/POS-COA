@@ -1444,7 +1444,7 @@ test('buys goods and a service that are paid at once', async () => {
 test('the owner sets the cash rounding, and others only read it', async () => {
   const settings = (cashRoundingStep: string, version: number) =>
     Response.json({
-      name: 'Shop A', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep, version,
+      name: 'Shop A', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep, periodLockDays: null, version,
     });
   const fetch = open(
     '/company-settings',

@@ -33,7 +33,7 @@ import * as fc from 'fast-check';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Auth } from '../src/app.ts';
 import { createAccountingSetup } from '../src/modules/accounting/template.ts';
-import { checkReports, createApp } from './helpers.ts';
+import { checkBooks, checkReports, createApp } from './helpers.ts';
 
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
 let app: Awaited<ReturnType<typeof createApp>>;
@@ -383,6 +383,7 @@ test('the full golden scenario', async () => {
   expect(card[0]).toEqual([today, 'Stock at the start', null, null, null, '0', '0']);
   expect(card.at(-1)).toEqual([today, 'Sale', 'Toko', '-1', '-12000', '3', '36000']);
   await checkReports(get, [today]);
+  await checkBooks(database.db, auth.tenantId);
 });
 
 // --- Reports on earlier days
@@ -445,6 +446,7 @@ test('a report of an earlier day shows what was true then', async () => {
   // The second day has only what was undone, less what came back.
   expect((await rowsOf(`sales-summary?from=${today}&to=${today}`)).find(([, name]) => name === 'Kopi')?.slice(2, 5)).toEqual(['-1', '1', '-4000']);
   await checkReports(get, [first, today]);
+  await checkBooks(database.db, auth.tenantId);
 });
 
 test('cash flow names every movement, and leaves out money that only changes place', async () => {
@@ -988,6 +990,7 @@ test('random trading on credit: receivables match the invoices, and the drawer m
       await checkReceivables();
       expect(Object.values(await open('')).every((amount) => !amount.startsWith('-'))).toBe(true);
       await checkReports(get, [first, today]);
+      await checkBooks(database.db, auth.tenantId);
       const { CASH = '0' } = await ledger();
       const closed = await send('POST', `shifts/${shift}/close`, { countedCash: CASH.replace('-', ''), version: 1 });
       expect(plain(closed.json<Shift>().expectedCash ?? undefined)).toBe(CASH);

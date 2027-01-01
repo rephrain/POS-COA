@@ -9,7 +9,7 @@ import type { Auth } from '../src/app.ts';
 import { post } from '../src/modules/accounting/posting/engine.ts';
 import { createAccountingSetup } from '../src/modules/accounting/template.ts';
 import { moveStock } from '../src/modules/inventory/stock.ts';
-import { checkReports, createApp } from './helpers.ts';
+import { checkBooks, checkReports, createApp } from './helpers.ts';
 
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
 let app: Awaited<ReturnType<typeof createApp>>;
@@ -515,6 +515,7 @@ test('random events: the Inventory account equals the stock value after every on
       await checkReports((path) => app.inject({ url: `/api/v1/${path}` }), [], [
         'Net sales', 'Cost of Goods Sold', 'Accounts Payable', 'Accounts Payable, Cash and Bank for purchases',
       ]);
+      await checkBooks(database.db, auth.tenantId, ['Accounts Payable', 'Goods Received Not Invoiced']);
     }),
     { numRuns: 25 },
   );

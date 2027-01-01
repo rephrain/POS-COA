@@ -16,6 +16,7 @@ import {
 import type { FastifyInstance, RouteShorthandOptions } from 'fastify';
 import type { z } from 'zod';
 import { requireAuth } from '../../access.ts';
+import { registerAlerts } from './alerts.ts';
 import {
   cashFlow,
   journal,
@@ -70,6 +71,7 @@ export function registerReporting(root: FastifyInstance, db: Database): void {
       },
     );
   }
+  registerAlerts(root, db);
   const asIs = (data: ReportTable) => data;
 
   report('trial-balance', balancesQuerySchema, trialBalanceSchema, (tx, { to }) => trialBalance(tx, to), trialBalanceTable);

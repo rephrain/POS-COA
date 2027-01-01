@@ -92,7 +92,7 @@ export function Periods() {
   return (
     <>
       <h1>Periods</h1>
-      <p>Entries can only be dated in an open period. Close a month once its books are final. <Link to="/year-end">Year-end</Link> closes a whole year.</p>
+      <p>Entries can only be dated in an open period. New months open by themselves a week early. Close a month once its books are final. <Link to="/year-end">Year-end</Link> closes a whole year.</p>
       {newest && oldest && (
         <p className="row">
           {[monthFrom(newest, 1), monthFrom(oldest, -1)].map((month) => (

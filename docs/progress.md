@@ -55,7 +55,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T31 Ledger, trial balance, P&L, balance sheet
 - [x] T32 Cash flow, aging, stock and summary reports, CSV
 - [x] T33 Tax settlement, year-end close, opening invoices and bills
-- [ ] T34 Reconciliation, reorder, period jobs and alerts
+- [x] T34 Reconciliation, reorder, period jobs and alerts
 
 ## Phase 7: Release
 
@@ -258,3 +258,15 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T33, for T34**: TAX_DUE equals the due amounts of standing settlements less their payments.
 - **T33, for T35**: `close` in `year-closes.ts` can be called by the job. It refuses a year that is not over or not in order.
 - **T33, open**: ask the accountant whether a month must stay closed after its tax return was filed. Now it can be opened again with a reason, unless its year is closed.
+- **T34, spec changed**: new table `alerts`, endpoint `GET /alerts` and screen Alerts; `tenants.period_lock_days`, set under Company settings; `periods.reopened_on`. New service `worker` in Compose, from the same image.
+- **T34**: pg-boss 12.43.0 keeps its queue in the schema `pgboss`. `installJobs` in `packages/db/src/jobs.ts` creates it as `pos_owner` with every migration; the worker runs as `pos_app` and cannot change tables. `packageExtensions` in `pnpm-workspace.yaml` keeps one copy of Drizzle; change the version there too when updating pg-boss.
+- **T34, answers T08**: the isolation test leaves out the schema `pgboss`, because the queue is not per company. Jobs may hold only ids. `jobs.test.ts` checks that.
+- **T34**: the worker looks every hour, and when it starts, for companies where a new day began in their time zone. Each job in `apps/api/src/jobs/daily.ts` is one transaction per company and day, with an idempotency key such as `daily reorder 2027-01-31`. A new daily job is one more line in `JOBS`.
+- **T34**: what the app does by itself is recorded under the user `automatic@pos.invalid`. It is disabled, its membership is inactive, and it is not in the list of users.
+- **T34**: the nightly check compares the trial balance, each entry, Accounts Receivable, Accounts Payable, Inventory, Goods Received Not Invoiced, Tax Payable, and the stock balances with their movements, in one database snapshot. It corrects nothing. `checkBooks` in `apps/api/test/helpers.ts` runs it in tests; call it in tests of new documents.
+- **T34**: an alert stays open until the check no longer finds its cause, and nobody can dismiss it. People get one email when it opens: owners and accountants about the books and failed jobs, owners and managers about items. The queue retries emails for about a day.
+- **T34**: an item is ordered when what is on hand in all warehouses plus what is on order, drafts included, is at or below its reorder point. The draft has whole lots of the reorder quantity and the last cost, or 0. A cancelled draft comes back the next night while the item is low.
+- **T34**: months open a week early. They close by themselves only if the company set a number of days, counted again after someone reopens one. Then a year is closed too once all its months are, unless someone reversed its close.
+- **T34, T09 not changed**: invitations, signup and password links are still sent directly. In the queue, those secret links would be stored readable in the database, and people see at once when sending fails.
+- **T34, T28 not added**: Clearing is not checked, because manual entries on it are allowed and would raise false alerts.
+- **T34, for T38**: the worker logs one JSON line per job. Watch for `"level":"error"`, and for a worker that logs nothing for a day.

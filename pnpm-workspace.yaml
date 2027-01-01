@@ -7,3 +7,8 @@ allowBuilds:
   cpu-features: false
   protobufjs: false
   ssh2: false
+# pg-boss needs this next to it. Left as a peer, it would also make pnpm install Drizzle twice.
+packageExtensions:
+  pg-boss@12.43.0:
+    dependencies:
+      '@opentelemetry/api': 1.10.0

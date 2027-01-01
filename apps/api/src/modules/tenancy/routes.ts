@@ -31,6 +31,7 @@ const company = {
   timezone: tenants.timezone,
   decimals: tenants.decimals,
   cashRoundingStep: tenants.cashRoundingStep,
+  periodLockDays: tenants.periodLockDays,
   version: tenants.version,
 };
 
@@ -136,16 +137,16 @@ export function registerTenancy(root: FastifyInstance, db: Database): void {
     },
     async (request) => {
       const auth = requireAuth(request);
-      const { cashRoundingStep, version } = request.body;
+      const { version, ...change } = request.body;
       return withTenant(db, auth.tenantId, async (tx) => {
         const own = eq(tenants.id, auth.tenantId);
         const [before] = await tx.select(company).from(tenants).where(own).for('no key update');
         if (!before) throw new AppError('not_found', 'Company not found');
         assertVersion(before, version);
-        assertDecimals(cashRoundingStep, before.decimals);
+        if (change.cashRoundingStep) assertDecimals(change.cashRoundingStep, before.decimals);
         const [after] = await tx
           .update(tenants)
-          .set({ cashRoundingStep, version: version + 1 })
+          .set({ ...change, version: version + 1 })
           .where(own)
           .returning(company);
         if (!after) throw new Error('The company settings were not updated');
@@ -153,8 +154,8 @@ export function registerTenancy(root: FastifyInstance, db: Database): void {
           action: 'update',
           entity: 'tenants',
           entityId: auth.tenantId,
-          before: { cashRoundingStep: before.cashRoundingStep },
-          after: { cashRoundingStep },
+          before: Object.fromEntries(Object.entries(before).filter(([name]) => name in change)),
+          after: change,
         });
         return after;
       });

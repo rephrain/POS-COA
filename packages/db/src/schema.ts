@@ -125,6 +125,18 @@ export const periods = pgTable('periods', {
   startsOn: date('starts_on').notNull(),
   endsOn: date('ends_on').notNull(),
   status: text({ enum: ['open', 'closed'] }).notNull().default('open'),
+  reopenedOn: date('reopened_on'),
+});
+
+export const alerts = pgTable('alerts', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').notNull(),
+  kind: text({ enum: ['mismatch', 'job_failed', 'reorder'] }).notNull(),
+  subject: text().notNull(),
+  message: text().notNull(),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
 });
 
 /** The columns every document has. */

@@ -112,6 +112,15 @@ export async function assertUnpaid(tx: Transaction, id: string): Promise<void> {
   }
 }
 
+/** What is due on all settlements and not paid yet. */
+export async function unpaidTax(tx: Transaction): Promise<string> {
+  const { rows } = await tx.execute<{ amount: string }>(sql`
+    SELECT (coalesce((SELECT sum(due) FROM tax_settlements WHERE status = 'posted' AND reverses_id IS NULL), 0)
+      - coalesce((SELECT sum(amount) FROM money_entries
+          WHERE tax_settlement_id IS NOT NULL AND status = 'posted' AND reverses_id IS NULL), 0))::text AS amount`);
+  return rows[0]?.amount ?? '0';
+}
+
 /** Everything on the books up to a day that was not settled yet, whenever it was entered. */
 async function findNext(tx: Transaction, auth: Auth, to: string): Promise<NextSettlement> {
   const { today, goLiveDate } = await loadTenantSettings(tx, auth.tenantId);

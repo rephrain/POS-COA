@@ -17,7 +17,7 @@ import type { Auth } from '../../app.ts';
 import { writeAudit } from '../../audit.ts';
 import { AppError } from '../../errors.ts';
 import { runOnce } from '../../idempotency.ts';
-import { loadTenantSettings } from '../tenancy/settings.ts';
+import { loadTenantSettings, type Settings } from '../tenancy/settings.ts';
 import { createPosted, holdPosted, listPosted, undoPosted, type PostedKind } from './posted-documents.ts';
 import { unclosedBalances } from './posting/queries.ts';
 
@@ -130,6 +130,29 @@ async function undo(tx: Transaction, auth: Auth, id: string, reason: string): Pr
   const reversal = await undoPosted(tx, auth, CLOSE, original, reason);
   await setStatus(tx, [december.id], 'closed');
   return reversal;
+}
+
+/**
+ * Closes the years whose months are all closed and whose days of grace are over. A year that
+ * somebody opened again is left to people, and so are the years after it.
+ */
+export async function closeFinishedYears(
+  tx: Transaction,
+  auth: Auth,
+  { today, periodLockDays }: Pick<Settings, 'today' | 'periodLockDays'>,
+): Promise<void> {
+  if (periodLockDays === null) return;
+  await holdPeriods(tx, auth.tenantId);
+  const { rows } = await tx.execute<{ year: number }>(sql`
+    SELECT extract(year FROM p.ends_on)::int AS year FROM periods p
+    WHERE to_char(p.ends_on, 'MM-DD') = '12-31' AND p.ends_on + ${periodLockDays}::int < ${today}::date
+      AND NOT EXISTS (SELECT FROM periods o WHERE o.starts_on <= p.ends_on AND o.status = 'open')
+      AND NOT EXISTS (SELECT FROM year_closes c WHERE c.year >= extract(year FROM p.ends_on))
+    ORDER BY p.ends_on`);
+  for (const { year } of rows) {
+    if ((await unclosedBalances(tx, `${year - 1}-12-31`)).length > 0) return;
+    await close(tx, auth, year);
+  }
 }
 
 async function loadOne(tx: Transaction, id: string) {

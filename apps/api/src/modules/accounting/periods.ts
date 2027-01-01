@@ -15,6 +15,7 @@ import { idParams, requireAuth } from '../../access.ts';
 import { writeAudit } from '../../audit.ts';
 import { AppError, assertVersion, onDuplicate } from '../../errors.ts';
 import { toPage } from '../../list.ts';
+import { loadTenantSettings } from '../tenancy/settings.ts';
 import { assertNotInClosedYear, holdPeriods } from './year-closes.ts';
 
 const querySchema = listQuerySchema
@@ -108,9 +109,10 @@ export function registerPeriods(root: FastifyInstance, db: Database): void {
         if (!before) throw new AppError('not_found', 'Period not found');
         assertVersion(before, version);
         if (status === 'open') await assertNotInClosedYear(tx, before.startsOn);
+        const { today } = await loadTenantSettings(tx, auth.tenantId);
         const [after] = await tx
           .update(periods)
-          .set({ status, version: version + 1 })
+          .set({ status, version: version + 1, ...(status === 'open' && { reopenedOn: today }) })
           .where(target)
           .returning();
         if (!after) throw new Error('Period was not updated');

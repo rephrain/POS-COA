@@ -1,5 +1,5 @@
 import { withTenant, type Transaction } from '@pos/db';
-import { memberships, tenants, users, userTokens } from '@pos/db/platform';
+import { memberships, SYSTEM_USER_ID, tenants, users, userTokens } from '@pos/db/platform';
 import {
   acceptInvitationSchema,
   API_PREFIX,
@@ -12,7 +12,7 @@ import {
   pageQuerySchema,
   updateMemberSchema,
 } from '@pos/shared';
-import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { z } from 'zod';
@@ -31,6 +31,9 @@ const page = ({ cursor, q }: z.infer<typeof pageQuerySchema>) =>
     cursor ? gt(users.email, cursor) : undefined,
     q ? sql`position(${q.toLowerCase()} in ${users.email}) > 0` : undefined,
   );
+
+/** Not the app itself, which has the work that it does on its own. */
+const isPerson = ne(memberships.userId, SYSTEM_USER_ID);
 
 export function registerUsers(
   root: FastifyInstance,
@@ -64,7 +67,7 @@ export function registerUsers(
         .select(memberColumns)
         .from(memberships)
         .innerJoin(users, eq(users.id, memberships.userId))
-        .where(and(eq(memberships.tenantId, tenantId), page(request.query)))
+        .where(and(eq(memberships.tenantId, tenantId), isPerson, page(request.query)))
         .orderBy(asc(users.email))
         .limit(limit + 1);
       return toPage(rows, limit, ({ email }) => email);
@@ -90,6 +93,7 @@ export function registerUsers(
         const target = and(
           eq(memberships.tenantId, auth.tenantId),
           eq(memberships.userId, request.params.id),
+          isPerson,
         );
         const [before] = await tx.select().from(memberships).where(target);
         if (!before) throw new AppError('not_found', 'User not found');

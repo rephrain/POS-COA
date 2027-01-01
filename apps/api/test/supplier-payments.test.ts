@@ -17,7 +17,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Auth } from '../src/app.ts';
 import { createAccountingSetup } from '../src/modules/accounting/template.ts';
 import { moveStock } from '../src/modules/inventory/stock.ts';
-import { checkReports, createApp } from './helpers.ts';
+import { checkBooks, checkReports, createApp } from './helpers.ts';
 
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
 let app: Awaited<ReturnType<typeof createApp>>;
@@ -599,6 +599,7 @@ test('reports split a bill and its return by tax code and supplier', async () =>
   expect(purchases).toHaveLength(2);
   expect(purchases).toEqual(expect.arrayContaining([['7000', '770'], ['1500', '0']]));
   await checkReports((path) => send('GET', path), [day]);
+  await checkBooks(database.db, auth.tenantId);
 });
 
 test('random purchases: AP equals open bills less credits, whatever happens', async () => {
@@ -680,6 +681,7 @@ test('random purchases: AP equals open bills less credits, whatever happens', as
         if ((await unbilled()).length === 0) expect((await change('GRNI')).toFixed()).toBe('0');
       }
       await checkReports((path) => send('GET', path), [await today()]);
+      await checkBooks(database.db, auth.tenantId);
     }),
     { numRuns: 15 },
   );

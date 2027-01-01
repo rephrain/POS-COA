@@ -289,6 +289,16 @@ export async function stockOf(
   return new Map(rows.map(({ itemId, quantity }) => [itemId, quantity]));
 }
 
+/** How many balances differ from the movements that made them. */
+export async function differingBalances(tx: Transaction): Promise<number> {
+  const { rows } = await tx.execute<{ count: number }>(sql`
+    SELECT count(*)::int AS count FROM stock_balances b
+    FULL JOIN (SELECT item_id, warehouse_id, sum(qty) AS qty, sum(value) AS value
+               FROM stock_movements GROUP BY item_id, warehouse_id) m USING (item_id, warehouse_id)
+    WHERE coalesce(b.quantity, 0) <> coalesce(m.qty, 0) OR coalesce(b.total_value, 0) <> coalesce(m.value, 0)`);
+  return rows[0]?.count ?? 0;
+}
+
 /** The names of the items, for messages. Throws unless all of them are kept in stock. */
 export async function stockItemNames(
   tx: Transaction,

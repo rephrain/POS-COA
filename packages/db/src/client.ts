@@ -15,11 +15,16 @@ export function withTenant<T>(
   db: Database,
   tenantId: string,
   work: (tx: Transaction) => Promise<T>,
+  /** `snapshot`: every statement sees the same moment. A concurrent change can make it fail. */
+  { snapshot = false } = {},
 ): Promise<T> {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenantId}, true)`);
-    return work(tx);
-  });
+  return db.transaction(
+    async (tx) => {
+      await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenantId}, true)`);
+      return work(tx);
+    },
+    snapshot ? { isolationLevel: 'repeatable read' } : undefined,
+  );
 }
 
 /** Throws if the connected role could get around Row-Level Security. Call before serving requests. */

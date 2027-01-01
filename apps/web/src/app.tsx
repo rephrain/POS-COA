@@ -1,6 +1,7 @@
 import { can } from '@pos/shared';
 import { useState } from 'react';
 import { Link, Outlet, Route, Routes } from 'react-router';
+import { Alerts } from './alerts.tsx';
 import { Accounts, PaymentMethods, TaxCodes } from './accounting-setup.tsx';
 import { Items, UnitsAndCategories, Warehouses } from './catalog.tsx';
 import { Journals, MoneyEntries, Periods } from './entries.tsx';
@@ -44,6 +45,7 @@ function Layout() {
         <Link to="/items">Items</Link>
         {can(tenant.role, 'view_operations') && (
           <>
+            <Link to="/alerts">Alerts</Link>
             <Link to="/shifts">Shifts</Link>
             <Link to="/stock">Stock</Link>
             <Link to="/customers">Customers</Link>
@@ -131,6 +133,7 @@ export function App() {
         <Route path="sales-returns" element={<SalesReturns />} />
         <Route path="invoices" element={<Invoices />} />
         <Route path="customer-receipts" element={<CustomerReceipts />} />
+        <Route path="alerts" element={<Alerts />} />
         <Route path="shifts" element={<Shifts />} />
         <Route path="items" element={<Items />} />
         <Route path="stock" element={<StockList />} />

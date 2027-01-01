@@ -1,4 +1,4 @@
-import type { Database } from '@pos/db';
+import { withTenant, type Database } from '@pos/db';
 import { memberships, users } from '@pos/db/platform';
 import { createTenant } from '@pos/db/testing';
 import { Decimal, type BalanceSheet, type ReportTable, type Role } from '@pos/shared';
@@ -7,6 +7,8 @@ import { expect } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import type { Mailer } from '../src/mail.ts';
 import { hashPassword } from '../src/modules/identity/password.ts';
+import { findMismatches } from '../src/modules/reporting/reconciliation.ts';
+import { loadTenantSettings } from '../src/modules/tenancy/settings.ts';
 
 export const SECRET_KEY = Buffer.alloc(32, 7);
 export const PASSWORD = 'correct horse battery';
@@ -23,6 +25,20 @@ export async function createUser(db: Database, role: Role = 'cashier') {
   await db.update(users).set({ passwordHash }).where(eq(users.id, userId));
   await db.update(memberships).set({ role }).where(eq(memberships.userId, userId));
   return { tenantId, userId, email: `${userId}@example.com` };
+}
+
+/** What the nightly check finds now. */
+export const mismatches = (db: Database, tenantId: string) =>
+  withTenant(
+    db,
+    tenantId,
+    async (tx) => findMismatches(tx, (await loadTenantSettings(tx, tenantId)).decimals),
+    { snapshot: true },
+  );
+
+/** The nightly check finds nothing wrong with documents that were entered as people do. */
+export async function checkBooks(db: Database, tenantId: string, without: string[] = []): Promise<void> {
+  expect((await mismatches(db, tenantId)).filter(({ subject }) => !without.includes(subject))).toEqual([]);
 }
 
 /** Every report that adds up documents agrees with the ledger, on each day and over all of them. */

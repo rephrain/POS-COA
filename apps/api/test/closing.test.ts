@@ -12,7 +12,7 @@ import * as fc from 'fast-check';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Auth } from '../src/app.ts';
 import { createAccountingSetup } from '../src/modules/accounting/template.ts';
-import { checkReports, createApp } from './helpers.ts';
+import { checkBooks, checkReports, createApp } from './helpers.ts';
 
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
 let app: Awaited<ReturnType<typeof createApp>>;
@@ -246,6 +246,7 @@ test('the accountant’s month, through the real documents', async () => {
     COGS: '1200000', SHRINKAGE: '-10000', OPEX: '222000', FEES: '3885',
   });
   await checkReports(get, [first, today]);
+  await checkBooks(database.db, auth.tenantId);
   const { rows } = await ok<{ rows: { cells: (string | null)[] }[] }>(get(`reports/cash-flow?from=${today}&to=${today}`));
   expect(rows.find(({ cells }) => cells[0] === 'Tax')?.cells[1]).toBe('-88000.0000');
 });
@@ -382,6 +383,7 @@ test('a closed year still shows its results, and its result moves to retained ea
   const later = await sheet(`${year + 1}-12-31`);
   expect([later.currentYearEarnings, later.earlierEarnings].map(plain)).toEqual(['7', '0']);
   await checkReports(get, [`${year}-12-31`]);
+  await checkBooks(database.db, auth.tenantId);
   expect((await ok<{ items: YearClose[] }>(get('year-closes'))).items).toHaveLength(1);
 });
 
@@ -497,6 +499,7 @@ test('opening invoices and bills are collected and paid like any other, and are 
   });
   expect(await ledger()).toEqual({ AR: '500', BANK: '-300', OPENING: '-200' });
   await checkReports(get, [goLive, today]);
+  await checkBooks(database.db, auth.tenantId);
 
   // They are not among the sales and bills, and cannot be undone or returned there.
   for (const path of ['sales', 'supplier-bills']) expect((await ok<{ items: object[] }>(get(path))).items).toEqual([]);
@@ -518,6 +521,7 @@ test('opening invoices and bills are collected and paid like any other, and are 
   expect(await ledger()).toEqual({});
   expect(await openInvoices()).toEqual([]);
   await checkReports(get, [goLive, today]);
+  await checkBooks(database.db, auth.tenantId);
   // Openings that were undone do not hold the date, also not for a later one.
   for (const date of [`${year}-06-10`, `${year}-06-20`]) await ok(setGoLive(date));
   for (const path of ['opening-invoices', 'opening-bills']) expect((await ok<{ items: object[] }>(get(path))).items).toHaveLength(2);
@@ -709,6 +713,7 @@ test('random years: tax and results add up, whatever is settled, paid, closed an
         const { items: now } = await ok<{ items: TaxSettlement[] }>(get('tax-settlements?limit=100'));
         const due = now.filter((tax) => tax.status === 'posted' && !tax.reversesId).reduce((sum, tax) => sum.plus(tax.due).minus(tax.paid), new Decimal(0));
         expect(new Decimal((await ledger()).TAX_DUE ?? 0).negated().plus(0).toFixed()).toBe(due.toFixed());
+        await checkBooks(database.db, auth.tenantId);
       }
       for (const which of [year - 1, year]) expect(Number(await profit(which))).toBe(earned.get(which) ?? 0);
       const { totalEquity } = await sheet(`${year}-12-31`);
