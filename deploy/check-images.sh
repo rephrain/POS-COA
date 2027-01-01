@@ -14,7 +14,8 @@ for image in "${POS_IMAGE:-pos-coa:local}" "${POS_DB_IMAGE:-pos-db:check}" "$tun
   # As a file, so the scanner does not get control of Docker.
   docker save --output "$WORK/image.tar" "$image"
   echo "== $image"
-  docker run --rm -v "$WORK:/work" "$SCANNER" image --quiet --cache-dir /work/cache --input /work/image.tar \
+  # As this user, who could not remove the files of another one afterwards.
+  docker run --rm --user "$(id -u):$(id -g)" -v "$WORK:/work" "$SCANNER" image --quiet --cache-dir /work/cache --input /work/image.tar \
     --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 || failed=1
 done
 [ -z "$failed" ] || { echo 'Update these. Most often a newer base image or package is enough.' >&2; exit 1; }

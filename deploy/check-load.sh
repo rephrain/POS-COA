@@ -36,7 +36,10 @@ docker build --quiet --tag "$POS_DB_IMAGE" backup >/dev/null
 stack up --detach --wait --no-build db app worker >/dev/null 2>&1
 
 failed=
-docker run --rm --init --network "${PROJECT}_data" --volume "$SECRETS_DIR:/secrets:ro" \
+# The files one by one, because the folder is closed to the user in the container.
+docker run --rm --init --network "${PROJECT}_data" \
+  --volume "$SECRETS_DIR/db_app_password:/secrets/db_app_password:ro" \
+  --volume "$SECRETS_DIR/postgres_password:/secrets/postgres_password:ro" \
   --env APP_URL=http://app:3000 --env DATABASE_URL=postgres://pos_app@db:5432/pos \
   --env DATABASE_PASSWORD_FILE=/secrets/db_app_password --env SUPERUSER_PASSWORD_FILE=/secrets/postgres_password \
   --env DAYS --env COMPANIES --env SECONDS --env PAUSE "$POS_IMAGE" node apps/api/test/load.ts || failed=1
