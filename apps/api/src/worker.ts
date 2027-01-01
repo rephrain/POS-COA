@@ -1,9 +1,8 @@
-import { assertRestrictedRole, createDatabase } from '@pos/db';
-import { required } from './env.ts';
+import { assertRestrictedRole, createDatabase, databaseUrl, required } from '@pos/db';
 import { startWorker } from './jobs/start.ts';
 import { smtpMailer } from './mail.ts';
 
-const connectionString = required('DATABASE_URL');
+const connectionString = databaseUrl('DATABASE_URL');
 const log = (level: 'info' | 'error', message: string, details: object = {}) => {
   console[level](JSON.stringify({ level, time: new Date().toISOString(), message, ...details }));
 };

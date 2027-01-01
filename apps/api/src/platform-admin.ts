@@ -1,6 +1,5 @@
 // Run on the server: node apps/api/src/platform-admin.ts grant|revoke email
-import { createDatabase } from '@pos/db';
-import { required } from './env.ts';
+import { createDatabase, databaseUrl } from '@pos/db';
 import { setPlatformAdmin } from './modules/identity/platform-admin.ts';
 
 const [action, email] = process.argv.slice(2);
@@ -8,7 +7,7 @@ if ((action !== 'grant' && action !== 'revoke') || !email) {
   console.error('Usage: platform-admin.ts grant|revoke email');
   process.exit(1);
 }
-const { db, pool } = createDatabase(required('DATABASE_URL'));
+const { db, pool } = createDatabase(databaseUrl('DATABASE_URL'));
 try {
   const changed = await setPlatformAdmin(db, email, action === 'grant');
   const state = action === 'grant' ? 'is a platform administrator' : 'is not a platform administrator';

@@ -3,6 +3,10 @@
 # pos_owner runs migrations and owns the tables. pos_app serves requests and cannot bypass RLS.
 set -eu
 
+# From files in production.
+: "${DB_OWNER_PASSWORD:=$(cat "$DB_OWNER_PASSWORD_FILE")}"
+: "${DB_APP_PASSWORD:=$(cat "$DB_APP_PASSWORD_FILE")}"
+
 psql --set ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
   --set owner_password="$DB_OWNER_PASSWORD" \
   --set app_password="$DB_APP_PASSWORD" \

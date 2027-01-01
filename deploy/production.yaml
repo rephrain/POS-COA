@@ -1,0 +1,133 @@
+# Production stack. No service publishes a port: people reach the app only through the tunnel.
+# How to start it is in README.md.
+name: pos
+
+x-service: &service
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  # Otherwise logs grow until the disk is full.
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+x-app: &app
+  <<: *service
+  image: ${POS_IMAGE:-pos:production}
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+
+x-app-env: &app-env
+  DATABASE_URL: postgres://pos_app@db:5432/pos
+  DATABASE_PASSWORD_FILE: /run/secrets/db_app_password
+  PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL, such as https://pos.example.com}
+  MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM, such as POS <no-reply@example.com>}
+  SMTP_URL_FILE: /run/secrets/smtp_url
+
+services:
+  db:
+    <<: *service
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: pos
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      DB_OWNER_PASSWORD_FILE: /run/secrets/db_owner_password
+      DB_APP_PASSWORD_FILE: /run/secrets/db_app_password
+    secrets: [postgres_password, db_owner_password, db_app_password]
+    # Never add ports here.
+    networks: [data]
+    volumes:
+      - db:/var/lib/postgresql
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    # Time to write everything to disk before it is stopped.
+    stop_grace_period: 2m
+    healthcheck:
+      # TCP, because the first-run setup server listens only on the socket.
+      test: pg_isready -h 127.0.0.1 -U pos_app -d pos
+      interval: 10s
+      start_period: 60s
+      start_interval: 2s
+
+  migrate:
+    <<: *app
+    restart: "no"
+    command: node packages/db/src/migrate-cli.ts
+    environment:
+      MIGRATION_DATABASE_URL: postgres://pos_owner@db:5432/pos
+      MIGRATION_DATABASE_PASSWORD_FILE: /run/secrets/db_owner_password
+    secrets: [db_owner_password]
+    networks: [data]
+    depends_on:
+      db: { condition: service_healthy }
+
+  app:
+    <<: *app
+    environment:
+      <<: *app-env
+      APP_SECRET_KEY_FILE: /run/secrets/app_secret_key
+      # The tunnel has a private address in the network below. It passes on the address of visitors.
+      TRUST_PROXY: uniquelocal
+    secrets: [db_app_password, app_secret_key, smtp_url]
+    networks: [data, web]
+    volumes:
+      # Downloads of all data of a company are written here first.
+      - tmp:/tmp
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: wget -qO- http://127.0.0.1:3000/api/v1/health
+      interval: 15s
+      start_period: 30s
+      start_interval: 1s
+
+  worker:
+    <<: *app
+    command: node apps/api/src/worker.ts
+    environment: *app-env
+    secrets: [db_app_password, smtp_url]
+    # It sends email, so it needs the internet, but nothing has to reach it.
+    networks: [data, mail]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Connects out to Cloudflare, so the server needs no open port. It cannot reach the database.
+  tunnel:
+    <<: *service
+    image: cloudflare/cloudflared:2026.12.2
+    command: tunnel --no-autoupdate --metrics 127.0.0.1:2000 run
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      TUNNEL_TOKEN_FILE: /run/secrets/tunnel_token
+    secrets: [tunnel_token]
+    networks: [web]
+    depends_on:
+      app: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, cloudflared, tunnel, --metrics, "127.0.0.1:2000", ready]
+      interval: 30s
+      start_period: 60s
+      start_interval: 2s
+
+networks:
+  # Without a way out to the internet.
+  data:
+    internal: true
+  web:
+  mail:
+
+volumes:
+  db:
+  tmp:
+
+# Each service gets only the ones it needs. Made by make-secrets.sh, outside the repository.
+secrets:
+  postgres_password: { file: "${SECRETS_DIR:?Set SECRETS_DIR to the folder with the secrets}/postgres_password" }
+  db_owner_password: { file: "${SECRETS_DIR}/db_owner_password" }
+  db_app_password: { file: "${SECRETS_DIR}/db_app_password" }
+  app_secret_key: { file: "${SECRETS_DIR}/app_secret_key" }
+  smtp_url: { file: "${SECRETS_DIR}/smtp_url" }
+  tunnel_token: { file: "${SECRETS_DIR}/tunnel_token" }

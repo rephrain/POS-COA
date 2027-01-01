@@ -60,7 +60,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 ## Phase 7: Release
 
 - [x] T35 Platform admin: suspend, export, delete
-- [ ] T36 Production Compose, tunnel, secrets
+- [x] T36 Production Compose, tunnel, secrets
 - [ ] T37 Backup, WAL archiving, restore
 - [ ] T38 Monitoring, load and security tests
 - [ ] T39 User guide, runbook, pilot tenant
@@ -280,3 +280,12 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T35, for T36**: give the app container a writable `/tmp`, and a proxy timeout that suits a large download.
 - **T35, for T37**: a deleted company is still in the backups until those expire. Decide how long they are kept, and delete the company again after restoring an older backup; `platform_log` in the newer database tells which.
 - **T35, open**: ask the tax adviser how long the operator itself must keep the books of a company that leaves. Indonesian tax law asks the company to keep them for 10 years, so the email tells the owners to keep the file.
+- **T36**: `deploy/production.yaml` is separate from the local `compose.yaml` and has its own project name, `pos`. No service publishes a port. The database is only in the network `data`, which has no way out; the tunnel is only in `web`.
+- **T36**: `deploy/check-production.sh` runs in CI. It starts the stack with throwaway secrets and tries the database from the networks of the tunnel and of email. `production.test.ts` checks the files. Neither starts the tunnel, which needs a real token.
+- **T36**: a secret is a file named by `<NAME>_FILE` (`packages/db/src/settings.ts`), so it is not in `docker inspect`. The files are readable inside the containers; the folder around them keeps others on the server out. Each service gets only its own.
+- **T36**: with `TRUST_PROXY: uniquelocal` the limits on signing in count the last address in `X-Forwarded-For` that is not private. Cloudflare adds the real visitor there. Only safe while the app has no port. Turn off Cloudflare's Remove visitor IP headers.
+- **T36**: the app stops if `PUBLIC_URL` is not https, unless `INSECURE_COOKIES` is set.
+- **T36**: Cloudflare gives up when an answer takes too long to start, about 100 seconds. A download of 400,000 rows took 1 second and a deletion 9.
+- **T36, for T37**: back up before `migrate` in every update. The superuser password is in `postgres_password`. Back up the folder with secrets separately from the database. The network `data` has no internet, so an off-site copy needs another one.
+- **T36, for T38**: security headers such as HSTS and a content policy are not set yet. Limits on memory are not set either.
+- **T36, open**: the architecture builds the image in CI. Now the server builds it, because publishing it needs a registry that was not chosen. `POS_IMAGE` can name a published one.

@@ -49,6 +49,12 @@ interface Options {
   publicUrl: string;
   /** Directory of the built web app. Omit to serve only the API. */
   webRoot?: string;
+  /**
+   * Addresses of the proxy in front of the app, such as `uniquelocal`. The limits on signing in
+   * then count visitors by the address it reports. Never set this if people can reach the app
+   * without the proxy, because they could invent an address.
+   */
+  trustProxy?: string;
   logger?: boolean;
 }
 
@@ -59,9 +65,10 @@ export async function buildApp({
   mailer,
   publicUrl,
   webRoot,
+  trustProxy,
   logger = false,
 }: Options) {
-  const app = fastify({ logger }).withTypeProvider<ZodTypeProvider>();
+  const app = fastify({ logger, trustProxy: trustProxy ?? false }).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   app.decorateRequest('auth', null);
