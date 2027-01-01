@@ -80,7 +80,8 @@ test('drafts a return of a sale, at the own register, with damaged goods', async
     method: 'POST', path: '/sales-returns',
     body: { saleId: sale, shiftId: mine, refundMethodId: qris, note: 'pecah', lines: [{ saleLineId: kopi, qty: '2', restock: false }] },
   }]);
-  expect(screen.queryByLabelText('Return of Kopi')).toBeNull();
+  // The form closes through the address, which the router renders a moment after the message.
+  await waitFor(() => { expect(screen.queryByLabelText('Return of Kopi')).toBeNull(); });
 });
 
 test('does not ask how to refund a sale that was paid in one way', async () => {

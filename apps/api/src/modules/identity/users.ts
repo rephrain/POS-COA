@@ -21,7 +21,7 @@ import { writeAudit } from '../../audit.ts';
 import { AppError, assertVersion } from '../../errors.ts';
 import { toPage } from '../../list.ts';
 import { activateUser } from './password.ts';
-import { RateLimiter } from './rate-limit.ts';
+import { RateLimiter, visitor } from './rate-limit.ts';
 import type { IdentityOptions } from './routes.ts';
 import { findToken, issueToken, useToken } from './tokens.ts';
 
@@ -273,7 +273,7 @@ export function registerUsers(
       schema: { body: lookUpInvitationSchema, response: { 200: invitationDetailsSchema } },
     },
     async (request) => {
-      linksPerAddress.hit(request.ip);
+      linksPerAddress.hit(visitor(request));
       const invitation = await findToken(db, request.body.token, 'invitation');
       const [details] = await db
         .select({ company: tenants.name, email: users.email, status: users.status })
@@ -291,7 +291,7 @@ export function registerUsers(
     `${API_PREFIX}/invitations/accept`,
     { config: { access: 'public' }, schema: { body: acceptInvitationSchema } },
     async (request, reply) => {
-      linksPerAddress.hit(request.ip);
+      linksPerAddress.hit(visitor(request));
       const { token, password } = request.body;
       // Read first, because the audit entry needs the tenant set for the whole transaction.
       const { tenantId } = await findToken(db, token, 'invitation');

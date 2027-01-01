@@ -1,6 +1,6 @@
 import fastifyStatic from '@fastify/static';
 import swagger from '@fastify/swagger';
-import type { Database } from '@pos/db';
+import { isReadOnlyError, isTextError, type Database } from '@pos/db';
 import { API_PREFIX, healthSchema, type ApiError, type Role } from '@pos/shared';
 import { sql } from 'drizzle-orm';
 import fastify, { type FastifyError } from 'fastify';
@@ -11,8 +11,10 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
-import { registerAccess } from './access.ts';
+import { registerAccess, suspendedError } from './access.ts';
+import { Downloads } from './downloads.ts';
 import { AppError } from './errors.ts';
+import { registerHeaders } from './headers.ts';
 import { registerAccounting } from './modules/accounting/routes.ts';
 import { registerCatalog } from './modules/catalog/routes.ts';
 import { registerInventory } from './modules/inventory/routes.ts';
@@ -21,6 +23,7 @@ import type { Session } from './modules/identity/sessions.ts';
 import { registerPurchasing } from './modules/purchasing/routes.ts';
 import { registerReporting } from './modules/reporting/routes.ts';
 import { registerSales } from './modules/sales/routes.ts';
+import { registerPlatform } from './modules/tenancy/platform.ts';
 import { registerTenancy } from './modules/tenancy/routes.ts';
 
 export interface Auth {
@@ -48,6 +51,12 @@ interface Options {
   publicUrl: string;
   /** Directory of the built web app. Omit to serve only the API. */
   webRoot?: string;
+  /**
+   * Addresses of the proxy in front of the app, such as `uniquelocal`. The limits on signing in
+   * then count visitors by the address it reports. Never set this if people can reach the app
+   * without the proxy, because they could invent an address.
+   */
+  trustProxy?: string;
   logger?: boolean;
 }
 
@@ -58,16 +67,21 @@ export async function buildApp({
   mailer,
   publicUrl,
   webRoot,
+  trustProxy,
   logger = false,
 }: Options) {
-  const app = fastify({ logger }).withTypeProvider<ZodTypeProvider>();
+  const app = fastify({ logger, trustProxy: trustProxy ?? false }).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   app.decorateRequest('auth', null);
   app.decorateRequest('session', null);
+  registerHeaders(app, { https: secureCookies });
   registerAccess(app);
 
-  app.setErrorHandler<FastifyError | AppError>((error, request, reply) => {
+  app.setErrorHandler<FastifyError | AppError>((cause, request, reply) => {
+    const error = isReadOnlyError(cause)
+      ? suspendedError()
+      : isTextError(cause) ? new AppError('validation', 'The text has a character that cannot be stored') : cause;
     if (error instanceof AppError) {
       const { status, code, message, details } = error;
       return reply.status(status).send({ code, message, details } satisfies ApiError);
@@ -115,13 +129,15 @@ export async function buildApp({
     },
   );
 
+  const downloads = new Downloads();
   registerAccounting(app, db);
   registerCatalog(app, db);
   registerInventory(app, db);
   registerPurchasing(app, db);
   registerSales(app, db);
-  registerReporting(app, db);
+  registerReporting(app, db, downloads);
   registerTenancy(app, db);
+  registerPlatform(app, { db, mailer, publicUrl, downloads });
   await registerIdentity(app, { db, secretKey, secureCookies, mailer, publicUrl });
 
   return app;

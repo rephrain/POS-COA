@@ -17,7 +17,7 @@ import { AppError } from '../../errors.ts';
 import type { Mailer } from '../../mail.ts';
 import { registerPasswordReset } from './password-reset.ts';
 import { verifyPassword } from './password.ts';
-import { RateLimiter } from './rate-limit.ts';
+import { RateLimiter, visitor } from './rate-limit.ts';
 import { hashRecoveryCode, newRecoveryCodes } from './recovery.ts';
 import {
   createSession,
@@ -114,8 +114,8 @@ export async function registerIdentity(
     },
     async (request, reply) => {
       const { email, password } = request.body;
-      const account = `${request.ip} ${email}`;
-      loginPerAddress.hit(request.ip);
+      const account = `${visitor(request)} ${email}`;
+      loginPerAddress.hit(visitor(request));
       loginPerAccount.hit(account);
 
       const [user] = await db.select().from(users).where(eq(users.email, email));

@@ -13,7 +13,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { AppError } from '../../errors.ts';
 import { provisionTenant } from '../tenancy/provision.ts';
 import { activateUser } from './password.ts';
-import { RateLimiter } from './rate-limit.ts';
+import { RateLimiter, visitor } from './rate-limit.ts';
 import type { IdentityOptions } from './routes.ts';
 import { findToken, issueToken, useToken } from './tokens.ts';
 
@@ -54,8 +54,8 @@ export function registerSignup(
     { config: { access: 'public' }, schema: { body: requestSignupSchema } },
     (request, reply) => {
       const { email } = request.body;
-      perAddress.hit(request.ip);
-      perAccount.hit(`${request.ip} ${email}`);
+      perAddress.hit(visitor(request));
+      perAccount.hit(`${visitor(request)} ${email}`);
       // Not awaited: neither the answer nor its timing may reveal whether the account exists.
       sendLink(email).catch((error: unknown) => {
         request.log.error(error, 'Signup email failed');
@@ -71,7 +71,7 @@ export function registerSignup(
       schema: { body: lookUpSignupSchema, response: { 200: signupDetailsSchema } },
     },
     async (request) => {
-      perAddress.hit(request.ip);
+      perAddress.hit(visitor(request));
       const { userId } = await findToken(db, request.body.token, 'signup');
       const [user] = await db.select().from(users).where(eq(users.id, userId));
       if (!user) throw new Error('Signup has no user');
@@ -84,7 +84,7 @@ export function registerSignup(
     `${API_PREFIX}/signup/complete`,
     { config: { access: 'public' }, schema: { body: completeSignupSchema } },
     async (request, reply) => {
-      perAddress.hit(request.ip);
+      perAddress.hit(visitor(request));
       const { token, password, company } = request.body;
       const { rows } = await db.execute<{ id: string }>(sql`SELECT uuidv7() AS id`);
       const tenantId = rows[0]?.id;

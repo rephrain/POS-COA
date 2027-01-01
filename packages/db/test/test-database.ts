@@ -40,6 +40,20 @@ export async function createTestDatabase() {
   };
 }
 
+/** As if everything that was done with this company on the platform happened so many days earlier. */
+export async function passDays(owner: Pool, tenantId: string, days: number): Promise<void> {
+  await owner.query(`
+    BEGIN;
+    ALTER TABLE tenants DISABLE TRIGGER suspended_at;
+    ALTER TABLE platform_log DISABLE TRIGGER append_only;
+    UPDATE tenants SET suspended_at = suspended_at - interval '${days} days',
+      exported_at = exported_at - interval '${days} days' WHERE id = '${tenantId}';
+    UPDATE platform_log SET created_at = created_at - interval '${days} days' WHERE tenant_id = '${tenantId}';
+    ALTER TABLE tenants ENABLE TRIGGER suspended_at;
+    ALTER TABLE platform_log ENABLE TRIGGER append_only;
+    COMMIT`);
+}
+
 /** Creates a tenant with one owner. */
 export async function createTenant(db: Database): Promise<{ tenantId: string; userId: string }> {
   const [tenantId, userId] = [randomUUID(), randomUUID()];

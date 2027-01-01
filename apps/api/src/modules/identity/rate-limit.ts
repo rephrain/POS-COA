@@ -1,4 +1,18 @@
+import { isIPv6 } from 'node:net';
 import { AppError } from '../../errors.ts';
+
+/**
+ * Who a request comes from, for limits. One IPv6 connection has at least 2^64 addresses, the last
+ * four groups, so those count as one. Otherwise a limit per address would stop nobody.
+ */
+export function visitor({ ip }: { ip: string }): string {
+  if (!isIPv6(ip)) return ip;
+  const mapped = /^::ffff:([\d.]+)$/i.exec(ip)?.[1];
+  if (mapped) return mapped;
+  const [start = [], end] = ip.split('::').map((part) => part.split(':').filter(Boolean));
+  const groups = [...start, ...Array<string>(end ? Math.max(0, 8 - start.length - end.length) : 0).fill('0'), ...(end ?? [])];
+  return `${groups.slice(0, 4).map((group) => Number.parseInt(group, 16).toString(16)).join(':')}::/64`;
+}
 
 /**
  * Counts attempts per key in a fixed time window. Kept in memory because one app process

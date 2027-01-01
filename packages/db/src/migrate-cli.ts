@@ -1,8 +1,8 @@
 import { installJobs } from './jobs.ts';
 import { migrate } from './migrate.ts';
+import { databaseUrl } from './settings.ts';
 
-const url = process.env['MIGRATION_DATABASE_URL'];
-if (!url) throw new Error('MIGRATION_DATABASE_URL is required');
+const url = databaseUrl('MIGRATION_DATABASE_URL');
 
 const applied = await migrate(url);
 await installJobs(url);

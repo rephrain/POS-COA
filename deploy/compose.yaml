@@ -1,4 +1,4 @@
-# Local stack. The production stack is task T36.
+# Local stack. The production stack is production.yaml.
 name: pos-coa
 
 x-app: &app

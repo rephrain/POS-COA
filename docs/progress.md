@@ -59,10 +59,10 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 ## Phase 7: Release
 
-- [ ] T35 Platform admin: suspend, export, delete
-- [ ] T36 Production Compose, tunnel, secrets
-- [ ] T37 Backup, WAL archiving, restore
-- [ ] T38 Monitoring, load and security tests
+- [x] T35 Platform admin: suspend, export, delete
+- [x] T36 Production Compose, tunnel, secrets
+- [x] T37 Backup, WAL archiving, restore
+- [x] T38 Monitoring, load and security tests
 - [ ] T39 User guide, runbook, pilot tenant
 
 ## Notes
@@ -270,3 +270,52 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T34, T09 not changed**: invitations, signup and password links are still sent directly. In the queue, those secret links would be stored readable in the database, and people see at once when sending fails.
 - **T34, T28 not added**: Clearing is not checked, because manual entries on it are allowed and would raise false alerts.
 - **T34, for T38**: the worker logs one JSON line per job. Watch for `"level":"error"`, and for a worker that logs nothing for a day.
+- **T35, spec changed**: new table `platform_log`; `tenants.suspended_at` and `exported_at`; endpoints `/platform/tenants/{id}/resume` and `/export`; the rules for deleting under Suspended companies in `docs/spec.md`.
+- **T35**: `withTenant` makes the transaction read-only in PostgreSQL while the company is suspended, so new code is covered without doing anything. The access check refuses changes earlier, with the code `suspended`. `platform.test.ts` calls every route of the API. A change that was already running when the company was suspended still finishes.
+- **T35**: administrators may not see business data, so their export action only sends the owners an email. The owner downloads the file under Company settings, also while suspended.
+- **T35**: the download has every table with RLS except `idempotency_keys`, found in the database, so new tables are included. It is written to a temporary file first; the app needs a writable `/tmp` with room for it. An archive over 4 GB is refused.
+- **T35, answers T10 and T11**: `delete_tenant` in migration 0029 deletes everything with the company's `tenant_id` in one statement, also from new tables. It runs as `pos_owner`. The triggers that protect posted records let only that function through (`is_deleting`). **A new trigger that stops deletes must call `is_deleting` too**; `delete-tenant.test.ts` fails if it does not.
+- **T35**: 30 days is `suspension_period()` in migration 0029. `suspended_at` is set by a trigger, so the app cannot make a suspension older.
+- **T35**: make the first administrator with `platform-admin.ts grant`, see `README.md`. The account must exist.
+- **T35, for T36**: give the app container a writable `/tmp`, and a proxy timeout that suits a large download.
+- **T35, for T37**: a deleted company is still in the backups until those expire. Decide how long they are kept, and delete the company again after restoring an older backup; `platform_log` in the newer database tells which.
+- **T35, open**: ask the tax adviser how long the operator itself must keep the books of a company that leaves. Indonesian tax law asks the company to keep them for 10 years, so the email tells the owners to keep the file.
+- **T36**: `deploy/production.yaml` is separate from the local `compose.yaml` and has its own project name, `pos`. No service publishes a port. The database is only in the network `data`, which has no way out; the tunnel is only in `web`.
+- **T36**: `deploy/check-production.sh` runs in CI. It starts the stack with throwaway secrets and tries the database from the networks of the tunnel and of email. `production.test.ts` checks the files. Neither starts the tunnel, which needs a real token.
+- **T36**: a secret is a file named by `<NAME>_FILE` (`packages/db/src/settings.ts`), so it is not in `docker inspect`. The files are readable inside the containers; the folder around them keeps others on the server out. Each service gets only its own.
+- **T36**: with `TRUST_PROXY: uniquelocal` the limits on signing in count the last address in `X-Forwarded-For` that is not private. Cloudflare adds the real visitor there. Only safe while the app has no port. Turn off Cloudflare's Remove visitor IP headers.
+- **T36**: the app stops if `PUBLIC_URL` is not https, unless `INSECURE_COOKIES` is set.
+- **T36**: Cloudflare gives up when an answer takes too long to start, about 100 seconds. A download of 400,000 rows took 1 second and a deletion 9.
+- **T36, for T37**: back up before `migrate` in every update. The superuser password is in `postgres_password`. Back up the folder with secrets separately from the database. The network `data` has no internet, so an off-site copy needs another one.
+- **T36, for T38**: security headers such as HSTS and a content policy are not set yet. Limits on memory are not set either.
+- **T36, open**: the architecture builds the image in CI. Now the server builds it, because publishing it needs a registry that was not chosen. `POS_IMAGE` can name a published one.
+- **T37, spec changed**: new table `backup_runs`, about the whole database and without a `tenant_id`. The app may only read it; the backup service writes it as the superuser.
+- **T37**: pgBackRest keeps two encrypted copies that do not depend on each other: in `BACKUP_DIR`, and in S3 storage elsewhere. The log is sent every 5 minutes, or sooner when 16 MB are full. The `backup` service makes a backup and a dump every night and tests a restore of the off-site copy every month.
+- **T37**: the drill is `deploy/check-backup.sh`, also in CI. It sends the log every 10 seconds instead of 5 minutes, and its off-site storage is a container. With `ROWS=14000000 PATIENCE=500` the database was 1.8 GB and the restore took 8 seconds, on a laptop without a real network in between.
+- **T37**: the log is sent in the background (`archive-async`), so a place that cannot be reached does not hold up the other. This leaves a process behind for a moment, and the database needs `init: true` for that. Without it, PostgreSQL took the end of that process for a crash and restarted.
+- **T37**: while one of the two places cannot be reached, PostgreSQL keeps its log, so the disk fills slowly. The worker reports it after 15 minutes.
+- **T37**: when the database stops, it first tries to send the last of its log, up to six times. `archive-timeout=10` for `archive-push` keeps that to about a minute while a storage does not answer. With the usual 60 seconds, Docker killed the database after 2 minutes.
+- **T37**: the database is now also in the network `offsite`, only to send its log out. No other service than `backup` and `restore` is in it.
+- **T37, answers T35**: backups are kept for 35 days and can go back to the full backup before that, so a deleted company is in them for about 6 weeks. Dumps are kept for 14 days. After restoring an older backup, delete those companies again.
+- **T37**: use `deploy/update.sh` for every update. It makes a backup in both places first and changes nothing if that fails.
+- **T37**: the test of restoring needs as much free room as the database, next to it. So does a restore, which keeps the old files.
+- **T37, for T38**: the worker reports failed and missing backups to platform administrators by email. It cannot do that when the server, the database or the email is down, so something outside the server must watch too. Disk space is not watched yet.
+- **T37, not tested**: a real off-site service, a real server and real email. Do a restore on the real server before release, as `docs/plan.md` asks.
+- **T38, spec changed**: `backup_runs.kind` can also be `disk`. Reports and downloads of one company wait for each other, and are refused with 429 when too many wait.
+- **T38, high, fixed**: downloading the journal of a company with a year of sales used all memory of the app and stopped it for everyone. Long reports are now read in parts and written to a temporary file (`apps/api/src/downloads.ts`). **A report that can list every line needs `whole` in `reporting/routes.ts`, not `toTable`.**
+- **T38, high, fixed**: many large reports at once took all database connections, and sales of other companies took 6 seconds. `CompanyTurns` allows 2 reports per company and 4 in all, and 1 and 3 downloads. Use it for new slow work.
+- **T38, high, fixed**: `@fastify/static` 9 had a path traversal. npm, `gosu` and old Alpine packages in the images had known vulnerabilities; the images no longer have the first two.
+- **T38, medium, fixed**: the limits on signing in counted each IPv6 address. Now a whole /64 counts as one (`visitor`).
+- **T38**: no severe finding is open. Accepted: `cloudflared` has a C library with CVE-2026-146838, without a fix yet, which only matters for the Yiddish locale. The database image starts as root and then becomes `postgres`, like the official one.
+- **T38, open, medium**: someone with many addresses can try 10 passwords per address for one account. A limit per account would let strangers lock people out. Owners and administrators have two-factor; the others could turn it on.
+- **T38**: `apps/api/test/security.test.ts` tries every route of the API: without signing in, from another website, with each role, and with IDs of another company. A new route must be added to `MAY_USE` there by hand.
+- **T38**: the content policy allows inline styles, because a receipt sets its paper size that way, but no inline scripts. Unit tests do not notice what a policy blocks, so open new kinds of pages in a real browser. All 53 screens were opened in one, and a receipt was printed.
+- **T38**: load test on a laptop with 12 cores and the memory limits of production: 80 registers in 40 companies, 183,000 sales in one of them. With a customer every 1.5 seconds per register and 30 large reports at once, 95% of sales took under 45 ms. Run `deploy/check-load.sh` on the real server too.
+- **T38**: each company can send 1,200 requests a minute. A very large shop could reach that.
+- **T38**: the sign of life stops for a day after work failed for good, so a later outage within that day is only seen by the uptime service.
+- **T39, not done until a person signs**: `docs/user-guide.md`, `docs/runbook.md` and `docs/pilot.md` are ready. Tick T39 when the accountant has signed the sheet in `docs/pilot.md` after a real week.
+- **T39**: the practice week in `docs/pilot.md` was entered in a real browser from start to end. Every figure there is what the app showed and agrees with a calculation by hand. If a posting rule changes, do it again and correct the figures.
+- **T39**: the runbook now holds everything about the server that was in `README.md`. Replacing every secret and resetting a lost authenticator were tried on throwaway copies.
+- **T39**: the user guide is in English and Indonesian. The app itself is in English, so both use its English button names. Change both files together.
+- **T39, open**: only someone with access to the database can help an owner who lost both phone and recovery codes, and the app does not record it. Decide if platform administrators should get a button for it.
+- **Web tests**: what an effect or the router changes (focus, `setParams`) can come a moment after the text a test waited for, when the computer is busy. Wait for it with `waitFor`. Two tests in `pos.test.tsx` and `sales-returns.test.tsx` did not.

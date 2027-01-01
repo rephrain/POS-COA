@@ -1,4 +1,7 @@
+import type { Transaction } from '@pos/db';
 import { Decimal, type BalanceSheet, type Ledger, type ProfitAndLoss, type ReportSection, type ReportTable, type TrialBalance } from '@pos/shared';
+import type { SQL } from 'drizzle-orm';
+import { readInParts } from '../../downloads.ts';
 
 type Column = ReportTable['columns'][number];
 export type Row = ReportTable['rows'][number];
@@ -24,18 +27,39 @@ export const eventName = (sourceType: string) => {
 };
 
 /** A spreadsheet runs a cell that starts like this as a formula, so a quote makes it text. */
-const guard = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
-const quote = (cell: string) => (/[",\r\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell);
+export const guard = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
+export const quote = (cell: string) => (/[",\r\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell);
+
+/** A report with more lines than fit in memory, for a download. */
+export interface LongReport {
+  columns: Column[];
+  first: Row[];
+  query: SQL;
+  toRow: (row: Record<string, string | null>) => Row;
+  last: Row[];
+}
+
+const csvLines = (names: Column[], rows: Row[]) =>
+  rows
+    .map(({ cells }) => {
+      const shown = cells.map((cell, index) => {
+        if (!cell) return '';
+        return names[index]?.type === 'number' ? new Decimal(cell).toFixed() : quote(guard(cell));
+      });
+      return `${shown.join(',')}\r\n`;
+    })
+    .join('');
+const csvHeader = (names: Column[]) => `\uFEFF${names.map(({ name }) => quote(name)).join(',')}\r\n`;
 
 /** With commas and decimal points. The mark at the start tells Excel that it is UTF-8. */
 export function toCsv({ columns: names, rows }: ReportTable): string {
-  const lines = rows.map(({ cells }) =>
-    cells.map((cell, index) => {
-      if (!cell) return '';
-      return names[index]?.type === 'number' ? new Decimal(cell).toFixed() : quote(guard(cell));
-    }),
-  );
-  return `\uFEFF${[names.map(({ name }) => quote(name)), ...lines].map((cells) => `${cells.join(',')}\r\n`).join('')}`;
+  return csvHeader(names) + csvLines(names, rows);
+}
+/** The same for a long report, in parts. */
+export async function* toLongCsv(tx: Transaction, { columns: names, first, query, toRow, last }: LongReport): AsyncGenerator<string> {
+  yield csvHeader(names) + csvLines(names, first);
+  for await (const rows of readInParts(tx, query)) yield csvLines(names, rows.map(toRow));
+  yield csvLines(names, last);
 }
 
 // --- The statements as tables
@@ -75,14 +99,13 @@ export const balanceSheetTable = (sheet: BalanceSheet) =>
     total(null, 'Total liabilities and equity', sheet.totalLiabilitiesAndEquity),
   ]);
 
-export const ledgerTable = (ledger: Ledger, from: string) =>
-  table(
-    { Date: 'date', Event: 'text', Number: 'text', Memo: 'text', Debit: 'number', Credit: 'number', Balance: 'number' },
-    [
-      line(from, 'Opening balance', null, null, null, null, ledger.opening),
-      ...ledger.items.map(({ date, sourceType, number, memo, debit, credit, balance }) =>
-        line(date, eventName(sourceType), number, memo, debit, credit, balance),
-      ),
-      total(null, 'Total and closing balance', null, null, ledger.debit, ledger.credit, ledger.closing),
-    ],
-  );
+export const LEDGER_COLUMNS = columns({
+  Date: 'date', Event: 'text', Number: 'text', Memo: 'text', Debit: 'number', Credit: 'number', Balance: 'number',
+});
+export const ledgerLine = ({ date, sourceType, number, memo, debit, credit, balance }: Ledger['items'][number]) =>
+  line(date, eventName(sourceType), number, memo, debit, credit, balance);
+/** The rows before and after the lines. */
+export const ledgerTotals = (ledger: Ledger, from: string): [Row[], Row[]] => [
+  [line(from, 'Opening balance', null, null, null, null, ledger.opening)],
+  [total(null, 'Total and closing balance', null, null, ledger.debit, ledger.credit, ledger.closing)],
+];

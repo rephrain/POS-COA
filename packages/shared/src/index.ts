@@ -19,3 +19,4 @@ export * from './shifts.ts';
 export * from './banking.ts';
 export * from './closing.ts';
 export * from './alerts.ts';
+export * from './platform.ts';

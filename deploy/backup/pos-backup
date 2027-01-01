@@ -1,0 +1,167 @@
+#!/bin/sh
+# The backup service. Commands:
+#   schedule        every night a backup and a dump, and every month a test of restoring
+#   now             a backup at once, before an update
+#   dump, test      one of the others at once
+#   disk            looks at once whether the disks have room, as it also does every hour
+#   restore [time]  puts the database back; use deploy/restore.sh, which stops the app first
+set -eu
+set -o pipefail
+DUMPS=/backups/dumps
+SCRATCH=/scratch/data
+LOG=/tmp/backup.log
+# 1 at night in Jakarta.
+HOUR=${BACKUP_HOUR_UTC:-18}
+
+# Starts as root to give the folders to the user of the database, then goes on as that user.
+if [ "$(id -u)" = 0 ]; then
+  mkdir -p /backups/pgbackrest "$DUMPS"
+  chown postgres:postgres /backups /backups/pgbackrest "$DUMPS"
+  chmod 700 /backups
+  if [ "${1:-}" = restore ]; then
+    mkdir -p "$PGDATA"
+    chown postgres:postgres "$PGDATA" "$(dirname "$PGDATA")"
+  else chown postgres:postgres /scratch
+  fi
+  exec gosu postgres "$0" "$@"
+fi
+
+say() { echo "$(date -u +%FT%TZ) $*"; }
+query() { psql --no-psqlrc --quiet --tuples-only --no-align --set ON_ERROR_STOP=1 --username postgres --dbname pos "$@"; }
+
+# Runs one kind of work and records how it went. The worker tells people about failures.
+run() { # kind command
+  kind=$1
+  started=$(date -u +%FT%TZ)
+  say "$kind starts"
+  # Not in the condition of an if, where `set -e` would not stop at the first error.
+  set +e
+  (set -e; "$2") > "$LOG" 2>&1
+  code=$?
+  set -e
+  cat "$LOG"
+  detail=$(tail -c 500 "$LOG")
+  if [ "$code" = 0 ]; then ok=true; else ok=false; fi
+  say "$kind ok=$ok"
+  query --set kind="$kind" --set started="$started" --set ok="$ok" --set detail="$detail" <<'SQL' || say "$kind was not recorded"
+INSERT INTO backup_runs (kind, started_at, ok, detail) VALUES (:'kind', :'started', :'ok', left(:'detail', 500));
+SQL
+  return "$code"
+}
+
+backup() {
+  failed=
+  # Does nothing if it was done before. Then checks that the log arrives in both places.
+  pos-pgbackrest stanza-create || failed=1
+  pos-pgbackrest check || failed=1
+  for repo in 1 2; do
+    # One full backup a week. The others hold what changed since.
+    type=diff
+    recent=$(pos-pgbackrest info --repo="$repo" | sed -n 's/.*full backup: \([0-9]\{8\}\)-.*/\1/p' | tail -n 1)
+    week=$(date -u -d "@$(($(date +%s) - 6 * 86400))" +%Y%m%d)
+    if [ -z "$recent" ] || [ "$recent" -lt "$week" ]; then type=full; fi
+    # Each on its own, so the local backup is made while the other place cannot be reached.
+    if pos-pgbackrest backup --repo="$repo" --type="$type" && verify "$repo"; then
+      echo "$type backup in repository $repo"
+    else failed=1
+    fi
+  done
+  [ -z "$failed" ] || { echo 'At least one of the two copies has a problem'; return 1; }
+}
+
+# Reads every file of the backups and compares its checksum.
+verify() { # repository
+  pos-pgbackrest verify --repo="$1" --output=text > /tmp/verify || { cat /tmp/verify; return 1; }
+  if grep -q 'status: error' /tmp/verify; then cat /tmp/verify; return 1; fi
+}
+
+# A copy that any PostgreSQL can read, also a newer version.
+dump() {
+  file=$DUMPS/pos-$(date -u +%Y%m%d-%H%M%S).dump.enc
+  pg_dump --username postgres --dbname pos --format custom --compress zstd |
+    openssl enc -aes-256-cbc -pbkdf2 -salt -pass file:/run/secrets/backup_passphrase -out "$file.partial"
+  openssl enc -d -aes-256-cbc -pbkdf2 -pass file:/run/secrets/backup_passphrase -in "$file.partial" |
+    { pg_restore --list > /tmp/list; cat > /dev/null; }
+  # Not with grep -q in the line above, which would stop reading early and look like a failure.
+  grep -q 'TABLE DATA public journal_lines' /tmp/list || { echo 'The dump has no journal'; exit 1; }
+  mv "$file.partial" "$file"
+  find "$DUMPS" -name 'pos-*' -mtime +14 -delete
+  echo "$(basename "$file"), $(du -h "$file" | cut -f1)"
+}
+
+# Restores the off-site copy next to the live database, starts it and looks at the books.
+restore_test() {
+  begin=$(date +%s)
+  rm -rf "$SCRATCH"
+  mkdir -m 700 "$SCRATCH"
+  pos-pgbackrest restore --repo=2 --pg1-path="$SCRATCH" --archive-mode=off
+  trap 'pg_ctl -D "$SCRATCH" -m immediate -w stop >/dev/null 2>&1 || true; rm -rf "$SCRATCH"' EXIT
+  pg_ctl -D "$SCRATCH" -w -t 14400 -l /tmp/restored.log \
+    -o "-c listen_addresses='' -c unix_socket_directories=/scratch" start >/dev/null || { tail -n 5 /tmp/restored.log; exit 1; }
+  while [ "$(query --host /scratch --command 'SELECT pg_is_in_recovery()')" = t ]; do sleep 1; done
+  query --host /scratch <<'SQL' > /tmp/result
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM schema_migrations) THEN RAISE EXCEPTION 'The restored database is empty'; END IF;
+  IF EXISTS (SELECT FROM journal_lines GROUP BY tenant_id HAVING sum(debit) <> sum(credit)) THEN
+    RAISE EXCEPTION 'The restored books do not balance';
+  END IF;
+END $$;
+SELECT 'until ' || coalesce(to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'), 'the backup') || ' UTC, '
+  || (SELECT count(*) FROM journal_entries) || ' journal entries';
+SQL
+  took=$(($(date +%s) - begin))
+  echo "Restored in $took seconds, $(cat /tmp/result)"
+  [ "$took" -le 14400 ] || { echo 'Restoring takes longer than 4 hours'; exit 1; }
+}
+
+# Fails before a disk is full, because PostgreSQL stops when it cannot write.
+disk() {
+  full=
+  for place in database:/var/lib/postgresql backups:/backups; do
+    used=$(df -P "${place#*:}" | awk 'NR == 2 { sub("%", "", $5); print $5 }')
+    echo "The disk of the ${place%%:*} is $used% full"
+    [ "$used" -lt "${DISK_LIMIT:-80}" ] || full=1
+  done
+  [ -z "$full" ] || { echo "Make room before it reaches 100%"; exit 1; }
+}
+
+# True if the work was not done since the time given, and was not just tried.
+is_due() { # kind since
+  [ "$(query --set kind="$1" <<SQL
+SELECT NOT EXISTS (SELECT FROM backup_runs WHERE kind = :'kind' AND ok AND started_at >= $2)
+   AND NOT EXISTS (SELECT FROM backup_runs WHERE kind = :'kind' AND NOT ok AND started_at > now() - interval '1 hour');
+SQL
+  )" = t ]
+}
+locked() { flock /tmp/lock "$0" "$@"; }
+
+case "${1:-}" in
+  schedule)
+    tonight="(date_trunc('day', now() AT TIME ZONE 'UTC' - interval '$HOUR hours') + interval '$HOUR hours') AT TIME ZONE 'UTC'"
+    trap 'exit 0' TERM INT
+    say 'The backup service started'
+    while :; do
+      if is_due disk "now() - interval '1 hour'"; then locked disk || true; fi
+      if is_due backup "$tonight"; then locked now || true; fi
+      if is_due dump "$tonight"; then locked dump || true; fi
+      if is_due restore_test "date_trunc('month', now())"; then locked test || true; fi
+      sleep 60 & wait $!
+    done ;;
+  now) run backup backup ;;
+  dump) run dump dump ;;
+  test) run restore_test restore_test ;;
+  disk) run disk disk ;;
+  restore)
+    # Keeps what is there, because it may be all that is left of the last minutes.
+    if [ -e "$PGDATA/PG_VERSION" ]; then
+      old=$(dirname "$PGDATA")/before-$(date -u +%Y%m%d-%H%M%S)
+      mkdir -m 700 "$old"
+      find "$PGDATA" -mindepth 1 -maxdepth 1 -exec mv {} "$old/" \;
+      say "The old database is kept in $old"
+    fi
+    if [ -n "${2:-}" ]; then
+      pos-pgbackrest restore --log-level-console=info --type=time --target="$2" --target-action=promote
+    else pos-pgbackrest restore --log-level-console=info
+    fi ;;
+  *) echo 'Usage: pos-backup schedule|now|dump|test|disk|restore' >&2; exit 1 ;;
+esac

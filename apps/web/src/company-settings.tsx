@@ -1,4 +1,4 @@
-import { can, companySettingsSchema } from '@pos/shared';
+import { API_PREFIX, can, companySettingsSchema } from '@pos/shared';
 import { Messages, text } from './accounting-setup.tsx';
 import { api } from './api.ts';
 import { AMOUNT_PATTERN, AMOUNT_TITLE, showAmount, toAmount, trimAmount } from './entries.tsx';
@@ -87,6 +87,16 @@ export function CompanySettings() {
             <button disabled={busy}>Save days</button>
           </div>
         </form>
+      )}
+      {can(tenant.role, 'administer') && (
+        <>
+          <h2>Your data</h2>
+          <p>
+            A zip file with every table as CSV, to keep or to take elsewhere. It holds everything about customers,
+            suppliers and users too, so store it safely. It can take a while.
+          </p>
+          <p><a href={`${API_PREFIX}/export`} download>Download all data</a></p>
+        </>
       )}
       <Messages notice={notice} error={error} />
     </>

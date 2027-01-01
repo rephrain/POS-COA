@@ -19,7 +19,11 @@ declare module 'fastify' {
   }
 }
 
-function assertAccess({ session, auth }: FastifyRequest, access: Access): void {
+/** What people get to see when they try to change something in a suspended company. */
+export const suspendedError = () =>
+  new AppError('forbidden', 'This company is suspended, so nothing can be changed', { code: 'suspended' });
+
+function assertAccess({ session, auth, method }: FastifyRequest, access: Access): void {
   if (access === 'public') return;
   if (!session && !auth) throw new AppError('unauthenticated', 'Sign in to continue');
   if (access === 'session') return;
@@ -34,7 +38,12 @@ function assertAccess({ session, auth }: FastifyRequest, access: Access): void {
         code: session?.state.status ?? 'forbidden',
       });
     }
-    if (can(auth.role, access)) return;
+    if (can(auth.role, access)) {
+      // withTenant makes PostgreSQL refuse changes too. This gives a clear answer before any work.
+      const reads = method === 'GET' || method === 'HEAD';
+      if (session?.state.tenant?.suspended && !reads) throw suspendedError();
+      return;
+    }
   }
   throw new AppError('forbidden', 'You do not have permission to do this');
 }
