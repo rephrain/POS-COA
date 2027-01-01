@@ -253,6 +253,7 @@ test('reversing an event of any type brings every account back to where it was',
     tax_payment: { bankAccountId: bank, amount: '40' },
     expense: money,
     shift_difference: { accountId: cash, difference: '-5' },
+    year_end: { accounts: [{ accountId: await idOf('OPEX'), balance: '100' }] },
     manual_journal: {
       lines: [
         { accountId: cash, debit: '100', credit: '0' },

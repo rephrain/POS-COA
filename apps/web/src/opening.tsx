@@ -14,6 +14,7 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Messages, text } from './accounting-setup.tsx';
 import { api, ApiRequestError } from './api.ts';
+import { OpeningDebts, OpeningTax } from './closing.tsx';
 import { showDate } from './entries.tsx';
 import { loadAll, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
@@ -79,6 +80,13 @@ export function OpeningBalances() {
           'The owner or accountant adds these as money entries.'
         )}
       </p>
+      {can(tenant.role, 'manage_accounting') && (
+        <>
+          <OpeningDebts kind="invoices" />
+          <OpeningDebts kind="bills" />
+          <OpeningTax />
+        </>
+      )}
       <h2>Stock</h2>
       <OpeningStockDocuments />
     </>

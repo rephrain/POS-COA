@@ -54,7 +54,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 - [x] T31 Ledger, trial balance, P&L, balance sheet
 - [x] T32 Cash flow, aging, stock and summary reports, CSV
-- [ ] T33 Tax settlement, year-end close, opening invoices and bills
+- [x] T33 Tax settlement, year-end close, opening invoices and bills
 - [ ] T34 Reconciliation, reorder, period jobs and alerts
 
 ## Phase 7: Release
@@ -247,3 +247,14 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T32**: a CSV has all lines, also of paged reports. It uses commas and decimal points, and text that a spreadsheet would run as a formula gets a leading quote.
 - **T32, open**: Excel with Indonesian settings expects semicolons and decimal commas, so it may need the import dialog.
 - **T32, for T33**: opening invoices and bills must be in the aging reports, but not in the sales, purchase and tax summaries. The checks there look only at the events of sales and purchases. Add tax settlement to `ACTIVITIES` if it gets a new event.
+- **T33, spec changed**: new table `year_closes`; `tax_settlements` has `due` and `is_opening`, and no `paid` and `bank_account_id`, because tax is paid with money entries of the new kind `tax_payment`, also in parts. New endpoints `/tax-settlements/next`, `/year-closes`, `/opening-invoices`, `/opening-bills` and `/opening-tax`. `sales.register_id` is empty for opening invoices.
+- **T33**: these documents are posted by one request (`modules/accounting/posted-documents.ts`) and reversed on their own date, as if they had never been there. Owners and accountants only.
+- **T33**: a settlement takes everything on Output and Input Tax up to its last day that was not settled yet, also what was entered late. The accountant enters the input tax claimed; the rest carries forward. Only the last one can be reversed, and only when it is not paid. It needs an open period.
+- **T33**: posting rules version 3: a tax balance on the other side, after returns, moves along with the settlement.
+- **T33, answers T14**: closing a year closes all its months, and the months before it. None can be opened, and no month added there, until the close is reversed with a reason. Years are closed in order and reversed in the other order. December is opened inside that transaction only.
+- **T33**: December's tax must be settled before the year is closed, because the settlement is dated 31 December. Otherwise January's settlement takes it along.
+- **T33**: opening invoices are `sales` with `is_opening` and without lines, and opening bills are `supplier_bills` with `is_opening`. They are in the invoice, payment and aging lists, and not in the lists and summaries of sales and purchases. `visibleTo` and `PayableKind.where` keep them out.
+- **T33**: goods received before go-live and not billed yet have no opening document. Leave them out of the opening stock and enter a goods receipt; the books are then the same.
+- **T33, for T34**: TAX_DUE equals the due amounts of standing settlements less their payments.
+- **T33, for T35**: `close` in `year-closes.ts` can be called by the job. It refuses a year that is not over or not in order.
+- **T33, open**: ask the accountant whether a month must stay closed after its tax return was filed. Now it can be opened again with a reason, unless its year is closed.

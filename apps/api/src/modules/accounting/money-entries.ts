@@ -26,6 +26,7 @@ import { nextNumber } from '../../numbering.ts';
 import { assertCredit, lockSupplier } from '../purchasing/payables.ts';
 import { assertOpen, holdInvoice } from '../sales/receivables.ts';
 import { loadTenantSettings, openingDate, requireGoLive } from '../tenancy/settings.ts';
+import { assertDue } from './tax-settlements.ts';
 import { checkEvent, post, reverse } from './posting/engine.ts';
 import type { PostingEvents } from './posting/rules.ts';
 
@@ -40,6 +41,7 @@ const NUMBER_PREFIX: Record<MoneyKind, string> = {
   opening_balance: 'OPM',
   supplier_refund: 'RFS',
   bad_debt: 'BDT',
+  tax_payment: 'TXP',
 };
 
 /** The event to post. Each kind of money entry has a posting rule of the same name. */
@@ -59,6 +61,8 @@ function toEvent(entry: Fields): PostingEvents[MoneyKind] {
       return { accountId: chosen(toAccountId), amount };
     case 'bad_debt':
       return { amount };
+    case 'tax_payment':
+      return { bankAccountId: chosen(fromAccountId), amount };
     case 'drawings':
       return { accountId: chosen(fromAccountId), amount };
     case 'opening_balance': {
@@ -74,6 +78,7 @@ async function checkDraft(tx: Transaction, auth: Auth, entry: Fields): Promise<F
   await checkEvent(tx, auth, entry.kind, toEvent(entry));
   if (entry.supplierId) await assertCredit(tx, entry.supplierId, entry.amount);
   if (entry.saleId) await assertOpen(tx, entry.saleId, entry.amount, entry.docDate);
+  if (entry.taxSettlementId) await assertDue(tx, entry.taxSettlementId, entry.amount, entry.docDate);
   return entry.kind === 'opening_balance'
     ? { ...entry, docDate: await requireGoLive(tx, auth.tenantId) }
     : entry;
@@ -97,7 +102,7 @@ function assertDraft({ status }: Entry): void {
 }
 
 const memo = (number: string, note: string) => (note ? `${number}: ${note}` : number);
-const fieldsOf = ({ kind, docDate, amount, fromAccountId, toAccountId, supplierId, saleId, note }: Entry) => ({
+const fieldsOf = ({ kind, docDate, amount, fromAccountId, toAccountId, supplierId, saleId, taxSettlementId, note }: Entry) => ({
   kind,
   docDate,
   amount,
@@ -105,6 +110,7 @@ const fieldsOf = ({ kind, docDate, amount, fromAccountId, toAccountId, supplierI
   toAccountId,
   supplierId,
   saleId,
+  taxSettlementId,
   note,
 });
 
@@ -125,9 +131,10 @@ export function registerMoneyEntries(root: FastifyInstance, db: Database): void 
       const { cursor, limit, from, to, q } = request.query;
       const { docDate, id, number, note } = moneyEntries;
       const saleNumber = sql<string | null>`(SELECT s.number FROM sales s WHERE s.id = money_entries.sale_id)`;
+      const taxSettlementNumber = sql<string | null>`(SELECT t.number FROM tax_settlements t WHERE t.id = money_entries.tax_settlement_id)`;
       const rows = await withTenant(db, requireAuth(request).tenantId, (tx) =>
         tx
-          .select({ ...getTableColumns(moneyEntries), saleNumber })
+          .select({ ...getTableColumns(moneyEntries), saleNumber, taxSettlementNumber })
           .from(moneyEntries)
           .where(
             and(
@@ -137,7 +144,7 @@ export function registerMoneyEntries(root: FastifyInstance, db: Database): void 
               from ? gte(docDate, from) : undefined,
               to ? lte(docDate, to) : undefined,
               q
-                ? sql`position(lower(${q}) in lower(concat_ws(' ', ${number}, ${note}, ${saleNumber}))) > 0`
+                ? sql`position(lower(${q}) in lower(concat_ws(' ', ${number}, ${note}, ${saleNumber}, ${taxSettlementNumber}))) > 0`
                 : undefined,
             ),
           )
@@ -233,12 +240,14 @@ export function registerMoneyEntries(root: FastifyInstance, db: Database): void 
         if (entry.supplierId) await assertCredit(tx, entry.supplierId, entry.amount);
         // Again, because a payment since the draft leaves less to write off.
         const invoice = entry.saleId && (await assertOpen(tx, entry.saleId, entry.amount, entry.docDate));
+        const settled =
+          entry.taxSettlementId && (await assertDue(tx, entry.taxSettlementId, entry.amount, entry.docDate));
         const date = isOpening ? await openingDate(tx, auth.tenantId) : entry.docDate;
         const number = await nextNumber(tx, auth, NUMBER_PREFIX[kind], Number(date.slice(0, 4)));
         await post(tx, auth, kind, toEvent(entry), {
           id,
           date,
-          memo: memo(number, [invoice && invoice.number, entry.note].filter(Boolean).join(', ')),
+          memo: memo(number, [invoice && invoice.number, settled, entry.note].filter(Boolean).join(', ')),
           ...(entry.supplierId && { supplierId: entry.supplierId }),
           ...(invoice && { customerId: invoice.customerId }),
         });

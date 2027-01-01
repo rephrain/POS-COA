@@ -15,6 +15,7 @@ import { idParams, requireAuth } from '../../access.ts';
 import { writeAudit } from '../../audit.ts';
 import { AppError, assertVersion, onDuplicate } from '../../errors.ts';
 import { toPage } from '../../list.ts';
+import { assertNotInClosedYear, holdPeriods } from './year-closes.ts';
 
 const querySchema = listQuerySchema
   .pick({ limit: true })
@@ -55,9 +56,8 @@ export function registerPeriods(root: FastifyInstance, db: Database): void {
       const startsOn = `${request.body.month}-01`;
       const created = await withTenant(db, auth.tenantId, async (tx) => {
         // One at a time per company: overlap checks of simultaneous inserts can deadlock.
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`periods ${auth.tenantId}`}, 0))`,
-        );
+        await holdPeriods(tx, auth.tenantId);
+        await assertNotInClosedYear(tx, startsOn);
         const [row] = await onDuplicate(
           'This month already has a period',
           tx
@@ -107,6 +107,7 @@ export function registerPeriods(root: FastifyInstance, db: Database): void {
         const [before] = await tx.select().from(periods).where(target).for('no key update');
         if (!before) throw new AppError('not_found', 'Period not found');
         assertVersion(before, version);
+        if (status === 'open') await assertNotInClosedYear(tx, before.startsOn);
         const [after] = await tx
           .update(periods)
           .set({ status, version: version + 1 })

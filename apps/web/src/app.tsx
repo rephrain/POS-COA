@@ -11,6 +11,7 @@ import {
   ResetPassword,
   SignUp,
 } from './email-links.tsx';
+import { TaxSettlements, YearEnd } from './closing.tsx';
 import { CompanySettings } from './company-settings.tsx';
 import { Import, OpeningBalances } from './opening.tsx';
 import { Customers, Suppliers } from './partners.tsx';
@@ -68,7 +69,9 @@ function Layout() {
             <Link to="/bank-reconciliation">Bank reconciliation</Link>
             <Link to="/money-entries">Money entries</Link>
             <Link to="/journals">Journals</Link>
+            <Link to="/tax-settlements">Tax settlements</Link>
             <Link to="/periods">Periods</Link>
+            <Link to="/year-end">Year-end</Link>
             <Link to="/accounts">Accounts</Link>
             <Link to="/tax-codes">Tax codes</Link>
             <Link to="/payment-methods">Payment methods</Link>
@@ -150,6 +153,8 @@ export function App() {
         <Route path="money-entries" element={<MoneyEntries />} />
         <Route path="journals" element={<Journals />} />
         <Route path="periods" element={<Periods />} />
+        <Route path="tax-settlements" element={<TaxSettlements />} />
+        <Route path="year-end" element={<YearEnd />} />
         <Route path="accounts" element={<Accounts />} />
         <Route path="tax-codes" element={<TaxCodes />} />
         <Route path="payment-methods" element={<PaymentMethods />} />

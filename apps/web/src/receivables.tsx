@@ -87,7 +87,7 @@ export function Invoices() {
       <ul className="records" aria-busy={!data}>
         {data?.items.map((invoice) => (
           <li key={invoice.id}>
-            <span className="grow"><strong>{invoice.number}</strong> {invoice.customerName}</span>
+            <span className="grow"><strong>{invoice.number}</strong> {invoice.customerName} {invoice.note}</span>
             <small>{showDate(invoice.docDate)}</small>
             <span>{stateOf(invoice)}</span>
             {can(tenant.role, 'receive_payments') && /[1-9]/.test(invoice.openAmount) && (

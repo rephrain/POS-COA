@@ -1,8 +1,9 @@
 import type { Transaction } from '@pos/db';
 import { journalEntries, journalLines } from '@pos/db/journal';
-import type { BankLine, datedQuerySchema, Journal } from '@pos/shared';
+import type { AccountRole, BankLine, datedQuerySchema, Journal } from '@pos/shared';
 import { and, asc, desc, eq, gte, inArray, lte, min, not, notInArray, sql, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
+import { ROLES } from '../../reporting/statements.ts';
 
 async function select(tx: Transaction, where: SQL | undefined, limit: number): Promise<Journal[]> {
   const entries = await tx
@@ -74,12 +75,14 @@ export async function getJournalSource(tx: Transaction, id: string) {
   return entry;
 }
 
+const OPENINGS = ['opening_balance', 'opening_invoice', 'opening_bill'];
+
 /** The date of the first entry that is not an opening balance or the reversal of one. */
 export async function firstEntryDate(tx: Transaction): Promise<string | null> {
   const [first] = await tx
     .select({ date: min(journalEntries.entryDate) })
     .from(journalEntries)
-    .where(notInArray(journalEntries.sourceType, ['opening_balance', 'opening_balance_reversal']));
+    .where(notInArray(journalEntries.sourceType, OPENINGS.flatMap((type) => [type, `${type}_reversal`])));
   return first?.date ?? null;
 }
 
@@ -125,4 +128,27 @@ export async function reconciledBalance(tx: Transaction, accountId: string): Pro
     .from(journalLines)
     .where(and(eq(journalLines.accountId, accountId), isReconciled));
   return row?.sum ?? '0';
+}
+
+/** What an account has at the end of a day, positive for debit. */
+export async function roleBalance(tx: Transaction, role: AccountRole, to: string): Promise<string> {
+  const { rows } = await tx.execute<{ amount: string }>(sql`
+    SELECT coalesce(sum(l.debit - l.credit), 0)::numeric(19,4)::text AS amount
+    FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+    JOIN account_roles r ON r.account_id = l.account_id
+    WHERE r.role = ${role} AND e.entry_date <= ${to}`);
+  return rows[0]?.amount ?? '0';
+}
+
+/** What the year-end close still has to move at the end of a day, positive for debit. */
+export async function unclosedBalances(tx: Transaction, to: string) {
+  const { rows } = await tx.execute<{ accountId: string; isDrawings: boolean; balance: string }>(sql`
+    WITH RECURSIVE ${ROLES}
+    SELECT a.id AS "accountId", a.type = 'equity' AS "isDrawings", sum(l.debit - l.credit)::text AS balance
+    FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.id = l.account_id
+    LEFT JOIN roles ON roles.id = a.id
+    WHERE e.entry_date <= ${to} AND (a.type IN ('revenue', 'expense') OR roles.role = 'DRAWINGS')
+    GROUP BY a.id, a.type, a.code HAVING sum(l.debit - l.credit) <> 0
+    ORDER BY a.code`);
+  return rows;
 }

@@ -260,6 +260,7 @@ export function registerReceipts(root: FastifyInstance, db: Database): void {
           .select({
             id,
             number: sql<string>`${number}`,
+            note,
             customerId: customers.id,
             customerName: customers.name,
             docDate,

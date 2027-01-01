@@ -1,4 +1,4 @@
-import { moneyEntries, stockCounts, withTenant, type Database, type Transaction } from '@pos/db';
+import { withTenant, type Database, type Transaction } from '@pos/db';
 import { tenants } from '@pos/db/platform';
 import {
   API_PREFIX,
@@ -10,7 +10,7 @@ import {
   updateTaxRegistrationSchema,
   type TaxRegistration,
 } from '@pos/shared';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { requireAuth } from '../../access.ts';
@@ -189,29 +189,14 @@ export function registerTenancy(root: FastifyInstance, db: Database): void {
         if (!before) throw new AppError('not_found', 'Company not found');
         assertVersion(before, version);
 
-        const [money] = await tx
-          .select({ id: moneyEntries.id })
-          .from(moneyEntries)
-          .where(
-            and(
-              eq(moneyEntries.kind, 'opening_balance'),
-              eq(moneyEntries.status, 'posted'),
-              isNull(moneyEntries.reversesId),
-            ),
-          )
-          .limit(1);
-        const [stock] = await tx
-          .select({ id: stockCounts.id })
-          .from(stockCounts)
-          .where(
-            and(
-              eq(stockCounts.isOpening, true),
-              eq(stockCounts.status, 'posted'),
-              isNull(stockCounts.reversesId),
-            ),
-          )
-          .limit(1);
-        if (money ?? stock) {
+        const { rows } = await tx.execute(sql`
+          SELECT 1 FROM money_entries WHERE kind = 'opening_balance' AND status = 'posted' AND reverses_id IS NULL
+          UNION ALL SELECT 1 FROM stock_counts WHERE is_opening AND status = 'posted' AND reverses_id IS NULL
+          UNION ALL SELECT 1 FROM sales WHERE is_opening AND status = 'posted' AND reverses_id IS NULL
+          UNION ALL SELECT 1 FROM supplier_bills WHERE is_opening AND status = 'posted' AND reverses_id IS NULL
+          UNION ALL SELECT 1 FROM tax_settlements WHERE status = 'posted' AND reverses_id IS NULL
+          LIMIT 1`);
+        if (rows.length > 0) {
           throw new AppError('business_rule', 'Reverse the posted opening balances first', {
             code: 'opening_posted',
           });

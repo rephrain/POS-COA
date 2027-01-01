@@ -548,6 +548,8 @@ const SUPPLIER_BILL: PayableKind<Bill, Fields, BillLine> = {
   prefix: 'BILL',
   access: 'manage_operations',
   table: supplierBills,
+  // Those from before go-live are entered with the opening balances.
+  where: eq(supplierBills.isOpening, false),
   createSchema: createSupplierBillSchema,
   updateSchema: updateSupplierBillSchema,
   schema: supplierBillSchema,

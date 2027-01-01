@@ -40,6 +40,8 @@ export interface PayableKind<Row extends Document, Input extends object, Line ex
   createSchema: z.ZodType<Input>;
   updateSchema: z.ZodType<Input & { version: number }>;
   schema: z.ZodType;
+  /** Which rows of the table are of this kind. All, unless given. */
+  where?: SQL;
   /** More text to search in, besides the number, the note and the supplier. */
   search?: SQL;
   /** Checks a draft, and works out everything that is stored for it. */
@@ -89,7 +91,7 @@ export function registerPayable<Row extends Document, Input extends object, Line
   };
   /** Holds the document, so two requests cannot post, edit or reverse it together. */
   const lock = async (tx: Transaction, id: string): Promise<Row> => {
-    const [row] = await tx.select().from(table).where(eq(table.id, id)).for('no key update');
+    const [row] = await tx.select().from(table).where(and(eq(table.id, id), kind.where)).for('no key update');
     if (!row) throw new AppError('not_found', `This ${label} was not found`);
     return row as Row;
   };
@@ -116,6 +118,7 @@ export function registerPayable<Row extends Document, Input extends object, Line
           .from(table)
           .where(
             and(
+              kind.where,
               cursor
                 ? sql`(${docDate}, ${id}) < (SELECT c.doc_date, c.id FROM ${table} c WHERE c.id = ${cursor})`
                 : undefined,

@@ -92,6 +92,7 @@ export async function post<T extends EventType>(
     sourceType: type,
     sourceId: source.id,
     ruleVersion: RULE_VERSION,
+    isClosing: type === 'year_end',
     memo: source.memo,
     number: source.number,
   });
@@ -179,6 +180,9 @@ async function accountResolver(tx: Transaction): Promise<(target: Target) => str
   const fits = (account: (typeof chart)[number], allowed: ChosenTarget['allowed']): boolean => {
     if (allowed === 'non_control') return !account.isControl;
     const role = roleOf(account.id);
+    if (allowed === 'result') {
+      return ['revenue', 'expense'].includes(account.type) || role === 'DRAWINGS';
+    }
     return allowed === 'operating_expense'
       ? account.type === 'expense' && (role === null || role === 'OPEX')
       : role !== null && allowed.includes(role);
@@ -191,7 +195,9 @@ async function accountResolver(tx: Transaction): Promise<(target: Target) => str
       return id;
     }
     const account = byId.get(target.accountId);
-    if (!account?.active || !fits(account, target.allowed)) {
+    // The close also empties an account that was deactivated since.
+    const usable = account && (account.active || target.allowed === 'result');
+    if (!usable || !fits(account, target.allowed)) {
       throw new AppError(
         'business_rule',
         account ? `${account.name} cannot be used here` : 'The account does not exist',
