@@ -23,19 +23,42 @@ Needs a server with Docker, a domain on Cloudflare and an email service. Nothing
    sh deploy/make-secrets.sh /srv/pos/secrets
    ```
 2. In the Cloudflare dashboard, make a tunnel with a public hostname whose service is `http://app:3000`. Turn on **Always Use HTTPS** for the domain.
-3. Add two more files to the folder, without showing them on the screen: `tunnel_token`, with the token from Cloudflare, and `smtp_url`, such as `smtps://user:password@smtp.example.com`. It must start with `smtps://`, because emails contain links to sign in. Write special characters in the password as in a web address, such as `%40` for `@`.
+3. Make a private bucket for the off-site backups at any service that works like Amazon S3, in another place than the server. Make a key that can only use that bucket.
+4. Add four more files to the folder, without showing them on the screen:
+   - `tunnel_token`, with the token from Cloudflare.
+   - `smtp_url`, such as `smtps://user:password@smtp.example.com`. It must start with `smtps://`, because emails contain links to sign in. Write special characters in the password as in a web address, such as `%40` for `@`.
+   - `offsite_key_id` and `offsite_key_secret`, with the two parts of the key for the bucket.
    ```sh
-   nano /srv/pos/secrets/tunnel_token
-   nano /srv/pos/secrets/smtp_url
+   nano /srv/pos/secrets/tunnel_token   # and the other three
    chmod 444 /srv/pos/secrets/*
    ```
-4. Copy `deploy/production.env.example` to `/srv/pos/production.env` and fill it in.
-5. Start it. Repeat this after each update of the code.
+5. Copy `deploy/production.env.example` to `/srv/pos/production.env` and fill it in. Make the folder of `BACKUP_DIR`, on another disk than the database.
+6. Start it. Use the same command after each update of the code: it makes a backup first, and stops if that fails.
    ```sh
-   docker compose -f deploy/production.yaml --env-file /srv/pos/production.env up --build --detach --wait
+   sh deploy/update.sh /srv/pos/production.env
    ```
+7. Make yourself a platform administrator (see below), because failed backups are reported to those.
 
-**Do not enter real data yet: backups are made in task T37.** The database takes its passwords from the files only when it is first made, so changing those files later also needs a change in the database. Never use `down --volumes`, which deletes all data. `sh deploy/check-production.sh` starts a throwaway copy and checks that the database cannot be reached; it needs the local image.
+The database takes its passwords from the files only when it is first made, so changing those files later also needs a change in the database. Never use `down --volumes`, which deletes the database. `sh deploy/check-production.sh` starts a throwaway copy and checks that the database cannot be reached; it needs the local image.
+
+## Backups and restoring
+
+Every change goes to `BACKUP_DIR` and to the off-site storage within about 5 minutes. Every night at 01:00 in Jakarta there is a backup in both places and a dump in `BACKUP_DIR/dumps`. Every month the off-site backup is restored next to the database to see if it works. Everything is encrypted with `backup_passphrase`, and **without that file no backup can be read**. Backups go back 5 weeks, dumps 2 weeks. Administrators get an email when something failed or is missing.
+
+```sh
+# How it went
+docker compose -p pos logs --tail 100 backup
+# Put back the latest state, also on a new server with the same secrets and settings
+sh deploy/restore.sh /srv/pos/production.env
+# Go back to a moment. Everything after it is gone from the app, for all companies
+sh deploy/restore.sh /srv/pos/production.env '2027-01-31 14:30+07'
+```
+
+Restoring keeps the old files of the database in its volume, in a folder named `before-` and the time. Remove that folder once all is well, because it takes as much room as the database. After going back to an earlier time, delete again any company that was deleted since then.
+
+To open a dump with any PostgreSQL: `openssl enc -d -aes-256-cbc -pbkdf2 -pass file:/srv/pos/secrets/backup_passphrase -in FILE | pg_restore --no-owner --no-acl --dbname NEW_DATABASE`.
+
+`sh deploy/check-backup.sh` is the restore drill. It destroys and restores a throwaway copy, never the real one.
 
 ## Manage all companies
 
@@ -45,7 +68,7 @@ Platform administrators can suspend and delete companies, but cannot see their r
 docker compose -f deploy/compose.yaml exec app node apps/api/src/platform-admin.ts grant you@example.com
 ```
 
-Sign in again and open **Platform**. `revoke` takes the right away.
+In production, write `docker compose -p pos exec app` instead of the first part. Sign in again and open **Platform**. `revoke` takes the right away.
 
 ## Work on it
 

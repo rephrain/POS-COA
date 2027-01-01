@@ -12,6 +12,7 @@ export const PLATFORM_TABLES = new Set([
   'public.sessions',
   'public.user_tokens',
   'public.platform_log', // About companies, not of them. It outlives them.
+  'public.backup_runs', // About the whole database.
 ]);
 
 /**

@@ -16,6 +16,7 @@ const jobs = await startWorker({
   mailer: smtpMailer(required('SMTP_URL'), required('MAIL_FROM')),
   publicUrl: new URL(required('PUBLIC_URL')).origin,
   log,
+  watchBackups: process.env['WATCH_BACKUPS'] === 'true',
 });
 log('info', 'The worker started');
 

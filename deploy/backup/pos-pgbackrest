@@ -1,0 +1,10 @@
+#!/bin/sh
+# pgBackRest with the secrets, which are files.
+set -eu
+export PGBACKREST_STANZA=pos
+PGBACKREST_REPO1_CIPHER_PASS=$(cat /run/secrets/backup_passphrase)
+PGBACKREST_REPO2_CIPHER_PASS=$PGBACKREST_REPO1_CIPHER_PASS
+PGBACKREST_REPO2_S3_KEY=$(cat /run/secrets/offsite_key_id)
+PGBACKREST_REPO2_S3_KEY_SECRET=$(cat /run/secrets/offsite_key_secret)
+export PGBACKREST_REPO1_CIPHER_PASS PGBACKREST_REPO2_CIPHER_PASS PGBACKREST_REPO2_S3_KEY PGBACKREST_REPO2_S3_KEY_SECRET
+exec pgbackrest "$@"

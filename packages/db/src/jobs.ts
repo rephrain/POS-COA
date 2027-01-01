@@ -8,6 +8,9 @@ export const QUEUES = {
   /** Daily jobs that failed after all retries. */
   failed: 'daily-failed',
   alertMail: 'alert-mail',
+  /** Every hour: looks whether the backups work. */
+  backups: 'backups',
+  backupMail: 'backup-mail',
 } as const;
 
 /** `short` keeps one waiting job per key, so nothing piles up while the worker is down. */
@@ -16,6 +19,8 @@ const SETTINGS: Queue[] = [
   { name: QUEUES.failed, retryLimit: 10, retryDelay: 60, retryBackoff: true },
   { name: QUEUES.daily, policy: 'short', retryLimit: 3, retryDelay: 60, retryBackoff: true, deadLetter: QUEUES.failed },
   // About a day, because a mail service can be down for hours.
+  { name: QUEUES.backups, policy: 'short', retryLimit: 3, retryDelay: 60 },
+  { name: QUEUES.backupMail, retryLimit: 12, retryDelay: 60, retryBackoff: true, retryDelayMax: 4 * 3600 },
   { name: QUEUES.alertMail, retryLimit: 12, retryDelay: 60, retryBackoff: true, retryDelayMax: 4 * 3600 },
 ];
 

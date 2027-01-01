@@ -27,20 +27,44 @@ x-app-env: &app-env
   MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM, such as POS <no-reply@example.com>}
   SMTP_URL_FILE: /run/secrets/smtp_url
 
+x-db: &db
+  <<: *service
+  image: ${POS_DB_IMAGE:-pos-db:production}
+  build: ./backup
+
+x-backup-env: &backup-env
+  PGBACKREST_REPO2_S3_ENDPOINT: ${OFFSITE_ENDPOINT:?Set OFFSITE_ENDPOINT to the address of the off-site storage}
+  PGBACKREST_REPO2_S3_REGION: ${OFFSITE_REGION:?Set OFFSITE_REGION}
+  PGBACKREST_REPO2_S3_BUCKET: ${OFFSITE_BUCKET:?Set OFFSITE_BUCKET}
+
 services:
   db:
-    <<: *service
-    image: postgres:18.7-alpine
+    <<: *db
+    # Needed. pgBackRest leaves a process behind for a moment. As the first process, PostgreSQL would
+    # take the end of it for a crash of its own, and restart while people work.
+    init: true
+    # Hands over its log every 5 minutes, or sooner when 16 MB are full. So at most that is lost.
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pos-pgbackrest archive-push %p
+      - -c
+      - archive_timeout=5min
     environment:
+      <<: *backup-env
       POSTGRES_DB: pos
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       DB_OWNER_PASSWORD_FILE: /run/secrets/db_owner_password
       DB_APP_PASSWORD_FILE: /run/secrets/db_app_password
-    secrets: [postgres_password, db_owner_password, db_app_password]
-    # Never add ports here.
-    networks: [data]
+    secrets: [postgres_password, db_owner_password, db_app_password, backup_passphrase, offsite_key_id, offsite_key_secret]
+    # Never add ports here. It uses offsite only to send its log out.
+    networks: [data, offsite]
     volumes:
       - db:/var/lib/postgresql
+      - socket:/var/run/postgresql
+      - &backups "${BACKUP_DIR:?Set BACKUP_DIR to a folder on another disk}:/backups"
       - ./initdb:/docker-entrypoint-initdb.d:ro
     # Time to write everything to disk before it is stopped.
     stop_grace_period: 2m
@@ -50,6 +74,38 @@ services:
       interval: 10s
       start_period: 60s
       start_interval: 2s
+
+  # Reads the files of the database directly, and is its superuser through the socket.
+  backup: &backup
+    <<: *db
+    command: pos-backup schedule
+    entrypoint: []
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    # To give the folders to the user of the database, become that user, and be stopped.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
+    environment: *backup-env
+    secrets: [backup_passphrase, offsite_key_id, offsite_key_secret]
+    networks: [offsite]
+    volumes:
+      - db:/var/lib/postgresql:ro
+      - socket:/var/run/postgresql
+      - scratch:/scratch
+      - *backups
+    tmpfs: [/tmp]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Started only by restore.sh.
+  restore:
+    <<: *backup
+    profiles: [restore]
+    restart: "no"
+    volumes:
+      - db:/var/lib/postgresql
+      - *backups
+    depends_on: []
 
   migrate:
     <<: *app
@@ -86,7 +142,9 @@ services:
   worker:
     <<: *app
     command: node apps/api/src/worker.ts
-    environment: *app-env
+    environment:
+      <<: *app-env
+      WATCH_BACKUPS: "true"
     secrets: [db_app_password, smtp_url]
     # It sends email, so it needs the internet, but nothing has to reach it.
     networks: [data, mail]
@@ -118,10 +176,14 @@ networks:
     internal: true
   web:
   mail:
+  offsite:
 
 volumes:
   db:
   tmp:
+  socket:
+  # For testing a restore. Needs as much room as the database.
+  scratch:
 
 # Each service gets only the ones it needs. Made by make-secrets.sh, outside the repository.
 secrets:
@@ -131,3 +193,6 @@ secrets:
   app_secret_key: { file: "${SECRETS_DIR}/app_secret_key" }
   smtp_url: { file: "${SECRETS_DIR}/smtp_url" }
   tunnel_token: { file: "${SECRETS_DIR}/tunnel_token" }
+  backup_passphrase: { file: "${SECRETS_DIR}/backup_passphrase" }
+  offsite_key_id: { file: "${SECRETS_DIR}/offsite_key_id" }
+  offsite_key_secret: { file: "${SECRETS_DIR}/offsite_key_secret" }

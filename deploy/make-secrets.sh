@@ -31,12 +31,12 @@ add() {
   echo "$1: made"
 }
 
-for name in postgres_password db_owner_password db_app_password; do
+for name in postgres_password db_owner_password db_app_password backup_passphrase; do
   openssl rand -hex 32 | add "$name"
 done
 openssl rand -base64 32 | add app_secret_key
 
-for name in smtp_url tunnel_token; do
+for name in smtp_url tunnel_token offsite_key_id offsite_key_secret; do
   [ -s "$directory/$name" ] || echo "$name: still missing, see README.md"
 done
-echo "Keep a copy of this folder in a password manager. Without app_secret_key nobody can use two-factor sign-in."
+echo "Keep a copy of this folder in a password manager. Without app_secret_key nobody can use two-factor sign-in, and without backup_passphrase no backup can be read."

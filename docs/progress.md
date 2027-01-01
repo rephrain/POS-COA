@@ -61,7 +61,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 - [x] T35 Platform admin: suspend, export, delete
 - [x] T36 Production Compose, tunnel, secrets
-- [ ] T37 Backup, WAL archiving, restore
+- [x] T37 Backup, WAL archiving, restore
 - [ ] T38 Monitoring, load and security tests
 - [ ] T39 User guide, runbook, pilot tenant
 
@@ -289,4 +289,16 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T36, for T37**: back up before `migrate` in every update. The superuser password is in `postgres_password`. Back up the folder with secrets separately from the database. The network `data` has no internet, so an off-site copy needs another one.
 - **T36, for T38**: security headers such as HSTS and a content policy are not set yet. Limits on memory are not set either.
 - **T36, open**: the architecture builds the image in CI. Now the server builds it, because publishing it needs a registry that was not chosen. `POS_IMAGE` can name a published one.
+- **T37, spec changed**: new table `backup_runs`, about the whole database and without a `tenant_id`. The app may only read it; the backup service writes it as the superuser.
+- **T37**: pgBackRest keeps two encrypted copies that do not depend on each other: in `BACKUP_DIR`, and in S3 storage elsewhere. The log is sent every 5 minutes, or sooner when 16 MB are full. The `backup` service makes a backup and a dump every night and tests a restore of the off-site copy every month.
+- **T37**: the drill is `deploy/check-backup.sh`, also in CI. It sends the log every 10 seconds instead of 5 minutes, and its off-site storage is a container. With `ROWS=14000000 PATIENCE=500` the database was 1.8 GB and the restore took 8 seconds, on a laptop without a real network in between.
+- **T37**: the log is sent in the background (`archive-async`), so a place that cannot be reached does not hold up the other. This leaves a process behind for a moment, and the database needs `init: true` for that. Without it, PostgreSQL took the end of that process for a crash and restarted.
+- **T37**: while one of the two places cannot be reached, PostgreSQL keeps its log, so the disk fills slowly. The worker reports it after 15 minutes.
+- **T37**: when the database stops, it first tries to send the last of its log, up to six times. `archive-timeout=10` for `archive-push` keeps that to about a minute while a storage does not answer. With the usual 60 seconds, Docker killed the database after 2 minutes.
+- **T37**: the database is now also in the network `offsite`, only to send its log out. No other service than `backup` and `restore` is in it.
+- **T37, answers T35**: backups are kept for 35 days and can go back to the full backup before that, so a deleted company is in them for about 6 weeks. Dumps are kept for 14 days. After restoring an older backup, delete those companies again.
+- **T37**: use `deploy/update.sh` for every update. It makes a backup in both places first and changes nothing if that fails.
+- **T37**: the test of restoring needs as much free room as the database, next to it. So does a restore, which keeps the old files.
+- **T37, for T38**: the worker reports failed and missing backups to platform administrators by email. It cannot do that when the server, the database or the email is down, so something outside the server must watch too. Disk space is not watched yet.
+- **T37, not tested**: a real off-site service, a real server and real email. Do a restore on the real server before release, as `docs/plan.md` asks.
 - **Web tests**: what an effect or the router changes (focus, `setParams`) can come a moment after the text a test waited for, when the computer is busy. Wait for it with `waitFor`. Two tests in `pos.test.tsx` and `sales-returns.test.tsx` did not.

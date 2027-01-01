@@ -43,6 +43,8 @@ jobs:
         run: docker compose -f deploy/compose.yaml up --detach --wait --no-build
       - name: Check that the production database cannot be reached
         run: sh deploy/check-production.sh
+      - name: Destroy a server and restore it from the off-site backup
+        run: sh deploy/check-backup.sh
       - name: Show logs
         if: failure()
         run: docker compose -f deploy/compose.yaml logs

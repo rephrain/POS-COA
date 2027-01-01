@@ -11,9 +11,12 @@ import { SECRET_KEY } from './helpers.ts';
 // The files only. deploy/check-production.sh starts the stack and tries to reach the database.
 const run = promisify(execFile);
 const DEPLOY = new URL('../../../deploy/', import.meta.url).pathname;
-const SETTINGS = { SECRETS_DIR: '/outside', PUBLIC_URL: 'https://pos.example', MAIL_FROM: 'POS <a@pos.example>' };
+const SETTINGS = {
+  SECRETS_DIR: '/outside', PUBLIC_URL: 'https://pos.example', MAIL_FROM: 'POS <a@pos.example>',
+  BACKUP_DIR: '/elsewhere', OFFSITE_ENDPOINT: 's3.example', OFFSITE_REGION: 'here', OFFSITE_BUCKET: 'backups',
+};
 const config = (settings: Record<string, string>) =>
-  run('docker', ['compose', '-f', join(DEPLOY, 'production.yaml'), 'config', '--format', 'json'], {
+  run('docker', ['compose', '-f', join(DEPLOY, 'production.yaml'), '--profile', 'restore', 'config', '--format', 'json'], {
     env: { PATH: process.env['PATH'], HOME: process.env['HOME'], ...settings },
   });
 
@@ -22,6 +25,9 @@ interface Service {
   ports?: unknown[];
   network_mode?: string;
   privileged?: boolean;
+  init?: boolean;
+  command?: string[] | null;
+  volumes?: { source: string; target: string; read_only?: boolean }[];
   networks: Record<string, unknown>;
   secrets?: { source: string }[];
   environment?: Record<string, string>;
@@ -41,7 +47,10 @@ test('no port is published, and only the services that need it share a network w
   for (const [name, { ports, network_mode: mode, privileged }] of Object.entries(services)) {
     expect([name, ports, mode, privileged]).toEqual([name, undefined, undefined, undefined]);
   }
-  expect(Object.keys(services['db']?.networks ?? {})).toEqual(['data']);
+  // The second one only to send its log to the off-site storage. Nobody else is in it.
+  expect(Object.keys(services['db']?.networks ?? {}).sort()).toEqual(['data', 'offsite']);
+  const offsite = Object.keys(services).filter((name) => 'offsite' in (services[name]?.networks ?? {}));
+  expect(offsite.sort()).toEqual(['backup', 'db', 'restore']);
   expect(networks['data']?.internal).toBe(true);
   const near = Object.keys(services).filter((name) => 'data' in (services[name]?.networks ?? {}));
   expect(near.sort()).toEqual(['app', 'db', 'migrate', 'worker']);
@@ -52,7 +61,9 @@ test('each service gets only its own secrets, as files, and images have a fixed 
     Object.entries(stack.services).map(([name, service]) => [name, service.secrets?.map(({ source }) => source).sort()]),
   );
   expect(secrets).toEqual({
-    db: ['db_app_password', 'db_owner_password', 'postgres_password'],
+    db: ['backup_passphrase', 'db_app_password', 'db_owner_password', 'offsite_key_id', 'offsite_key_secret', 'postgres_password'],
+    backup: ['backup_passphrase', 'offsite_key_id', 'offsite_key_secret'],
+    restore: ['backup_passphrase', 'offsite_key_id', 'offsite_key_secret'],
     migrate: ['db_owner_password'],
     app: ['app_secret_key', 'db_app_password', 'smtp_url'],
     worker: ['db_app_password', 'smtp_url'],
@@ -68,6 +79,19 @@ test('each service gets only its own secrets, as files, and images have a fixed 
   }
 });
 
+test('at most 5 minutes of work are not in the backup, and the database does not restart by itself', () => {
+  const { db, backup } = stack.services;
+  expect(db?.command).toContain('archive_timeout=5min');
+  expect(db?.command).toContain('archive_mode=on');
+  expect(db?.command).toContain('archive_command=pos-pgbackrest archive-push %p');
+  // Without it, PostgreSQL takes the end of a process that pgBackRest left for a crash of its own.
+  expect(db?.init).toBe(true);
+  expect(backup?.volumes?.find(({ target }) => target === '/var/lib/postgresql')).toMatchObject({ source: 'db', read_only: true });
+  for (const service of [db, backup]) {
+    expect(service?.volumes).toContainEqual(expect.objectContaining({ source: '/elsewhere', target: '/backups' }));
+  }
+});
+
 test.each(Object.keys(SETTINGS))('the stack does not start without %s', async (name) => {
   const rest = Object.fromEntries(Object.entries(SETTINGS).filter(([key]) => key !== name));
   await expect(config(rest)).rejects.toThrow(`Set ${name}`);
@@ -80,8 +104,8 @@ test('secrets are made once, outside the repository, in a folder that is closed 
   const read = async () => Object.fromEntries(await Promise.all(
     (await readdir(directory)).map(async (name) => [name, await readFile(join(directory, name), 'utf8')] as const)));
   const first = await read();
-  expect(Object.keys(first).sort()).toEqual(['app_secret_key', 'db_app_password', 'db_owner_password', 'postgres_password']);
-  expect(new Set(Object.values(first)).size).toBe(4);
+  expect(Object.keys(first).sort()).toEqual(['app_secret_key', 'backup_passphrase', 'db_app_password', 'db_owner_password', 'postgres_password']);
+  expect(new Set(Object.values(first)).size).toBe(5);
   expect(Buffer.from(first['app_secret_key'] ?? '', 'base64')).toHaveLength(32);
   expect(first['db_app_password']).toMatch(/^[0-9a-f]{64}\n$/);
   expect((await stat(directory)).mode & 0o777).toBe(0o700);

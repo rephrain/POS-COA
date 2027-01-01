@@ -5,12 +5,16 @@
 set -eu
 cd "$(dirname "$0")"
 PROJECT=pos-check
+POS_DB_IMAGE=pos-db:check
 POS_IMAGE=${POS_IMAGE:-pos-coa:local}
 WORK=$(mktemp -d)
 SECRETS_DIR=$WORK/secrets
 PUBLIC_URL=https://pos.example
 MAIL_FROM='POS <no-reply@pos.example>'
-export POS_IMAGE SECRETS_DIR PUBLIC_URL MAIL_FROM
+# The backups have a check of their own, check-backup.sh.
+BACKUP_DIR=$WORK/backups
+OFFSITE_ENDPOINT=nowhere.invalid OFFSITE_REGION=none OFFSITE_BUCKET=none
+export POS_IMAGE POS_DB_IMAGE SECRETS_DIR PUBLIC_URL MAIL_FROM BACKUP_DIR OFFSITE_ENDPOINT OFFSITE_REGION OFFSITE_BUCKET
 
 stack() { docker compose -p "$PROJECT" -f production.yaml "$@"; }
 finish() {
@@ -27,7 +31,11 @@ fail() { echo "FAILED: $1" >&2; exit 1; }
 sh make-secrets.sh "$SECRETS_DIR" >/dev/null
 echo 'smtps://user:mail-password-of-the-check@127.0.0.1:1' > "$SECRETS_DIR/smtp_url"
 echo 'token-of-the-check' > "$SECRETS_DIR/tunnel_token"
+echo 'offsite-key-of-the-check' > "$SECRETS_DIR/offsite_key_id"
+echo 'offsite-secret-of-the-check' > "$SECRETS_DIR/offsite_key_secret"
 chmod 444 "$SECRETS_DIR"/*
+mkdir "$BACKUP_DIR"
+docker build --quiet --tag "$POS_DB_IMAGE" backup >/dev/null
 stack up --detach --wait --no-build db app worker
 
 # Tries a port from a network of the stack, as a program there would.
