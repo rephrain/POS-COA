@@ -320,5 +320,6 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T39**: the runbook now holds everything about the server that was in `README.md`. Replacing every secret and resetting a lost authenticator were tried on throwaway copies.
 - **T39**: the user guide is in English and Indonesian. The app itself is in English, so both use its English button names. Change both files together.
 - **T39, open**: only someone with access to the database can help an owner who lost both phone and recovery codes, and the app does not record it. Decide if platform administrators should get a button for it.
+- **Scripts in `deploy`**: Docker on a Mac hides who owns a file. On Linux, a container that runs as root leaves files the caller cannot remove, and one that runs as `node` cannot read the folder with secrets. Because of this the image scan passed on a Mac and failed in CI, and the load test would have.
 - **Random tests**: a test that expects every kind of step to happen needs a fixed example with all of them. Random steps miss one now and then.
 - **Web tests**: what an effect or the router changes (focus, `setParams`) can come a moment after the text a test waited for, when the computer is busy. Wait for it with `waitFor`. Two tests in `pos.test.tsx` and `sales-returns.test.tsx` did not.
