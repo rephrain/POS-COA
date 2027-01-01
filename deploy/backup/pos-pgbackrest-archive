@@ -1,0 +1,26 @@
+#!/bin/sh
+# The archive_command, whose name pgBackRest looks for. PostgreSQL calls it with the next file of its log, until it succeeds.
+# It sends every file that waits, not only that one, and to each place on its own. Otherwise a place
+# that cannot be reached would hold up the other, because PostgreSQL asks for the same file again.
+set -u
+wanted=$(basename "$1")
+waiting=pg_wal/archive_status
+
+# Remembers what a place has, because files wait until both have them.
+send() { # repository
+  sent=/tmp/sent/$1
+  mkdir -p "$sent"
+  for file in "$sent"/*; do
+    [ -e "$waiting/$(basename "$file").ready" ] || rm -f "$file"
+  done
+  for file in "$waiting"/*.ready; do
+    name=$(basename "$file" .ready)
+    [ -e "$sent/$name" ] && continue
+    ONLY_REPO=$1 pos-pgbackrest archive-push "pg_wal/$name" && touch "$sent/$name" || break
+  done
+  [ -e "$sent/$wanted" ]
+}
+
+send 1
+local=$?
+send 2 && [ "$local" = 0 ]
