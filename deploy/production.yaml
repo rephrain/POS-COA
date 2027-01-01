@@ -1,5 +1,5 @@
 # Production stack. No service publishes a port: people reach the app only through the tunnel.
-# How to start it is in README.md.
+# How to start it is in docs/runbook.md.
 name: pos
 
 x-service: &service

@@ -37,6 +37,6 @@ done
 openssl rand -base64 32 | add app_secret_key
 
 for name in smtp_url tunnel_token offsite_key_id offsite_key_secret; do
-  [ -s "$directory/$name" ] || echo "$name: still missing, see README.md"
+  [ -s "$directory/$name" ] || echo "$name: still missing, see docs/runbook.md"
 done
 echo "Keep a copy of this folder in a password manager. Without app_secret_key nobody can use two-factor sign-in, and without backup_passphrase no backup can be read."
