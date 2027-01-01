@@ -49,7 +49,7 @@ services:
       - -c
       - archive_mode=on
       - -c
-      - archive_command=pos-pgbackrest archive-push %p
+      - archive_command=pos-pgbackrest-archive %p
       - -c
       - archive_timeout=5min
     environment:

@@ -84,7 +84,7 @@ test('at most 5 minutes of work are not in the backup, and the database does not
   const { db, backup } = stack.services;
   expect(db?.command).toContain('archive_timeout=5min');
   expect(db?.command).toContain('archive_mode=on');
-  expect(db?.command).toContain('archive_command=pos-pgbackrest archive-push %p');
+  expect(db?.command).toContain('archive_command=pos-pgbackrest-archive %p');
   // Without it, PostgreSQL takes the end of a process that pgBackRest left for a crash of its own.
   expect(db?.init).toBe(true);
   expect(backup?.volumes?.find(({ target }) => target === '/var/lib/postgresql')).toMatchObject({ source: 'db', read_only: true });

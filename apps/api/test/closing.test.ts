@@ -648,6 +648,8 @@ test('random years: tax and results add up, whatever is settled, paid, closed an
     amount: fc.integer({ min: 1, max: 5000 }),
     share: fc.constantFrom(0, 1, 2),
   });
+  const everyKind = (['owe', 'buy', 'settle', 'pay', 'unpay', 'unsettle', 'earn', 'spend', 'close', 'reopen'] as const)
+    .map((kind) => ({ kind, month: 3, back: 0, amount: 1000, share: 0 as const }));
   const done = new Set<string>();
   await fc.assert(
     fc.property(fc.array(step, { minLength: 12, maxLength: 25 }), async (steps) => {
@@ -719,7 +721,8 @@ test('random years: tax and results add up, whatever is settled, paid, closed an
       const { totalEquity } = await sheet(`${year}-12-31`);
       expect(Number(totalEquity)).toBe((earned.get(year) ?? 0) + (earned.get(year - 1) ?? 0));
     }),
-    { numRuns: 30 },
+    // One year with every kind first, because 30 random ones can miss a kind.
+    { numRuns: 31, examples: [[everyKind]] },
   );
   for (const kind of ['owe', 'buy', 'settle', 'pay', 'unpay', 'unsettle', 'close', 'reopen']) expect(done, kind).toContain(kind);
 }, 60_000);

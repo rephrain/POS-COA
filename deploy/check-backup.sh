@@ -110,11 +110,40 @@ query 'INSERT INTO work DEFAULT VALUES'
 
 echo '4. The off-site storage cannot be reached: the local copy goes on, and the failure is recorded'
 stack stop storage >/dev/null 2>&1
+# Long enough that much of the log waits for the other place.
+newest() { # repository. The last file of the log that arrived there
+  stack exec -T -u postgres backup pos-pgbackrest info --repo="$1" | sed -n 's/.*wal archive min.*\///p' | tail -n 1
+}
+fill_log() {
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    last=$(query "INSERT INTO work DEFAULT VALUES; SELECT pg_walfile_name(pg_switch_wal())" | tail -n 1)
+  done
+}
+arrives() { # repository seconds
+  n=0
+  until [ "$(newest "$1")" = "$last" ] || [ "$(newest "$1" | tr -d '\n')" \> "$last" ]; do
+    n=$((n + 1))
+    [ "$n" -lt "$2" ] || return 1
+    sleep 1
+  done
+}
+fill_log
+arrives 1 90 || fail 'the local copy of the log stopped too'
 local_backups() { stack exec -T -u postgres backup pos-pgbackrest info --repo=1 | grep -c ' backup: '; }
 made=$(local_backups)
 if sh update.sh "$WORK/production.env" >/dev/null 2>&1; then fail 'an update goes on without the off-site copy'; fi
 [ "$(local_backups)" -gt "$made" ] || fail 'the local backup was not made'
 [ "$(query "SELECT ok FROM backup_runs WHERE kind = 'backup' ORDER BY id DESC LIMIT 1")" = f ] || fail 'the failure was not recorded'
+
+# The other way round: the local copy is gone, and the off-site one goes on.
+stack start storage >/dev/null 2>&1
+arrives 2 90 || fail 'the off-site copy did not catch up'
+stack exec -T backup mv /backups/pgbackrest/archive /backups/pgbackrest/away
+fill_log
+arrives 2 90 || fail 'the off-site copy of the log stopped too'
+stack exec -T backup mv /backups/pgbackrest/away /backups/pgbackrest/archive
+arrives 1 90 || fail 'the local copy did not catch up'
+echo '   Each copy went on without the other, and caught up'
 
 # Worse than stopped: it accepts connections and never answers.
 stack start storage >/dev/null 2>&1
