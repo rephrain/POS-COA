@@ -13,6 +13,16 @@ docker compose -f deploy/compose.yaml up --build --detach --wait
 
 Emails are not sent; read them at http://localhost:8025. To start, choose **Create a company** on the sign-in page and open the link in that email. Set `APP_PORT` or `MAIL_PORT` if a port is taken. `docker compose -f deploy/compose.yaml down` stops it and keeps the data.
 
+## Manage all companies
+
+Platform administrators can suspend and delete companies, but cannot see their records. Sign up first, then give that account the right:
+
+```sh
+docker compose -f deploy/compose.yaml exec app node apps/api/src/platform-admin.ts grant you@example.com
+```
+
+Sign in again and open **Platform**. `revoke` takes the right away.
+
 ## Work on it
 
 Needs Node.js 26, pnpm 12 (`npm install --global pnpm@12.31.0`) and a running Docker, which the tests use for a disposable PostgreSQL.

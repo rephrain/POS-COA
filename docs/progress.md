@@ -59,7 +59,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 ## Phase 7: Release
 
-- [ ] T35 Platform admin: suspend, export, delete
+- [x] T35 Platform admin: suspend, export, delete
 - [ ] T36 Production Compose, tunnel, secrets
 - [ ] T37 Backup, WAL archiving, restore
 - [ ] T38 Monitoring, load and security tests
@@ -270,3 +270,13 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T34, T09 not changed**: invitations, signup and password links are still sent directly. In the queue, those secret links would be stored readable in the database, and people see at once when sending fails.
 - **T34, T28 not added**: Clearing is not checked, because manual entries on it are allowed and would raise false alerts.
 - **T34, for T38**: the worker logs one JSON line per job. Watch for `"level":"error"`, and for a worker that logs nothing for a day.
+- **T35, spec changed**: new table `platform_log`; `tenants.suspended_at` and `exported_at`; endpoints `/platform/tenants/{id}/resume` and `/export`; the rules for deleting under Suspended companies in `docs/spec.md`.
+- **T35**: `withTenant` makes the transaction read-only in PostgreSQL while the company is suspended, so new code is covered without doing anything. The access check refuses changes earlier, with the code `suspended`. `platform.test.ts` calls every route of the API. A change that was already running when the company was suspended still finishes.
+- **T35**: administrators may not see business data, so their export action only sends the owners an email. The owner downloads the file under Company settings, also while suspended.
+- **T35**: the download has every table with RLS except `idempotency_keys`, found in the database, so new tables are included. It is written to a temporary file first; the app needs a writable `/tmp` with room for it. An archive over 4 GB is refused.
+- **T35, answers T10 and T11**: `delete_tenant` in migration 0029 deletes everything with the company's `tenant_id` in one statement, also from new tables. It runs as `pos_owner`. The triggers that protect posted records let only that function through (`is_deleting`). **A new trigger that stops deletes must call `is_deleting` too**; `delete-tenant.test.ts` fails if it does not.
+- **T35**: 30 days is `suspension_period()` in migration 0029. `suspended_at` is set by a trigger, so the app cannot make a suspension older.
+- **T35**: make the first administrator with `platform-admin.ts grant`, see `README.md`. The account must exist.
+- **T35, for T36**: give the app container a writable `/tmp`, and a proxy timeout that suits a large download.
+- **T35, for T37**: a deleted company is still in the backups until those expire. Decide how long they are kept, and delete the company again after restoring an older backup; `platform_log` in the newer database tells which.
+- **T35, open**: ask the tax adviser how long the operator itself must keep the books of a company that leaves. Indonesian tax law asks the company to keep them for 10 years, so the email tells the owners to keep the file.

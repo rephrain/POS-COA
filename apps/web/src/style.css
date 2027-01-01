@@ -397,3 +397,14 @@ button.primary {
   padding-top: 0.75rem;
   font-weight: 600;
 }
+.notice {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--error);
+  font-weight: 500;
+}
+.full-row {
+  flex-basis: 100%;
+  margin: 0;
+}

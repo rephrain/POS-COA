@@ -15,7 +15,12 @@ export interface Session {
 
 function activeTenants(db: Database, userId: string) {
   return db
-    .select({ id: tenants.id, name: tenants.name, role: memberships.role })
+    .select({
+      id: tenants.id,
+      name: tenants.name,
+      role: memberships.role,
+      suspended: sql<boolean>`${tenants.status} = 'suspended'`,
+    })
     .from(memberships)
     .innerJoin(tenants, eq(tenants.id, memberships.tenantId))
     .where(and(eq(memberships.userId, userId), eq(memberships.active, true)))
@@ -87,6 +92,7 @@ export async function loadSession(db: Database, token: string): Promise<Session 
       email: row.email,
       tenant,
       tenants: available,
+      platformAdmin: row.isPlatformAdmin,
     },
   };
 }

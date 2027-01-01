@@ -8,6 +8,7 @@ interface SignedIn {
   email: string;
   tenant: NonNullable<SessionState['tenant']>;
   signOut: () => Promise<void>;
+  platformAdmin: boolean;
 }
 
 const SessionContext = createContext<SignedIn | null>(null);
@@ -20,8 +21,14 @@ export function useSession(): SignedIn {
 
 type View = 'loading' | 'failed' | 'signed_out' | SessionState;
 
+interface GateProps {
+  children: ReactNode;
+  /** Shown instead, also to people without a company. For the screens of platform administrators. */
+  platform?: (session: Omit<SignedIn, 'tenant'>) => ReactNode;
+}
+
 /** Shows the sign-in steps until the session is ready, then the app. */
-export function SessionGate({ children }: { children: ReactNode }) {
+export function SessionGate({ children, platform }: GateProps) {
   const [view, setView] = useState<View>('loading');
 
   const load = useCallback(() => {
@@ -52,11 +59,20 @@ export function SessionGate({ children }: { children: ReactNode }) {
   if (view.status === 'totp_setup_required') {
     return <SetUpTwoFactor onDone={setView} onSignOut={signOut} />;
   }
+  const session = { email: view.email, signOut, platformAdmin: view.platformAdmin ?? false };
+  if (platform) return platform(session);
   if (!view.tenant) {
-    return <ChooseCompany tenants={view.tenants} onDone={setView} onSignOut={signOut} />;
+    return (
+      <ChooseCompany
+        tenants={view.tenants}
+        platformAdmin={session.platformAdmin}
+        onDone={setView}
+        onSignOut={signOut}
+      />
+    );
   }
   return (
-    <SessionContext value={{ email: view.email, tenant: view.tenant, signOut }}>
+    <SessionContext value={{ ...session, tenant: view.tenant }}>
       {children}
     </SessionContext>
   );

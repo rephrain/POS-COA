@@ -1,6 +1,6 @@
 import fastifyStatic from '@fastify/static';
 import swagger from '@fastify/swagger';
-import type { Database } from '@pos/db';
+import { isReadOnlyError, type Database } from '@pos/db';
 import { API_PREFIX, healthSchema, type ApiError, type Role } from '@pos/shared';
 import { sql } from 'drizzle-orm';
 import fastify, { type FastifyError } from 'fastify';
@@ -11,7 +11,7 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
-import { registerAccess } from './access.ts';
+import { registerAccess, suspendedError } from './access.ts';
 import { AppError } from './errors.ts';
 import { registerAccounting } from './modules/accounting/routes.ts';
 import { registerCatalog } from './modules/catalog/routes.ts';
@@ -21,6 +21,7 @@ import type { Session } from './modules/identity/sessions.ts';
 import { registerPurchasing } from './modules/purchasing/routes.ts';
 import { registerReporting } from './modules/reporting/routes.ts';
 import { registerSales } from './modules/sales/routes.ts';
+import { registerPlatform } from './modules/tenancy/platform.ts';
 import { registerTenancy } from './modules/tenancy/routes.ts';
 
 export interface Auth {
@@ -67,7 +68,8 @@ export async function buildApp({
   app.decorateRequest('session', null);
   registerAccess(app);
 
-  app.setErrorHandler<FastifyError | AppError>((error, request, reply) => {
+  app.setErrorHandler<FastifyError | AppError>((cause, request, reply) => {
+    const error = isReadOnlyError(cause) ? suspendedError() : cause;
     if (error instanceof AppError) {
       const { status, code, message, details } = error;
       return reply.status(status).send({ code, message, details } satisfies ApiError);
@@ -122,6 +124,7 @@ export async function buildApp({
   registerSales(app, db);
   registerReporting(app, db);
   registerTenancy(app, db);
+  registerPlatform(app, { db, mailer, publicUrl });
   await registerIdentity(app, { db, secretKey, secureCookies, mailer, publicUrl });
 
   return app;

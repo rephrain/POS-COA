@@ -359,8 +359,8 @@ test('the day is that of the company, not of the server', async () => {
 });
 
 test('a suspended company is left alone', async () => {
-  await setTenant({ status: 'suspended' });
   await inject('AR', 3);
+  await setTenant({ status: 'suspended' });
   for (const job of JOB_NAMES) expect(await run(job)).toBeNull();
   await reportFailure(database.db, { tenantId: auth.tenantId, job: 'reorder' }, queueMail);
   expect([await query('SELECT FROM alerts'), await query('SELECT FROM idempotency_keys'), mails]).toEqual([[], [], []]);

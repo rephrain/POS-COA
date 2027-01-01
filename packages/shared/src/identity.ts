@@ -25,7 +25,13 @@ export const totpSetupSchema = z.object({
 
 export const chooseTenantSchema = z.object({ tenantId: z.uuid() });
 
-const tenantSchema = z.object({ id: z.uuid(), name: z.string(), role: roleSchema });
+const tenantSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  role: roleSchema,
+  /** Nothing can be changed in the company. */
+  suspended: z.boolean().optional(),
+});
 
 /** What the signed-in user must do next, or `ready`. Companies are listed only after two-factor. */
 export const sessionSchema = z.object({
@@ -33,6 +39,8 @@ export const sessionSchema = z.object({
   email: z.string(),
   tenant: tenantSchema.nullable(),
   tenants: z.array(tenantSchema),
+  /** May manage all companies, on the Platform screen. */
+  platformAdmin: z.boolean().optional(),
 });
 export type SessionState = z.infer<typeof sessionSchema>;
 

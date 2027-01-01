@@ -36,6 +36,19 @@ export const tenants = pgTable('tenants', {
   taxRegisteredFrom: date('tax_registered_from'),
   taxRegisteredUntil: date('tax_registered_until'),
   periodLockDays: integer('period_lock_days'),
+  /** Set by a trigger when the status changes. */
+  suspendedAt: timestamp('suspended_at', { withTimezone: true }),
+  exportedAt: timestamp('exported_at', { withTimezone: true }),
+});
+
+export const platformLog = pgTable('platform_log', {
+  id: id(),
+  createdAt: createdAt(),
+  userId: uuid('user_id').notNull(),
+  action: text({ enum: ['suspend', 'resume', 'export', 'delete', 'grant_admin', 'revoke_admin'] }).notNull(),
+  tenantId: uuid('tenant_id'),
+  tenantName: text('tenant_name'),
+  reason: text(),
 });
 
 /** Has the work that the app does by itself. See migration 0028. */

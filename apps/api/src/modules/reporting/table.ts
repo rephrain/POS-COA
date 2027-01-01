@@ -24,8 +24,8 @@ export const eventName = (sourceType: string) => {
 };
 
 /** A spreadsheet runs a cell that starts like this as a formula, so a quote makes it text. */
-const guard = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
-const quote = (cell: string) => (/[",\r\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell);
+export const guard = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
+export const quote = (cell: string) => (/[",\r\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell);
 
 /** With commas and decimal points. The mark at the start tells Excel that it is UTF-8. */
 export function toCsv({ columns: names, rows }: ReportTable): string {

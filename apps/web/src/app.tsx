@@ -16,6 +16,7 @@ import { TaxSettlements, YearEnd } from './closing.tsx';
 import { CompanySettings } from './company-settings.tsx';
 import { Import, OpeningBalances } from './opening.tsx';
 import { Customers, Suppliers } from './partners.tsx';
+import { Platform } from './platform.tsx';
 import { BankReconciliation, Settlements } from './banking.tsx';
 import { SupplierBills } from './bills.tsx';
 import { SupplierPayments } from './payments.tsx';
@@ -33,7 +34,7 @@ import { StockCard, StockList } from './stock.tsx';
 import { Users } from './users.tsx';
 
 function Layout() {
-  const { email, tenant, signOut } = useSession();
+  const { email, tenant, signOut, platformAdmin } = useSession();
   const [failed, setFailed] = useState(false);
   return (
     <>
@@ -86,12 +87,21 @@ function Layout() {
             <Link to="/users">Users</Link>
           </>
         )}
+        {platformAdmin && <Link to="/platform">Platform</Link>}
         <span>{email}</span>
         <button type="button" onClick={() => { signOut().catch(() => { setFailed(true); }); }}>
           Sign out
         </button>
       </header>
       {failed && <p role="alert">Could not sign out. Try again.</p>}
+      {tenant.suspended && (
+        <p className="notice">
+          This company is suspended. You can look at everything, but nothing can be changed.
+          {can(tenant.role, 'administer') && (
+            <> <Link to="/company-settings">Download all data</Link> to keep it.</>
+          )}
+        </p>
+      )}
       <main>
         <Outlet />
       </main>
@@ -126,7 +136,12 @@ export function App() {
       <Route path="signup" element={<SignUp />} />
       <Route path="create-company" element={<CreateCompany />} />
       <Route path="accept-invitation" element={<AcceptInvitation />} />
-      <Route element={<SessionGate><Layout /></SessionGate>}>
+      <Route
+        path="platform"
+        element={<SessionGate key="platform" platform={(session) => <Platform {...session} />}>{null}</SessionGate>}
+      />
+      {/* The key loads the session again on the way from the platform, which can suspend the company. */}
+      <Route element={<SessionGate key="company"><Layout /></SessionGate>}>
         <Route index element={<Home />} />
         <Route path="sell" element={<Sell />} />
         <Route path="sales" element={<Sales />} />

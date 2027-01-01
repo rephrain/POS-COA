@@ -8,11 +8,12 @@ Conventions
 • Drafts may be edited. Posted documents change only through a reversal.
 Tables
 Table	Main columns beyond the conventions
-tenants	name, slug, timezone, currency, decimals, cash_rounding_step, status, go_live_date, tax_registered_from, tax_registered_until, period_lock_days (empty: months are closed by people)
+tenants	name, slug, timezone, currency, decimals, cash_rounding_step, status, go_live_date, tax_registered_from, tax_registered_until, period_lock_days (empty: months are closed by people), suspended_at, exported_at (an owner last downloaded all data)
 users	email, password_hash, totp_secret (encrypted), is_platform_admin, status
 memberships	user_id, tenant_id, role
 sessions, user_tokens	user_id, token_hash, expires_at, revoked_at, purpose
 audit_log	user_id, action, entity, entity_id, before, after
+platform_log	user_id, action (suspend, resume, export, delete, grant_admin, revoke_admin), tenant_id, tenant_name, reason. Not a tenant table: it stays after the company is deleted
 idempotency_keys	key, request_hash, response, expires_at
 accounts	code, name, type, parent_id, is_system, is_control
 account_roles	role, account_id
@@ -67,7 +68,7 @@ Inventory	/stock, /stock-counts, /transfers, /opening-stock
 Accounting	/accounts, /tax-codes, /tax-registration, /go-live, /company-settings, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /bank-reconciliations/unreconciled, /bank-reconciliations/{id}/undo, /tax-settlements, /tax-settlements/next, /year-closes, /opening-invoices, /opening-bills, /opening-tax
 Alerts	/alerts with state=open or resolved
 Reports	/reports/{name} with format=json or csv: trial-balance, balance-sheet, receivables-aging, payables-aging and stock-valuation at the end of a day (to); profit-and-loss, cash-flow, journal, ledger (accountId), stock-card (itemId), sales-summary, purchase-summary and tax-summary for a span of days (from, to)
-Platform	/platform/tenants with suspend, export and delete actions
+Platform	/platform/tenants with suspend, resume, export and delete actions. Export asks the owners by email to download the data. /export, for owners: all data of the company as a zip file of CSV tables
 Documents are posted with POST /{resource}/{id}/post and reversed with /reverse. A POS sale posts in one request.
 Screens
 Area	Screens
@@ -88,4 +89,6 @@ Items, partners, purchasing, stock	Yes	View	Yes	View items
 Journals, money entries, periods, tax, bank	Yes	Yes	No	No
 Financial reports	Yes	Yes	No	No
 Users and company settings	Yes	No	No	No
-Supplier payments need Owner or Accountant. Customer receipts need Owner, Accountant or Manager. Anyone who sells can sell on credit, up to the credit limit, and look up customers by code and name only. Platform administrators manage tenants and cannot read tenant business data through the app.
+Supplier payments need Owner or Accountant. Customer receipts need Owner, Accountant or Manager. Anyone who sells can sell on credit, up to the credit limit, and look up customers by code and name only. Platform administrators manage tenants and cannot read tenant business data through the app. They are made and unmade on the server.
+Suspended companies
+A suspended company is read-only for everyone in it, and its owners can download the data. It can be deleted once it was suspended for 30 days and its owners were asked 30 days ago to download the data, or have done so since. Deleting removes all its records for good, and the accounts of people who were in no other company.

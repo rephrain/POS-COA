@@ -194,9 +194,10 @@ export function SetUpTwoFactor({ onDone, onSignOut }: Step) {
 
 export function ChooseCompany({
   tenants,
+  platformAdmin,
   onDone,
   onSignOut,
-}: Step & { tenants: SessionState['tenants'] }) {
+}: Step & { tenants: SessionState['tenants']; platformAdmin: boolean }) {
   const { busy, error, run } = useAction();
   const choose = (tenantId: string) =>
     run(async () => {
@@ -215,6 +216,7 @@ export function ChooseCompany({
           {name}
         </button>
       ))}
+      {platformAdmin && <p><Link to="/platform">Manage all companies</Link></p>}
       <SignOutButton onSignOut={onSignOut} />
     </Page>
   );
