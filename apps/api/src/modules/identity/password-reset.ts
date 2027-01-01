@@ -4,7 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { hashPassword } from './password.ts';
-import { RateLimiter } from './rate-limit.ts';
+import { RateLimiter, visitor } from './rate-limit.ts';
 import type { IdentityOptions } from './routes.ts';
 import { revokeUserSessions } from './sessions.ts';
 import { issueToken, useToken } from './tokens.ts';
@@ -45,8 +45,8 @@ export function registerPasswordReset(
     { config: { access: 'public' }, schema: { body: requestPasswordResetSchema } },
     (request, reply) => {
       const { email } = request.body;
-      perAddress.hit(request.ip);
-      perAccount.hit(`${request.ip} ${email}`);
+      perAddress.hit(visitor(request));
+      perAccount.hit(`${visitor(request)} ${email}`);
       // Not awaited: neither the answer nor its timing may reveal whether the account exists.
       sendLink(email).catch((error: unknown) => {
         request.log.error(error, 'Password reset email failed');
@@ -61,7 +61,7 @@ export function registerPasswordReset(
     { config: { access: 'public' }, schema: { body: resetPasswordSchema } },
     async (request, reply) => {
       const { token, password } = request.body;
-      perAddress.hit(request.ip);
+      perAddress.hit(visitor(request));
       await db.transaction(async (tx) => {
         const { user } = await useToken(tx, token, 'password_reset');
         const passwordHash = await hashPassword(password);

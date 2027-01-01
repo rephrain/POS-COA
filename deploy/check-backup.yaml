@@ -3,7 +3,8 @@ services:
   db:
     command: [postgres, -c, archive_mode=on, -c, archive_command=pos-pgbackrest archive-push %p, -c, "archive_timeout=${ARCHIVE_SECONDS}s"]
     environment: &test { PGBACKREST_REPO2_STORAGE_PORT: "9000", PGBACKREST_REPO2_STORAGE_VERIFY_TLS: "n" }
-  backup: { environment: *test }
+  # The disk of the computer that runs this can be fuller than that of a server should be.
+  backup: { environment: { <<: *test, DISK_LIMIT: "101" } }
   restore: { environment: *test }
   storage:
     image: rclone/rclone:1.76.0

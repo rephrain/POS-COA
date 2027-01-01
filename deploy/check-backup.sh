@@ -16,11 +16,12 @@ BACKUP_DIR=$WORK/backups
 PUBLIC_URL=https://pos.example
 MAIL_FROM='POS <no-reply@pos.example>'
 OFFSITE_ENDPOINT=storage OFFSITE_REGION=here OFFSITE_BUCKET=bucket
+HEARTBEAT_URL=http://app:3000/api/v1/health
 EXTRA=check-backup.yaml
 SERVICES='db app worker backup'
 NO_BUILD=1
 export PROJECT POS_IMAGE POS_DB_IMAGE ARCHIVE_SECONDS WORK SECRETS_DIR BACKUP_DIR PUBLIC_URL MAIL_FROM \
-  OFFSITE_ENDPOINT OFFSITE_REGION OFFSITE_BUCKET EXTRA SERVICES NO_BUILD
+  OFFSITE_ENDPOINT OFFSITE_REGION OFFSITE_BUCKET HEARTBEAT_URL EXTRA SERVICES NO_BUILD
 
 stack() { docker compose -p "$PROJECT" -f production.yaml -f "$EXTRA" --profile restore "$@"; }
 finish() {
@@ -68,9 +69,12 @@ if [ -n "${ROWS:-}" ]; then
   query "CREATE TABLE load AS SELECT g AS id, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) AS value FROM generate_series(1, $ROWS) g" >/dev/null
   stack exec -T backup flock /tmp/lock pos-backup now >/dev/null
 fi
-wait_for 'the first backup, dump and test' "${PATIENCE:-180}" "SELECT count(DISTINCT kind) = 3 FROM backup_runs WHERE ok"
+wait_for 'the first backup, dump, test and look at the disks' "${PATIENCE:-180}" "SELECT count(DISTINCT kind) = 4 FROM backup_runs WHERE ok"
 query "SELECT '   ' || kind || ': ' || split_part(detail, chr(10), -1) FROM backup_runs ORDER BY id"
 query "SELECT '   database: ' || pg_size_pretty(pg_database_size('pos'))"
+
+if stack exec -T -e DISK_LIMIT=0 backup flock /tmp/lock pos-backup disk >/dev/null 2>&1; then fail 'a full disk was not noticed'; fi
+query "DELETE FROM backup_runs WHERE kind = 'disk' AND NOT ok" >/dev/null
 
 echo '2. The server is lost while people work, with its disk and its local backups'
 query 'CREATE TABLE work (at timestamptz PRIMARY KEY DEFAULT clock_timestamp())'

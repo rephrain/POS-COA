@@ -1,8 +1,9 @@
 import { accounts, type Transaction } from '@pos/db';
 import type { Ledger } from '@pos/shared';
-import { eq, sql } from 'drizzle-orm';
+import { eq, sql, type SQL } from 'drizzle-orm';
 import { AppError } from '../../errors.ts';
 import { toPage } from '../../list.ts';
+import { LEDGER_COLUMNS, ledgerLine, ledgerTotals, type LongReport } from './table.ts';
 
 /** Part of a list of lines, the oldest first. */
 export interface Page {
@@ -11,6 +12,16 @@ export interface Page {
   cursor?: string | undefined;
   limit: number;
 }
+
+/** Every line of an account up to a day, with the balance after it. */
+const linesOf = (accountId: string, to: string, amount: SQL) => sql`
+  SELECT l.id, e.entry_date, e.id AS entry_id, l.line_no, e.source_type, e.number, e.memo,
+    l.debit, l.credit, ${amount} AS amount,
+    sum(${amount}) OVER (ORDER BY e.entry_date, e.id, l.line_no) AS balance
+  FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+  WHERE l.account_id = ${accountId} AND e.entry_date <= ${to}`;
+const amountOf = (type: string) =>
+  type === 'asset' || type === 'expense' ? sql`l.debit - l.credit` : sql`l.credit - l.debit`;
 
 type Totals = Pick<Ledger, 'opening' | 'debit' | 'credit' | 'closing' | 'items'>;
 
@@ -23,18 +34,10 @@ export async function ledger(
     .from(accounts)
     .where(eq(accounts.id, accountId));
   if (!account) throw new AppError('not_found', 'Account not found');
-  const amount =
-    account.type === 'asset' || account.type === 'expense'
-      ? sql`l.debit - l.credit`
-      : sql`l.credit - l.debit`;
   // One statement, so the lines and the totals agree while others are posting.
   const { rows } = await tx.execute<Totals & Record<string, unknown>>(sql`
     WITH lines AS MATERIALIZED (
-      SELECT l.id, e.entry_date, e.id AS entry_id, l.line_no, e.source_type, e.number, e.memo,
-        l.debit, l.credit, ${amount} AS amount,
-        sum(${amount}) OVER (ORDER BY e.entry_date, e.id, l.line_no) AS balance
-      FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
-      WHERE l.account_id = ${accountId} AND e.entry_date <= ${to}
+      ${linesOf(accountId, to, amountOf(account.type))}
     ), page AS (
       SELECT * FROM lines
       WHERE entry_date >= ${from}
@@ -55,4 +58,20 @@ export async function ledger(
   const [totals] = rows;
   if (!totals) throw new Error('The ledger was not added up');
   return { account, ...totals, ...toPage(totals.items, limit, ({ id }) => id) };
+}
+
+/** The whole ledger of an account for a download. Needs a transaction that sees one moment. */
+export async function wholeLedger(tx: Transaction, query: Omit<Page, 'limit'> & { accountId: string }): Promise<LongReport> {
+  const totals = await ledger(tx, { ...query, cursor: undefined, limit: 1 });
+  const [first, last] = ledgerTotals(totals, query.from);
+  return {
+    columns: LEDGER_COLUMNS,
+    first,
+    last,
+    query: sql`
+      SELECT entry_date::text AS date, source_type AS "sourceType", number, memo, debit::text, credit::text, balance::text
+      FROM (${linesOf(query.accountId, query.to, amountOf(totals.account.type))}) l WHERE entry_date >= ${query.from}
+      ORDER BY entry_date, entry_id, line_no`,
+    toRow: (row) => ledgerLine(row as unknown as Ledger['items'][number]),
+  };
 }

@@ -62,7 +62,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T35 Platform admin: suspend, export, delete
 - [x] T36 Production Compose, tunnel, secrets
 - [x] T37 Backup, WAL archiving, restore
-- [ ] T38 Monitoring, load and security tests
+- [x] T38 Monitoring, load and security tests
 - [ ] T39 User guide, runbook, pilot tenant
 
 ## Notes
@@ -301,4 +301,16 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T37**: the test of restoring needs as much free room as the database, next to it. So does a restore, which keeps the old files.
 - **T37, for T38**: the worker reports failed and missing backups to platform administrators by email. It cannot do that when the server, the database or the email is down, so something outside the server must watch too. Disk space is not watched yet.
 - **T37, not tested**: a real off-site service, a real server and real email. Do a restore on the real server before release, as `docs/plan.md` asks.
+- **T38, spec changed**: `backup_runs.kind` can also be `disk`. Reports and downloads of one company wait for each other, and are refused with 429 when too many wait.
+- **T38, high, fixed**: downloading the journal of a company with a year of sales used all memory of the app and stopped it for everyone. Long reports are now read in parts and written to a temporary file (`apps/api/src/downloads.ts`). **A report that can list every line needs `whole` in `reporting/routes.ts`, not `toTable`.**
+- **T38, high, fixed**: many large reports at once took all database connections, and sales of other companies took 6 seconds. `CompanyTurns` allows 2 reports per company and 4 in all, and 1 and 3 downloads. Use it for new slow work.
+- **T38, high, fixed**: `@fastify/static` 9 had a path traversal. npm, `gosu` and old Alpine packages in the images had known vulnerabilities; the images no longer have the first two.
+- **T38, medium, fixed**: the limits on signing in counted each IPv6 address. Now a whole /64 counts as one (`visitor`).
+- **T38**: no severe finding is open. Accepted: `cloudflared` has a C library with CVE-2026-146838, without a fix yet, which only matters for the Yiddish locale. The database image starts as root and then becomes `postgres`, like the official one.
+- **T38, open, medium**: someone with many addresses can try 10 passwords per address for one account. A limit per account would let strangers lock people out. Owners and administrators have two-factor; the others could turn it on.
+- **T38**: `apps/api/test/security.test.ts` tries every route of the API: without signing in, from another website, with each role, and with IDs of another company. A new route must be added to `MAY_USE` there by hand.
+- **T38**: the content policy allows inline styles, because a receipt sets its paper size that way, but no inline scripts. Unit tests do not notice what a policy blocks, so open new kinds of pages in a real browser. All 53 screens were opened in one, and a receipt was printed.
+- **T38**: load test on a laptop with 12 cores and the memory limits of production: 80 registers in 40 companies, 183,000 sales in one of them. With a customer every 1.5 seconds per register and 30 large reports at once, 95% of sales took under 45 ms. Run `deploy/check-load.sh` on the real server too.
+- **T38**: each company can send 1,200 requests a minute. A very large shop could reach that.
+- **T38**: the sign of life stops for a day after work failed for good, so a later outage within that day is only seen by the uptime service.
 - **Web tests**: what an effect or the router changes (focus, `setParams`) can come a moment after the text a test waited for, when the computer is busy. Wait for it with `waitFor`. Two tests in `pos.test.tsx` and `sales-returns.test.tsx` did not.

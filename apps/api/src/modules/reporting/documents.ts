@@ -4,7 +4,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { AppError } from '../../errors.ts';
 import type { Page } from './ledger.ts';
 import { ROLES } from './statements.ts';
-import { add, eventName, heading, line, table, total, type Row } from './table.ts';
+import { add, columns, eventName, heading, line, table, total, type LongReport, type Row } from './table.ts';
 
 /**
  * Every posted document on its own date, and again with the sign -1 on the date it was reversed.
@@ -215,6 +215,20 @@ export async function stockValuation(tx: Transaction, to: string): Promise<Repor
 }
 
 /** Every movement of one item in all warehouses. */
+const STOCK_CARD_COLUMNS = {
+  Date: 'date', Event: 'text', Warehouse: 'text', Quantity: 'number', Value: 'number',
+  'Quantity after': 'number', 'Value after': 'number',
+} as const;
+type Move = Record<'date' | 'event' | 'warehouse' | 'qty' | 'value' | 'balance' | 'worth', string>;
+const moveLine = ({ date, event, warehouse, qty, value, balance, worth }: Move) =>
+  line(date, eventName(event), warehouse, qty, value, balance, worth);
+/** Every movement of an item up to a day, with what was there after it. */
+const movesOf = (itemId: string, to: string) => sql`
+  SELECT m.id, m.movement_date AS date, m.source_type, w.name AS warehouse, m.qty, m.value,
+    sum(m.qty) OVER (ORDER BY m.movement_date, m.id) AS balance, sum(m.value) OVER (ORDER BY m.movement_date, m.id) AS worth
+  FROM stock_movements m JOIN warehouses w ON w.id = m.warehouse_id
+  WHERE m.item_id = ${itemId} AND m.movement_date <= ${to}`;
+
 export async function stockCard(
   tx: Transaction,
   { itemId, from, to, cursor, limit }: Page & { itemId: string },
@@ -223,16 +237,8 @@ export async function stockCard(
     sql`SELECT sku || ' ' || name AS subject FROM items WHERE id = ${itemId}`,
   );
   if (!found[0]) throw new AppError('not_found', 'Item not found');
-  const { rows } = await tx.execute<{
-    id: string | null; date: string; event: string; warehouse: string;
-    qty: string; value: string; balance: string; worth: string;
-  }>(sql`
-    WITH moves AS MATERIALIZED (
-      SELECT m.id, m.movement_date AS date, m.source_type, w.name AS warehouse, m.qty, m.value,
-        sum(m.qty) OVER (ORDER BY m.movement_date, m.id) AS balance, sum(m.value) OVER (ORDER BY m.movement_date, m.id) AS worth
-      FROM stock_movements m JOIN warehouses w ON w.id = m.warehouse_id
-      WHERE m.item_id = ${itemId} AND m.movement_date <= ${to}
-    )
+  const { rows } = await tx.execute<Move & { id: string | null }>(sql`
+    WITH moves AS MATERIALIZED (${movesOf(itemId, to)})
     SELECT NULL::uuid AS id, NULL::text AS date, NULL AS event, NULL AS warehouse, NULL AS qty, NULL AS value,
       coalesce(sum(qty) FILTER (WHERE date < ${from}), 0)::text AS balance,
       coalesce(sum(value) FILTER (WHERE date < ${from}), 0)::text AS worth FROM moves
@@ -245,16 +251,26 @@ export async function stockCard(
   const [opening, ...moves] = rows;
   const page = moves.slice(0, limit);
   return table(
-    {
-      Date: 'date', Event: 'text', Warehouse: 'text', Quantity: 'number', Value: 'number',
-      'Quantity after': 'number', 'Value after': 'number',
-    },
+    STOCK_CARD_COLUMNS,
     [
       ...(cursor ? [] : [line(from, 'Stock at the start', null, null, null, add([opening?.balance ?? '0']), add([opening?.worth ?? '0']))]),
-      ...page.map(({ date, event, warehouse, qty, value, balance, worth }) => line(date, eventName(event), warehouse, qty, value, balance, worth)),
+      ...page.map(moveLine),
     ],
     { subject: found[0].subject, nextCursor: moves.length > limit ? (page.at(-1)?.id ?? null) : null },
   );
+}
+/** The whole stock card for a download. Needs a transaction that sees one moment. */
+export async function wholeStockCard(tx: Transaction, query: Omit<Page, 'limit'> & { itemId: string }): Promise<LongReport> {
+  const { rows } = await stockCard(tx, { ...query, cursor: undefined, limit: 1 });
+  return {
+    columns: columns(STOCK_CARD_COLUMNS),
+    first: rows.slice(0, 1),
+    query: sql`
+      SELECT date::text, source_type AS event, warehouse, qty::text, value::text, balance::text, worth::text
+      FROM (${movesOf(query.itemId, query.to)}) moves WHERE date >= ${query.from} ORDER BY moves.date, id`,
+    toRow: (row) => moveLine(row as unknown as Move),
+    last: [],
+  };
 }
 
 // --- Summaries
@@ -374,24 +390,36 @@ export async function taxSummary(tx: Transaction, from: string, to: string): Pro
 // --- Journal
 
 /** Every line that was posted, by date. */
+const JOURNAL_COLUMNS = {
+  Date: 'date', Event: 'text', Number: 'text', Memo: 'text', Code: 'text', Account: 'text', Debit: 'number', Credit: 'number',
+} as const;
+type Posted = Record<'date' | 'event' | 'code' | 'name' | 'debit' | 'credit', string> & Record<'number' | 'memo', string | null>;
+const postedLine = (row: Posted) =>
+  line(row.date, eventName(row.event), row.number, row.memo, row.code, row.name, row.debit, row.credit);
+const postedLines = (from: string, to: string, more = sql``) => sql`
+  SELECT l.id, e.entry_date::text AS date, e.source_type AS event, e.number, e.memo, a.code, a.name,
+    l.debit::text, l.credit::text
+  FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.id = l.account_id
+  WHERE ${within(from, to)} ${more}
+  ORDER BY e.entry_date, e.id, l.line_no`;
+
 export async function journal(tx: Transaction, { from, to, cursor, limit }: Page): Promise<ReportTable> {
-  const { rows } = await tx.execute<{
-    id: string; date: string; event: string; number: string | null; memo: string | null;
-    code: string; name: string; debit: string; credit: string;
-  }>(sql`
-    SELECT l.id, e.entry_date::text AS date, e.source_type AS event, e.number, e.memo, a.code, a.name,
-      l.debit::text, l.credit::text
-    FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id JOIN accounts a ON a.id = l.account_id
-    WHERE ${within(from, to)}
-      ${cursor ? sql`AND (e.entry_date, e.id, l.line_no) > (SELECT ce.entry_date, ce.id, c.line_no
-        FROM journal_lines c JOIN journal_entries ce ON ce.id = c.entry_id WHERE c.id = ${cursor})` : sql``}
-    ORDER BY e.entry_date, e.id, l.line_no LIMIT ${limit + 1}`);
+  const after = cursor
+    ? sql`AND (e.entry_date, e.id, l.line_no) > (SELECT ce.entry_date, ce.id, c.line_no
+        FROM journal_lines c JOIN journal_entries ce ON ce.id = c.entry_id WHERE c.id = ${cursor})`
+    : undefined;
+  const { rows } = await tx.execute<Posted & { id: string }>(sql`${postedLines(from, to, after)} LIMIT ${limit + 1}`);
   const page = rows.slice(0, limit);
-  return table(
-    {
-      Date: 'date', Event: 'text', Number: 'text', Memo: 'text', Code: 'text', Account: 'text', Debit: 'number', Credit: 'number',
-    },
-    page.map((row) => line(row.date, eventName(row.event), row.number, row.memo, row.code, row.name, row.debit, row.credit)),
-    { nextCursor: rows.length > limit ? (page.at(-1)?.id ?? null) : null },
-  );
+  return table(JOURNAL_COLUMNS, page.map(postedLine), {
+    nextCursor: rows.length > limit ? (page.at(-1)?.id ?? null) : null,
+  });
 }
+/** The whole journal for a download. */
+export const wholeJournal = (_tx: Transaction, { from, to }: Omit<Page, 'limit'>): Promise<LongReport> =>
+  Promise.resolve({
+    columns: columns(JOURNAL_COLUMNS),
+    first: [],
+    query: postedLines(from, to),
+    toRow: (row) => postedLine(row as unknown as Posted),
+    last: [],
+  });

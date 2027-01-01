@@ -14,11 +14,18 @@ COPY packages/shared packages/shared
 COPY apps/web apps/web
 RUN pnpm run build
 
-FROM base
-ENV NODE_ENV=production
+FROM base AS api
 RUN pnpm install --frozen-lockfile --prod --filter "@pos/api..."
 COPY packages packages
 COPY apps/api apps/api
+
+FROM node:26.15.1-alpine
+# Fixes since the image was published. And no npm, which the app does not use but which often has
+# known vulnerabilities.
+RUN apk upgrade --no-cache && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=api /app ./
 COPY --from=web /app/apps/web/dist web
 ENV HOST=0.0.0.0 PORT=3000 WEB_ROOT=/app/web
 USER node

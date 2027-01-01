@@ -14,7 +14,8 @@ MAIL_FROM='POS <no-reply@pos.example>'
 # The backups have a check of their own, check-backup.sh.
 BACKUP_DIR=$WORK/backups
 OFFSITE_ENDPOINT=nowhere.invalid OFFSITE_REGION=none OFFSITE_BUCKET=none
-export POS_IMAGE POS_DB_IMAGE SECRETS_DIR PUBLIC_URL MAIL_FROM BACKUP_DIR OFFSITE_ENDPOINT OFFSITE_REGION OFFSITE_BUCKET
+HEARTBEAT_URL=http://app:3000/api/v1/health?sign-of-life
+export POS_IMAGE POS_DB_IMAGE SECRETS_DIR PUBLIC_URL MAIL_FROM BACKUP_DIR OFFSITE_ENDPOINT OFFSITE_REGION OFFSITE_BUCKET HEARTBEAT_URL
 
 stack() { docker compose -p "$PROJECT" -f production.yaml "$@"; }
 finish() {
@@ -72,6 +73,23 @@ if stack exec -T app cat /run/secrets/db_owner_password >/dev/null 2>&1; then fa
 # A command of the runbook, which also shows that the password file works for other programs.
 stack exec -T app node apps/api/src/platform-admin.ts grant nobody@example.com 2>&1 | grep --quiet 'No active account' ||
   fail 'the command for administrators cannot use the database'
+# The sign of life, which goes to the app itself here. Not before the backups were made, and then also
+# without waiting 5 minutes.
+sign_of_life() {
+  stack exec -T --workdir /app/apps/api worker node --input-type=module -e '
+    import { createJobs, QUEUES } from "@pos/db/jobs";
+    import { databaseUrl } from "@pos/db";
+    const jobs = createJobs(databaseUrl("DATABASE_URL"));
+    await jobs.start();
+    const id = await jobs.send(QUEUES.signOfLife, {});
+    while ((await jobs.findJobs(QUEUES.signOfLife, { id }))[0]?.state !== "completed") await new Promise((done) => setTimeout(done, 200));
+    await jobs.stop();'
+  stack logs app | grep --quiet 'sign-of-life'
+}
+if sign_of_life; then fail 'a sign of life is sent without backups'; fi
+stack exec -T db psql -h /var/run/postgresql -U postgres -d pos -qc "INSERT INTO backup_runs (kind, started_at, ok, detail)
+  SELECT unnest(ARRAY['backup', 'dump', 'restore_test', 'disk']), now(), true, ''"
+sign_of_life || fail 'no sign of life was sent'
 # A restart keeps the data and needs no new secrets.
 stack up --detach --wait --no-build --force-recreate db app worker >/dev/null 2>&1 || fail 'the stack does not start again'
 echo 'The production stack works, and its database is not reachable.'

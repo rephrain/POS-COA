@@ -8,9 +8,11 @@ export const QUEUES = {
   /** Daily jobs that failed after all retries. */
   failed: 'daily-failed',
   alertMail: 'alert-mail',
-  /** Every hour: looks whether the backups work. */
-  backups: 'backups',
-  backupMail: 'backup-mail',
+  /** Every hour: looks whether backups, disks and jobs are well. */
+  server: 'server',
+  problemMail: 'problem-mail',
+  /** Every 5 minutes: tells a service outside the server that all is well. */
+  signOfLife: 'sign-of-life',
 } as const;
 
 /** `short` keeps one waiting job per key, so nothing piles up while the worker is down. */
@@ -18,10 +20,11 @@ const SETTINGS: Queue[] = [
   { name: QUEUES.sweep, policy: 'short', retryLimit: 3, retryDelay: 60 },
   { name: QUEUES.failed, retryLimit: 10, retryDelay: 60, retryBackoff: true },
   { name: QUEUES.daily, policy: 'short', retryLimit: 3, retryDelay: 60, retryBackoff: true, deadLetter: QUEUES.failed },
+  { name: QUEUES.server, policy: 'short', retryLimit: 3, retryDelay: 60 },
   // About a day, because a mail service can be down for hours.
-  { name: QUEUES.backups, policy: 'short', retryLimit: 3, retryDelay: 60 },
-  { name: QUEUES.backupMail, retryLimit: 12, retryDelay: 60, retryBackoff: true, retryDelayMax: 4 * 3600 },
+  { name: QUEUES.problemMail, retryLimit: 12, retryDelay: 60, retryBackoff: true, retryDelayMax: 4 * 3600 },
   { name: QUEUES.alertMail, retryLimit: 12, retryDelay: 60, retryBackoff: true, retryDelayMax: 4 * 3600 },
+  { name: QUEUES.signOfLife, policy: 'short', retryLimit: 0 },
 ];
 
 /** Creates or updates the tables of the job queue, as pos_owner. pos_app may only use them. */

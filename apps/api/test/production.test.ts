@@ -13,7 +13,7 @@ const run = promisify(execFile);
 const DEPLOY = new URL('../../../deploy/', import.meta.url).pathname;
 const SETTINGS = {
   SECRETS_DIR: '/outside', PUBLIC_URL: 'https://pos.example', MAIL_FROM: 'POS <a@pos.example>',
-  BACKUP_DIR: '/elsewhere', OFFSITE_ENDPOINT: 's3.example', OFFSITE_REGION: 'here', OFFSITE_BUCKET: 'backups',
+  HEARTBEAT_URL: 'https://watch.example/1', BACKUP_DIR: '/elsewhere', OFFSITE_ENDPOINT: 's3.example', OFFSITE_REGION: 'here', OFFSITE_BUCKET: 'backups',
 };
 const config = (settings: Record<string, string>) =>
   run('docker', ['compose', '-f', join(DEPLOY, 'production.yaml'), '--profile', 'restore', 'config', '--format', 'json'], {
@@ -26,6 +26,7 @@ interface Service {
   network_mode?: string;
   privileged?: boolean;
   init?: boolean;
+  mem_limit?: string;
   command?: string[] | null;
   volumes?: { source: string; target: string; read_only?: boolean }[];
   networks: Record<string, unknown>;
@@ -90,6 +91,11 @@ test('at most 5 minutes of work are not in the backup, and the database does not
   for (const service of [db, backup]) {
     expect(service?.volumes).toContainEqual(expect.objectContaining({ source: '/elsewhere', target: '/backups' }));
   }
+});
+
+test('nothing that runs all the time can take all the memory of the server', () => {
+  const limits = Object.entries(stack.services).filter(([name]) => name !== 'migrate').map(([name, { mem_limit: limit }]) => [name, Number(limit) > 0]);
+  expect(limits).toEqual(limits.map(([name]) => [name, true]));
 });
 
 test.each(Object.keys(SETTINGS))('the stack does not start without %s', async (name) => {

@@ -3,6 +3,7 @@
 #   schedule        every night a backup and a dump, and every month a test of restoring
 #   now             a backup at once, before an update
 #   dump, test      one of the others at once
+#   disk            looks at once whether the disks have room, as it also does every hour
 #   restore [time]  puts the database back; use deploy/restore.sh, which stops the app first
 set -eu
 set -o pipefail
@@ -113,6 +114,17 @@ SQL
   [ "$took" -le 14400 ] || { echo 'Restoring takes longer than 4 hours'; exit 1; }
 }
 
+# Fails before a disk is full, because PostgreSQL stops when it cannot write.
+disk() {
+  full=
+  for place in database:/var/lib/postgresql backups:/backups; do
+    used=$(df -P "${place#*:}" | awk 'NR == 2 { sub("%", "", $5); print $5 }')
+    echo "The disk of the ${place%%:*} is $used% full"
+    [ "$used" -lt "${DISK_LIMIT:-80}" ] || full=1
+  done
+  [ -z "$full" ] || { echo "Make room before it reaches 100%"; exit 1; }
+}
+
 # True if the work was not done since the time given, and was not just tried.
 is_due() { # kind since
   [ "$(query --set kind="$1" <<SQL
@@ -129,6 +141,7 @@ case "${1:-}" in
     trap 'exit 0' TERM INT
     say 'The backup service started'
     while :; do
+      if is_due disk "now() - interval '1 hour'"; then locked disk || true; fi
       if is_due backup "$tonight"; then locked now || true; fi
       if is_due dump "$tonight"; then locked dump || true; fi
       if is_due restore_test "date_trunc('month', now())"; then locked test || true; fi
@@ -137,6 +150,7 @@ case "${1:-}" in
   now) run backup backup ;;
   dump) run dump dump ;;
   test) run restore_test restore_test ;;
+  disk) run disk disk ;;
   restore)
     # Keeps what is there, because it may be all that is left of the last minutes.
     if [ -e "$PGDATA/PG_VERSION" ]; then
@@ -149,5 +163,5 @@ case "${1:-}" in
       pos-pgbackrest restore --log-level-console=info --type=time --target="$2" --target-action=promote
     else pos-pgbackrest restore --log-level-console=info
     fi ;;
-  *) echo 'Usage: pos-backup schedule|now|dump|test|restore' >&2; exit 1 ;;
+  *) echo 'Usage: pos-backup schedule|now|dump|test|disk|restore' >&2; exit 1 ;;
 esac

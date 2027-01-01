@@ -13,6 +13,7 @@ import { and, asc, eq, gt, sql, type SQL } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { idParams, requireAuth } from '../../access.ts';
+import type { Downloads } from '../../downloads.ts';
 import { AppError } from '../../errors.ts';
 import { toPage } from '../../list.ts';
 import type { Mailer } from '../../mail.ts';
@@ -24,6 +25,7 @@ interface PlatformOptions {
   db: Database;
   mailer: Mailer;
   publicUrl: string;
+  downloads: Downloads;
 }
 
 const time = (value: SQL): SQL<Date | null> =>
@@ -67,7 +69,7 @@ async function lockTenant(tx: Transaction, id: string): Promise<Found> {
  * What platform administrators do with companies, each recorded in platform_log. They see who owns
  * a company, never its business data. Its owners download that themselves.
  */
-export function registerPlatform(root: FastifyInstance, { db, mailer, publicUrl }: PlatformOptions): void {
+export function registerPlatform(root: FastifyInstance, { db, mailer, publicUrl, downloads }: PlatformOptions): void {
   const app = root.withTypeProvider<ZodTypeProvider>();
   const exportsPerTenant = new RateLimiter(10, 60 * 60_000);
 
@@ -77,12 +79,11 @@ export function registerPlatform(root: FastifyInstance, { db, mailer, publicUrl 
     async (request, reply) => {
       const auth = requireAuth(request);
       exportsPerTenant.hit(auth.tenantId);
-      const file = await exportTenant(db, auth);
+      const file = await downloads.make(auth.tenantId, (target) => exportTenant(db, auth, target));
       const day = new Date().toISOString().slice(0, 10);
       return reply
         .header('content-type', 'application/zip')
         .header('content-disposition', `attachment; filename="company-data-${day}.zip"`)
-        .header('cache-control', 'no-store')
         .send(file.createReadStream({ start: 0 }));
     },
   );

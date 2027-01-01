@@ -3,7 +3,8 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 
 export function createDatabase(connectionString: string) {
-  const pool = new Pool({ connectionString });
+  // At most 7 are used by slow reports and downloads, see CompanyTurns.
+  const pool = new Pool({ connectionString, max: 20 });
   return { pool, db: drizzle({ client: pool }) };
 }
 
@@ -38,11 +39,18 @@ export function withTenant<T>(
   );
 }
 
+function codeOf(error: unknown): unknown {
+  const cause = error instanceof Error ? (error.cause ?? error) : undefined;
+  return cause instanceof Error && 'code' in cause ? cause.code : undefined;
+}
+
 /** True if PostgreSQL refused a change because the company is suspended. */
 export function isReadOnlyError(error: unknown): boolean {
-  const cause = error instanceof Error ? (error.cause ?? error) : undefined;
-  return cause instanceof Error && 'code' in cause && cause.code === '25006';
+  return codeOf(error) === '25006';
 }
+
+/** True if PostgreSQL cannot store a text, because it has the character with code 0. */
+export const isTextError = (error: unknown): boolean => codeOf(error) === '22021';
 
 /** Throws if the connected role could get around Row-Level Security. Call before serving requests. */
 export async function assertRestrictedRole(db: Database): Promise<void> {

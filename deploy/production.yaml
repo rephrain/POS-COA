@@ -66,6 +66,9 @@ services:
       - socket:/var/run/postgresql
       - &backups "${BACKUP_DIR:?Set BACKUP_DIR to a folder on another disk}:/backups"
       - ./initdb:/docker-entrypoint-initdb.d:ro
+    # For queries that several processes work on together. Docker gives only 64 MB.
+    shm_size: 256m
+    mem_limit: 4g
     # Time to write everything to disk before it is stopped.
     stop_grace_period: 2m
     healthcheck:
@@ -94,6 +97,7 @@ services:
       - scratch:/scratch
       - *backups
     tmpfs: [/tmp]
+    mem_limit: 2g
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -131,6 +135,7 @@ services:
     volumes:
       # Downloads of all data of a company are written here first.
       - tmp:/tmp
+    mem_limit: 1g
     depends_on:
       migrate: { condition: service_completed_successfully }
     healthcheck:
@@ -144,10 +149,14 @@ services:
     command: node apps/api/src/worker.ts
     environment:
       <<: *app-env
-      WATCH_BACKUPS: "true"
+      # It looks at the app, the backups, the disks and its own work, and tells this address every 5
+      # minutes if all is well.
+      HEARTBEAT_URL: ${HEARTBEAT_URL:?Set HEARTBEAT_URL to the address that waits for a sign of life}
+      APP_URL: http://app:3000
     secrets: [db_app_password, smtp_url]
     # It sends email, so it needs the internet, but nothing has to reach it.
     networks: [data, mail]
+    mem_limit: 1g
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -162,6 +171,7 @@ services:
       TUNNEL_TOKEN_FILE: /run/secrets/tunnel_token
     secrets: [tunnel_token]
     networks: [web]
+    mem_limit: 256m
     depends_on:
       app: { condition: service_healthy }
     healthcheck:

@@ -1,6 +1,6 @@
 import fastifyStatic from '@fastify/static';
 import swagger from '@fastify/swagger';
-import { isReadOnlyError, type Database } from '@pos/db';
+import { isReadOnlyError, isTextError, type Database } from '@pos/db';
 import { API_PREFIX, healthSchema, type ApiError, type Role } from '@pos/shared';
 import { sql } from 'drizzle-orm';
 import fastify, { type FastifyError } from 'fastify';
@@ -12,7 +12,9 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import { registerAccess, suspendedError } from './access.ts';
+import { Downloads } from './downloads.ts';
 import { AppError } from './errors.ts';
+import { registerHeaders } from './headers.ts';
 import { registerAccounting } from './modules/accounting/routes.ts';
 import { registerCatalog } from './modules/catalog/routes.ts';
 import { registerInventory } from './modules/inventory/routes.ts';
@@ -73,10 +75,13 @@ export async function buildApp({
   app.setSerializerCompiler(serializerCompiler);
   app.decorateRequest('auth', null);
   app.decorateRequest('session', null);
+  registerHeaders(app, { https: secureCookies });
   registerAccess(app);
 
   app.setErrorHandler<FastifyError | AppError>((cause, request, reply) => {
-    const error = isReadOnlyError(cause) ? suspendedError() : cause;
+    const error = isReadOnlyError(cause)
+      ? suspendedError()
+      : isTextError(cause) ? new AppError('validation', 'The text has a character that cannot be stored') : cause;
     if (error instanceof AppError) {
       const { status, code, message, details } = error;
       return reply.status(status).send({ code, message, details } satisfies ApiError);
@@ -124,14 +129,15 @@ export async function buildApp({
     },
   );
 
+  const downloads = new Downloads();
   registerAccounting(app, db);
   registerCatalog(app, db);
   registerInventory(app, db);
   registerPurchasing(app, db);
   registerSales(app, db);
-  registerReporting(app, db);
+  registerReporting(app, db, downloads);
   registerTenancy(app, db);
-  registerPlatform(app, { db, mailer, publicUrl });
+  registerPlatform(app, { db, mailer, publicUrl, downloads });
   await registerIdentity(app, { db, secretKey, secureCookies, mailer, publicUrl });
 
   return app;

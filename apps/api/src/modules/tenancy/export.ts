@@ -1,15 +1,12 @@
-import { mkdtemp, open, rm, type FileHandle } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import type { FileHandle } from 'node:fs/promises';
 import { withTenant, type Database, type Transaction } from '@pos/db';
 import { memberships, tenants, users } from '@pos/db/platform';
 import { eq, sql, type SQL } from 'drizzle-orm';
 import type { Auth } from '../../app.ts';
 import { writeAudit } from '../../audit.ts';
+import { readInParts } from '../../downloads.ts';
 import { guard, quote } from '../reporting/table.ts';
 import { ZipWriter } from './zip.ts';
-
-const BATCH = 1000;
 
 interface Column {
   name: string;
@@ -34,12 +31,9 @@ async function listTables(tx: Transaction) {
 
 const line = (cells: string[]) => `${cells.join(',')}\r\n`;
 
-/** Everything a query returns, as CSV. Read in parts, because a table can be larger than memory. */
 async function* toCsv(tx: Transaction, columns: Column[], query: SQL): AsyncGenerator<string> {
   yield `\uFEFF${line(columns.map(({ name }) => quote(name)))}`;
-  await tx.execute(sql`DECLARE export NO SCROLL CURSOR FOR ${query}`);
-  for (;;) {
-    const { rows } = await tx.execute<Record<string, string | null>>(sql.raw(`FETCH ${BATCH} FROM export`));
+  for await (const rows of readInParts(tx, query)) {
     yield rows
       .map((row) =>
         line(
@@ -50,9 +44,7 @@ async function* toCsv(tx: Transaction, columns: Column[], query: SQL): AsyncGene
         ),
       )
       .join('');
-    if (rows.length < BATCH) break;
   }
-  await tx.execute(sql`CLOSE export`);
 }
 
 const select = (columns: Column[]) =>
@@ -83,34 +75,18 @@ async function writeAll(tx: Transaction, tenantId: string, zip: ZipWriter): Prom
   }
 }
 
-/**
- * All data of a company at one moment, as a zip file of tables. The file has no name any more, so
- * it disappears once it is closed, also if the app stops.
- */
-export async function exportTenant(db: Database, auth: Auth): Promise<FileHandle> {
-  const directory = await mkdtemp(join(tmpdir(), 'export-'));
-  let file: FileHandle;
-  try {
-    file = await open(join(directory, 'data.zip'), 'wx+', 0o600);
-  } finally {
-    await rm(directory, { recursive: true });
-  }
-  try {
-    const zip = new ZipWriter(file);
-    await withTenant(db, auth.tenantId, (tx) => writeAll(tx, auth.tenantId, zip), { snapshot: true });
-    await zip.finish();
-    await withTenant(
-      db,
-      auth.tenantId,
-      async (tx) => {
-        await tx.update(tenants).set({ exportedAt: sql`now()` }).where(eq(tenants.id, auth.tenantId));
-        await writeAudit(tx, auth, { action: 'export', entity: 'tenants', entityId: auth.tenantId });
-      },
-      { evenSuspended: true },
-    );
-    return file;
-  } catch (error) {
-    await file.close();
-    throw error;
-  }
+/** All data of a company at one moment, as a zip file of tables. */
+export async function exportTenant(db: Database, auth: Auth, file: FileHandle): Promise<void> {
+  const zip = new ZipWriter(file);
+  await withTenant(db, auth.tenantId, (tx) => writeAll(tx, auth.tenantId, zip), { snapshot: true });
+  await zip.finish();
+  await withTenant(
+    db,
+    auth.tenantId,
+    async (tx) => {
+      await tx.update(tenants).set({ exportedAt: sql`now()` }).where(eq(tenants.id, auth.tenantId));
+      await writeAudit(tx, auth, { action: 'export', entity: 'tenants', entityId: auth.tenantId });
+    },
+    { evenSuspended: true },
+  );
 }

@@ -32,14 +32,34 @@ Needs a server with Docker, a domain on Cloudflare and an email service. Nothing
    nano /srv/pos/secrets/tunnel_token   # and the other three
    chmod 444 /srv/pos/secrets/*
    ```
-5. Copy `deploy/production.env.example` to `/srv/pos/production.env` and fill it in. Make the folder of `BACKUP_DIR`, on another disk than the database.
-6. Start it. Use the same command after each update of the code: it makes a backup first, and stops if that fails.
+5. At a service that watches from outside, such as healthchecks.io, make a check that expects a sign every 5 minutes and warns you after 15. Its address is `HEARTBEAT_URL`. At any uptime service, also let `https://your-address/api/v1/health` be opened every few minutes.
+6. Copy `deploy/production.env.example` to `/srv/pos/production.env` and fill it in. Make the folder of `BACKUP_DIR`, on another disk than the database.
+7. Start it. Use the same command after each update of the code: it makes a backup first, and stops if that fails.
    ```sh
    sh deploy/update.sh /srv/pos/production.env
    ```
-7. Make yourself a platform administrator (see below), because failed backups are reported to those.
+8. Make yourself a platform administrator (see below), because problems are reported to those.
 
 The database takes its passwords from the files only when it is first made, so changing those files later also needs a change in the database. Never use `down --volumes`, which deletes the database. `sh deploy/check-production.sh` starts a throwaway copy and checks that the database cannot be reached; it needs the local image.
+
+## Watching the server
+
+The server watches itself and sends platform administrators an email, at most once a day for the same problem, when:
+
+- a backup, dump or test of restoring failed or is missing, or changes are not being sent to the backups
+- a disk is 80% full
+- work of the last day failed for good, such as an email that could not be sent
+
+If one of these is the case, or the app or the database does not answer, the sign of life to `HEARTBEAT_URL` stops too, so you also hear of it when email is the problem. The reason is in `docker compose -p pos logs --tail 100 worker`. People can only reach the app if the tunnel works too, which is what the uptime service checks.
+
+Update at least every month: pull the code, then run `sh deploy/update.sh`. GitHub looks for known vulnerabilities every Monday and writes to you if the check fails. To look yourself, and to see how much the server can take before you add companies:
+
+```sh
+POS_IMAGE=pos:production POS_DB_IMAGE=pos-db:production sh deploy/check-images.sh
+POS_IMAGE=pos:production DAYS=365 sh deploy/check-load.sh
+```
+
+The second one starts a throwaway copy with 40 companies. It makes the computer busy, so do not run it while people sell.
 
 ## Backups and restoring
 

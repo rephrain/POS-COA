@@ -1,8 +1,9 @@
 import type { Database } from '@pos/db';
+import { QUEUES } from '@pos/db/jobs';
 import { users } from '@pos/db/platform';
 import { and, eq, sql } from 'drizzle-orm';
 
-export interface BackupProblem {
+export interface Problem {
   subject: string;
   message: string;
 }
@@ -12,11 +13,13 @@ const KINDS = [
   { kind: 'backup', name: 'backup', maxHours: 30 },
   { kind: 'dump', name: 'dump', maxHours: 30 },
   { kind: 'restore_test', name: 'test of restoring', maxHours: 32 * 24 },
+  // Every hour, but it waits while something else is done, and a test of restoring may take 4.
+  { kind: 'disk', name: 'check of the disks', maxHours: 6 },
 ] as const;
 
-/** What is wrong with the backups, for the people who run the app. */
-export async function findBackupProblems(db: Database): Promise<BackupProblem[]> {
-  const problems: BackupProblem[] = [];
+/** What is wrong with the backups and the disks they see, for the people who run the app. */
+export async function findBackupProblems(db: Database): Promise<Problem[]> {
+  const problems: Problem[] = [];
   for (const { kind, name, maxHours } of KINDS) {
     const { rows } = await db.execute<{ last_good: string | null; late: boolean; error: string | null }>(sql`
       WITH good AS (SELECT max(started_at) AS at FROM backup_runs WHERE kind = ${kind} AND ok)
@@ -45,6 +48,22 @@ export async function findBackupProblems(db: Database): Promise<BackupProblem[]>
     });
   }
   return problems;
+}
+
+/**
+ * Work that failed after all retries in the last day, such as an email that was never sent. Not the
+ * sign of life, or one that failed would hold back the next ones.
+ */
+export async function findFailedJobs(db: Database): Promise<Problem[]> {
+  const { rows } = await db.execute<{ name: string; count: number }>(sql`
+    SELECT name, count(*)::int AS count FROM pgboss.job
+    WHERE state = 'failed' AND name <> ${QUEUES.signOfLife} AND completed_on > now() - interval '1 day' GROUP BY name ORDER BY name`);
+  if (rows.length === 0) return [];
+  const list = rows.map(({ name, count }) => `${name} (${count})`).join(', ');
+  return [{
+    subject: 'jobs',
+    message: `Work of the last day failed: ${list}. The reason is in: docker compose -p pos logs worker`,
+  }];
 }
 
 /** Where to write about the app itself. */

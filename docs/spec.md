@@ -14,7 +14,7 @@ memberships	user_id, tenant_id, role
 sessions, user_tokens	user_id, token_hash, expires_at, revoked_at, purpose
 audit_log	user_id, action, entity, entity_id, before, after
 platform_log	user_id, action (suspend, resume, export, delete, grant_admin, revoke_admin), tenant_id, tenant_name, reason. Not a tenant table: it stays after the company is deleted
-backup_runs	kind (backup, dump, restore_test), started_at, finished_at, ok, detail. Not a tenant table: it is about the whole database
+backup_runs	kind (backup, dump, restore_test, disk), started_at, finished_at, ok, detail. Not a tenant table: it is about the whole database
 idempotency_keys	key, request_hash, response, expires_at
 accounts	code, name, type, parent_id, is_system, is_control
 account_roles	role, account_id
