@@ -14,7 +14,7 @@ Three people take part: the **operator**, who runs the server, the **shop owner*
 | A sale, a printed receipt and the scanner work on the register of the shop | Owner | |
 | The practice week below was done, and every figure agrees | Accountant | |
 | The accountant agrees with the chart of accounts, the tax codes and the PPN setting | Accountant | |
-| Everyone has an account of their own and read their part of the [user guide](user-guide.md) | Owner | |
+| Everyone has an account of their own and read their part of the user guide, in [English](user-guide.md) or [Indonesian](user-guide.id.md) | Owner | |
 
 Choose a week that ends with the last day of a month. PPN of a month can only be settled once that month is over, and the first month-end is where mistakes show.
 

@@ -15,7 +15,7 @@ Emails are not sent; read them at http://localhost:8025. To start, choose **Crea
 
 ## Run it for real
 
-[The runbook](docs/runbook.md) has the setup of a server, updates, backups, restoring, managing companies, and what to do when something is wrong. [The user guide](docs/user-guide.md) is for the people in the shop, and [the pilot](docs/pilot.md) is the trial week before others join.
+[The runbook](docs/runbook.md) has the setup of a server, updates, backups, restoring, managing companies, and what to do when something is wrong. [The user guide](docs/user-guide.md), also [in Indonesian](docs/user-guide.id.md), is for the people in the shop, and [the pilot](docs/pilot.md) is the trial week before others join.
 
 ## Work on it
 

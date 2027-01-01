@@ -316,5 +316,6 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T39, not done until a person signs**: `docs/user-guide.md`, `docs/runbook.md` and `docs/pilot.md` are ready. Tick T39 when the accountant has signed the sheet in `docs/pilot.md` after a real week.
 - **T39**: the practice week in `docs/pilot.md` was entered in a real browser from start to end. Every figure there is what the app showed and agrees with a calculation by hand. If a posting rule changes, do it again and correct the figures.
 - **T39**: the runbook now holds everything about the server that was in `README.md`. Replacing every secret and resetting a lost authenticator were tried on throwaway copies.
+- **T39**: the user guide is in English and Indonesian. The app itself is in English, so both use its English button names. Change both files together.
 - **T39, open**: only someone with access to the database can help an owner who lost both phone and recovery codes, and the app does not record it. Decide if platform administrators should get a button for it.
 - **Web tests**: what an effect or the router changes (focus, `setParams`) can come a moment after the text a test waited for, when the computer is busy. Wait for it with `waitFor`. Two tests in `pos.test.tsx` and `sales-returns.test.tsx` did not.

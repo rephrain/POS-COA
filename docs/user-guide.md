@@ -1,5 +1,7 @@
 # User guide
 
+**English** | [Bahasa Indonesia](user-guide.id.md)
+
 For everyone who works in the app. Read the part for your work:
 
 - [Cashiers](#sell-and-take-back): signing in, selling, returns, closing the drawer
