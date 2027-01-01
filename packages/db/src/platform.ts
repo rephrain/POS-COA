@@ -35,7 +35,11 @@ export const tenants = pgTable('tenants', {
   version: integer().notNull().default(1),
   taxRegisteredFrom: date('tax_registered_from'),
   taxRegisteredUntil: date('tax_registered_until'),
+  periodLockDays: integer('period_lock_days'),
 });
+
+/** Has the work that the app does by itself. See migration 0028. */
+export const SYSTEM_USER_ID = '00000000-0000-7000-8000-000000000001';
 
 export const users = pgTable('users', {
   id: id(),

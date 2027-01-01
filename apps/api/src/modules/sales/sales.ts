@@ -90,7 +90,7 @@ async function withDetails(tx: Transaction, rows: Sale[]) {
   const used = await tx
     .select({ id: registers.id, name: registers.name })
     .from(registers)
-    .where(inArray(registers.id, rows.map(({ registerId }) => registerId)));
+    .where(inArray(registers.id, rows.flatMap(({ registerId }) => registerId ?? [])));
   const names = new Map(used.map(({ id, name }) => [id, name]));
   const open = await tx
     .select({ id: cashShifts.id })
@@ -111,8 +111,9 @@ async function withDetails(tx: Transaction, rows: Sale[]) {
   const paymentsOf = Map.groupBy(payments, ({ parentId }) => parentId);
   return rows.map((sale) => ({
     ...sale,
+    registerId: sale.registerId ?? '',
     postedAt: sale.postedAt?.toISOString() ?? null,
-    registerName: names.get(sale.registerId) ?? '',
+    registerName: names.get(sale.registerId ?? '') ?? '',
     shiftOpen: openShifts.has(sale.shiftId),
     customerName: (sale.customerId && buyerNames.get(sale.customerId)) ?? null,
     credit: creditOf(sale, paymentsOf.get(sale.id) ?? []),
@@ -127,9 +128,9 @@ const creditOf = (sale: Sale, payments: { amount: string }[]) =>
     ? new Decimal(sale.total).minus(sum(payments.map(({ amount }) => new Decimal(amount)))).toFixed(4)
     : '0';
 
-/** A cashier sees only their own sales. */
+/** Not the invoices from before go-live. A cashier sees only their own sales. */
 export const visibleTo = ({ role, userId }: Auth) =>
-  role === 'cashier' ? eq(sales.createdBy, userId) : undefined;
+  and(eq(sales.isOpening, false), role === 'cashier' ? eq(sales.createdBy, userId) : undefined);
 
 // --- Selling
 

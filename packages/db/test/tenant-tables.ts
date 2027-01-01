@@ -13,6 +13,12 @@ export const PLATFORM_TABLES = new Set([
   'public.user_tokens',
 ]);
 
+/**
+ * The tables of the job queue, which are not per company. Jobs hold only the ids of a company, its
+ * users and alerts, never business data. jobs.test.ts checks that.
+ */
+const isExempt = (name: string) => PLATFORM_TABLES.has(name) || name.startsWith('pgboss.');
+
 const POLICY = "(tenant_id = (current_setting('app.tenant_id'::text))::uuid)";
 
 interface Relation {
@@ -47,7 +53,7 @@ const isTable = ({ kind }: Relation) => kind === 'r' || kind === 'p';
 /** Every table that must be isolated: all of them, except the platform tables. */
 export async function tenantTables(client: ClientBase): Promise<string[]> {
   return (await relations(client))
-    .filter((relation) => isTable(relation) && !PLATFORM_TABLES.has(relation.name))
+    .filter((relation) => isTable(relation) && !isExempt(relation.name))
     .map(({ name }) => name);
 }
 
@@ -57,7 +63,7 @@ export async function isolationProblems(client: ClientBase): Promise<string[]> {
   for (const relation of await relations(client)) {
     const { oid, name, kind, rls, forced, invoker, tenant_column: tenantColumn } = relation;
     const report = (problem: string) => problems.push(`${name}: ${problem}`);
-    if (PLATFORM_TABLES.has(name)) continue;
+    if (isExempt(name)) continue;
     if (kind === 'v') {
       if (!invoker) report('view must set security_invoker = true, or it skips the reader’s RLS');
       continue;

@@ -19,6 +19,7 @@ import { registerInventory } from './modules/inventory/routes.ts';
 import { registerIdentity, type IdentityOptions } from './modules/identity/routes.ts';
 import type { Session } from './modules/identity/sessions.ts';
 import { registerPurchasing } from './modules/purchasing/routes.ts';
+import { registerReporting } from './modules/reporting/routes.ts';
 import { registerSales } from './modules/sales/routes.ts';
 import { registerTenancy } from './modules/tenancy/routes.ts';
 
@@ -119,6 +120,7 @@ export async function buildApp({
   registerInventory(app, db);
   registerPurchasing(app, db);
   registerSales(app, db);
+  registerReporting(app, db);
   registerTenancy(app, db);
   await registerIdentity(app, { db, secretKey, secureCookies, mailer, publicUrl });
 

@@ -8,7 +8,7 @@ Conventions
 • Drafts may be edited. Posted documents change only through a reversal.
 Tables
 Table	Main columns beyond the conventions
-tenants	name, slug, timezone, currency, decimals, cash_rounding_step, status, go_live_date, tax_registered_from, tax_registered_until
+tenants	name, slug, timezone, currency, decimals, cash_rounding_step, status, go_live_date, tax_registered_from, tax_registered_until, period_lock_days (empty: months are closed by people)
 users	email, password_hash, totp_secret (encrypted), is_platform_admin, status
 memberships	user_id, tenant_id, role
 sessions, user_tokens	user_id, token_hash, expires_at, revoked_at, purpose
@@ -18,14 +18,14 @@ accounts	code, name, type, parent_id, is_system, is_control
 account_roles	role, account_id
 tax_codes	name, rate, inclusive, base_numerator, base_denominator
 payment_methods	name, kind (cash, bank, clearing), account_id
-periods	starts_on, ends_on, status
+periods	starts_on, ends_on, status, reopened_on
 number_sequences	doc_type, year, next_value
 units, categories	name
 items	sku, barcode, name, kind (stock, service, non_stock), unit_id, category_id, price, tax_code_id, reorder_point, reorder_qty, preferred_supplier_id
 customers, suppliers	code, name, phone, email, tax_number, payment_terms_days, credit_limit (customers)
 warehouses, registers	name; registers have warehouse_id
 cash_shifts	register_id, user_id, method_id (the cash drawer), opened_at, closed_at, opening_cash, counted_cash, expected_cash
-sales	customer_id, register_id, shift_id, subtotal, discount, tax, rounding, total, due_date, is_opening
+sales	customer_id, register_id (empty for opening invoices), shift_id, subtotal, discount, tax, rounding, total, due_date, is_opening
 sale_lines	item_id, qty, price, discount, tax_code_id, net_amount, tax_base, tax_rate, tax_amount, unit_cost
 sale_payments	sale_id, method_id, amount, reference, settlement_id
 customer_receipts, receipt_allocations	customer_id, method_id, shift_id (the drawer, for cash), amount; sale_id, amount
@@ -38,10 +38,12 @@ purchase_returns, purchase_return_lines	supplier_id, bill_id, total; receipt_lin
 stock_movements	item_id, warehouse_id, qty, value, source_type, source_line_id
 stock_balances	item_id, warehouse_id, quantity, total_value
 stock_counts, transfers and their lines	warehouse_id or from/to, is_opening (counts); item_id, expected_qty, counted_qty or qty, unit_cost (opening)
-money_entries	kind (expense, cash transfer, capital, drawings, opening balance, supplier refund, bad debt), from_account_id, to_account_id, amount, supplier_id, sale_id, note
+money_entries	kind (expense, cash transfer, capital, drawings, opening balance, supplier refund, bad debt, tax payment), from_account_id, to_account_id, amount, supplier_id, sale_id, tax_settlement_id, note
 settlements	method_id, bank_account_id, gross, fee, net
 bank_reconciliations, reconciliation_lines	account_id, statement_date, statement_balance, undone_at; journal_line_id
-tax_settlements	from_date, to_date, output, input, paid, bank_account_id
+tax_settlements	from_date, to_date, output, input (claimed), due, is_opening. What is paid follows from the money entries
+year_closes	year, net_profit, drawings
+alerts	kind (mismatch, job failed, reorder), subject, message, resolved_at
 journal_entries	entry_date, period_id, source_type, source_id, rule_version, is_closing, memo
 journal_lines	entry_id, account_id, debit, credit, customer_id, supplier_id
 Statuses are draft, posted and reversed. Purchase orders use draft, approved, partial, closed and cancelled. Paid state on invoices and bills is derived from allocations. Periods are open or closed.
@@ -62,8 +64,9 @@ Catalog	/items, /units, /categories, /customers, /customers/choices, /suppliers,
 Sales	/shifts, /shifts/{id}/close, /sales, /sales/{id}/void, /sales-returns, /sales-returns/returnable, /invoices, /customer-receipts, /settlements, /settlements/unsettled
 Purchasing	/purchase-orders, /goods-receipts, /supplier-bills, /supplier-bills/unbilled, /supplier-payments, /supplier-payments/open, /purchase-returns, /purchase-returns/returnable
 Inventory	/stock, /stock-counts, /transfers, /opening-stock
-Accounting	/accounts, /tax-codes, /tax-registration, /go-live, /company-settings, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /bank-reconciliations/unreconciled, /bank-reconciliations/{id}/undo, /tax-settlements
-Reports	/reports/{name} with format=json or csv
+Accounting	/accounts, /tax-codes, /tax-registration, /go-live, /company-settings, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /bank-reconciliations/unreconciled, /bank-reconciliations/{id}/undo, /tax-settlements, /tax-settlements/next, /year-closes, /opening-invoices, /opening-bills, /opening-tax
+Alerts	/alerts with state=open or resolved
+Reports	/reports/{name} with format=json or csv: trial-balance, balance-sheet, receivables-aging, payables-aging and stock-valuation at the end of a day (to); profit-and-loss, cash-flow, journal, ledger (accountId), stock-card (itemId), sales-summary, purchase-summary and tax-summary for a span of days (from, to)
 Platform	/platform/tenants with suspend, export and delete actions
 Documents are posted with POST /{resource}/{id}/post and reversed with /reverse. A POS sale posts in one request.
 Screens
@@ -75,7 +78,7 @@ POS	Open shift, sell, receipt, return, close shift
 Sales	Sales list, invoices, customer receipts, settlements
 Purchasing	Orders, receipts, bills, payments, returns
 Inventory	Stock list and card, counts, transfers
-Accounting	Journals, money entries, bank reconciliation, tax settlement, reports
+Accounting	Journals, money entries, bank reconciliation, tax settlement, year-end, reports, alerts
 Platform	Tenant list and actions
 Permissions
 Action	Owner	Accountant	Manager	Cashier

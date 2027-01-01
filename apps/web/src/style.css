@@ -363,3 +363,37 @@ button.primary {
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
+.report {
+  max-width: 48rem;
+}
+.lines .sum > * {
+  padding-bottom: 0.75rem;
+  border-top: 1px solid var(--line);
+  font-weight: 600;
+}
+.lines.ledger {
+  min-width: 44rem;
+}
+.lines.ledger :is(th, td):nth-child(2):not(:last-child) {
+  width: auto;
+  text-align: start;
+}
+.lines.ledger .sum > td:nth-child(2):not(:last-child) {
+  width: 9rem;
+  text-align: end;
+}
+.lines.table :is(th, td):is(.text, .date) {
+  width: auto;
+  text-align: start;
+}
+.lines.table :is(th, td).date,
+.lines.table td.number {
+  white-space: nowrap;
+}
+.lines.table :is(th, td).number {
+  width: 7rem;
+}
+.lines.table .head > * {
+  padding-top: 0.75rem;
+  font-weight: 600;
+}

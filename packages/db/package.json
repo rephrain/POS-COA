@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./jobs": "./src/jobs.ts",
     "./journal": "./src/journal.ts",
     "./platform": "./src/platform.ts",
     "./stock": "./src/stock.ts",
@@ -13,7 +14,8 @@
   "dependencies": {
     "@pos/shared": "workspace:*",
     "drizzle-orm": "0.45.4",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "pg-boss": "12.43.0"
   },
   "devDependencies": {
     "@testcontainers/postgresql": "12.2.4",

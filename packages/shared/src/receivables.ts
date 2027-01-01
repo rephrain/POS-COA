@@ -14,6 +14,8 @@ export const customerChoicesSchema = z.object({ items: z.array(customerChoiceSch
 export const invoiceSchema = z.object({
   id: z.uuid(),
   number: z.string(),
+  /** For an invoice from before go-live, usually its old number. */
+  note: z.string().nullish(),
   customerId: z.uuid(),
   customerName: z.string(),
   docDate: z.string(),

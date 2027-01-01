@@ -23,7 +23,8 @@ export async function createEmptyDatabase(): Promise<string> {
  * `owner` connects as pos_owner, for test-only tables.
  */
 export async function createTestDatabase() {
-  const url = new URL(await createEmptyDatabase());
+  const ownerUrl = await createEmptyDatabase();
+  const url = new URL(ownerUrl);
   await migrate(url.href);
   const owner = new Pool({ connectionString: url.href });
   url.username = 'pos_app';
@@ -31,6 +32,8 @@ export async function createTestDatabase() {
   return {
     db,
     owner,
+    /** For tests of the job queue, which has connections of its own. */
+    urls: { app: url.href, owner: ownerUrl },
     close: async () => {
       await Promise.all([pool.end(), owner.end()]);
     },

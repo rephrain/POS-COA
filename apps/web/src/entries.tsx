@@ -12,8 +12,10 @@ import {
   type Period,
 } from '@pos/shared';
 import { useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { accountsUnder, capitalize, loadAccounts, Messages, text } from './accounting-setup.tsx';
 import { api } from './api.ts';
+import { loadUnpaidTax } from './closing.tsx';
 import { SupplierSelect } from './purchasing.tsx';
 import { loadOpenInvoices } from './receivables.tsx';
 import { loadAll, loadFirst, useRecords } from './records.ts';
@@ -90,7 +92,7 @@ export function Periods() {
   return (
     <>
       <h1>Periods</h1>
-      <p>Entries can only be dated in an open period. Close a month once its books are final.</p>
+      <p>Entries can only be dated in an open period. New months open by themselves a week early. Close a month once its books are final. <Link to="/year-end">Year-end</Link> closes a whole year.</p>
       {newest && oldest && (
         <p className="row">
           {[monthFrom(newest, 1), monthFrom(oldest, -1)].map((month) => (
@@ -131,6 +133,7 @@ const KIND: Record<MoneyKind, { label: string; from: string; to: string }> = {
   opening_balance: { label: 'Opening balance', from: '', to: 'Balance of' },
   supplier_refund: { label: 'Supplier pays back a credit', from: '', to: 'Paid into' },
   bad_debt: { label: 'Bad debt, an invoice that will not be paid', from: '', to: '' },
+  tax_payment: { label: 'Payment of settled tax', from: 'Paid from', to: '' },
 };
 
 /** Expense accounts, except the system ones that only automatic posting uses. */
@@ -163,20 +166,39 @@ function InvoiceSelect({ selected }: { selected: string }) {
   );
 }
 
+function TaxSelect({ selected }: { selected: string }) {
+  const { error, data } = useRecords(loadUnpaidTax);
+  return (
+    <label>
+      Tax settlement
+      {/* Keyed, because the choice can only be shown once the list is there. */}
+      <select key={data ? 'ready' : 'loading'} name="tax" defaultValue={selected} required>
+        <option value="">{error ?? 'Choose a settlement'}</option>
+        {data?.map(({ id, number, due, paid }) => (
+          <option key={id} value={id}>{number}, {showAmount(new Decimal(due).minus(paid).toFixed())} to pay</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function MoneyEntryForm(props: {
   accounts: Account[];
   /** The draft to edit, or null for a new entry. */
   draft: MoneyEntry | null;
+  /** The settlement whose tax a new entry pays. */
+  payTax: string | null;
   busy: boolean;
   onSave: (body: object) => void;
   onCancel: () => void;
 }) {
-  const { accounts, draft, busy, onSave, onCancel } = props;
-  const [kind, setKind] = useState<MoneyKind>(draft?.kind ?? 'expense');
+  const { accounts, draft, payTax, busy, onSave, onCancel } = props;
+  const [kind, setKind] = useState<MoneyKind>(draft?.kind ?? (payTax ? 'tax_payment' : 'expense'));
   const { from, to } = MONEY_KIND_ACCOUNTS[kind];
   // The server dates it at go-live.
   const isOpening = kind === 'opening_balance';
-  const money = accountsUnder(['CASH', 'BANK'], accounts);
+  // Tax is paid from a bank account.
+  const money = accountsUnder(kind === 'tax_payment' ? ['BANK'] : ['CASH', 'BANK'], accounts);
   return (
     <form
       className="row"
@@ -191,6 +213,7 @@ function MoneyEntryForm(props: {
           toAccountId: to ? text(form, 'to') : null,
           supplierId: kind === 'supplier_refund' ? text(form, 'supplier') : null,
           saleId: kind === 'bad_debt' ? text(form, 'sale') : null,
+          ...(kind === 'tax_payment' && { taxSettlementId: text(form, 'tax') }),
           note: text(form, 'note'),
         });
       }}
@@ -221,9 +244,10 @@ function MoneyEntryForm(props: {
         />
       </label>
       {kind === 'bad_debt' && <InvoiceSelect selected={draft?.saleId ?? ''} />}
+      {kind === 'tax_payment' && <TaxSelect selected={draft?.taxSettlementId ?? payTax ?? ''} />}
       {kind === 'supplier_refund' && <SupplierSelect selected={draft?.supplierId ?? undefined} />}
       {from && (
-        <label>
+        <label key={`from ${kind === 'tax_payment'}`}>
           {KIND[kind].from}
           <select name="from" defaultValue={draft?.fromAccountId ?? ''} required>
             <option value="">Choose an account</option>
@@ -253,6 +277,7 @@ function MoneyEntryForm(props: {
 }
 
 export function MoneyEntries() {
+  const [params] = useSearchParams();
   const [count, setCount] = useState(PAGE);
   const load = useMemo(
     () => () => loadWithAccounts(loadFirst('/money-entries', moneyEntryList, count)),
@@ -265,10 +290,11 @@ export function MoneyEntries() {
   const labels = new Map(data?.accounts.map((account) => [account.id, accountLabel(account)]));
   const accountName = (id: string | null) => (id && labels.get(id)) ?? '';
 
-  const describe = ({ kind, fromAccountId, toAccountId, saleNumber, note }: MoneyEntry) =>
+  const describe = ({ kind, fromAccountId, toAccountId, saleNumber, taxSettlementNumber, note }: MoneyEntry) =>
     [
       kind === 'bad_debt' ? 'Bad debt' : KIND[kind].label,
       saleNumber,
+      taxSettlementNumber,
       [accountName(fromAccountId), accountName(toAccountId)].filter(Boolean).join(' → '),
       note,
     ]
@@ -300,6 +326,7 @@ export function MoneyEntries() {
           key={`${draft?.id ?? 'new'} ${draft?.version ?? 0} ${saves}`}
           accounts={data.accounts}
           draft={draft}
+          payTax={saves ? null : params.get('pay-tax')}
           busy={busy}
           onCancel={startOver}
           onSave={(body) => {

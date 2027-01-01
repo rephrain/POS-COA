@@ -26,7 +26,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Auth } from '../src/app.ts';
 import { createAccountingSetup } from '../src/modules/accounting/template.ts';
 import { moveStock } from '../src/modules/inventory/stock.ts';
-import { createApp } from './helpers.ts';
+import { checkBooks, checkReports, createApp } from './helpers.ts';
 
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
 let app: Awaited<ReturnType<typeof createApp>>;
@@ -529,6 +529,8 @@ test('random sales: the amounts add up, and the books match the sales and the st
       // The stock in these tests came in without a journal entry.
       expect(received.plus(book('INVENTORY')).toFixed()).toBe(check.stock);
       expect(book('COGS').toFixed()).toBe(book('INVENTORY').negated().toFixed());
+      await checkReports((path) => send('GET', path), [], ['Inventory']);
+      await checkBooks(database.db, auth.tenantId, ['Inventory']);
     }),
     { numRuns: 25 },
   );
@@ -1404,6 +1406,9 @@ test('random returns: everything that came back in parts undoes the sale exactly
         const { SALES = '0', SALES_DISCOUNT = '0', SALES_RETURN = '0', ...others } = await ledger();
         expect(Number(SALES) + Number(SALES_DISCOUNT) + Number(SALES_RETURN)).toBe(0);
         expect(others).toEqual({});
+        // The stock in these tests came in without a journal entry.
+        await checkReports((path) => send('GET', path), [], ['Inventory']);
+        await checkBooks(database.db, auth.tenantId, ['Inventory']);
       },
     ),
     { numRuns: 40 },

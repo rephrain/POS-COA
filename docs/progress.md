@@ -52,10 +52,10 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 ## Phase 6: Reports and automation
 
-- [ ] T31 Ledger, trial balance, P&L, balance sheet
-- [ ] T32 Cash flow, aging, stock and summary reports, CSV
-- [ ] T33 Tax settlement, year-end close, opening invoices and bills
-- [ ] T34 Reconciliation, reorder, period jobs and alerts
+- [x] T31 Ledger, trial balance, P&L, balance sheet
+- [x] T32 Cash flow, aging, stock and summary reports, CSV
+- [x] T33 Tax settlement, year-end close, opening invoices and bills
+- [x] T34 Reconciliation, reorder, period jobs and alerts
 
 ## Phase 7: Release
 
@@ -107,7 +107,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
   - Left out of T19: clearing and locking Opening Balance Equity; stock taken by the owner or given away; freight-in.
   - Before T21: tax that cannot be credited goes into cost; tax invoice number and status; the claim deadline.
   - Before T27 to T30: drawer differences per cashier; matching each payout to Clearing.
-  - Before T31: PPV within cost of sales; net sales below discounts; reporting standard, with a bad-debt allowance and inventory write-downs if SAK EP.
+  - After T31: the reporting standard, with a bad-debt allowance and inventory write-downs if SAK EP. The reports name no standard. Net sales and PPV in cost of sales are done.
   - Before T33: no reopening after the tax return is filed; settle only the input tax claimed.
   - No task yet: second approval above an amount, limits on manual posting to 3200 and 3900, equity accounts for a PT, regional restaurant tax.
 - **PPN settings, approved 2026-12-31** (migration `0012`, before T15): tax codes have a taxable base as a fraction, and the company has PPN registration dates. The dates are on the Tax codes screen, because there is no company settings screen yet. Owners change them; everyone can read them.
@@ -232,3 +232,41 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T30**: lock order: shift, sale, customer, then items and stock as before.
 - **T30, open**: ask the accountant whether a debt that is paid after its year was closed may be recovered by reversing the write-off, and how output tax on bad debts is treated. Bad debt now posts the whole open amount, including tax.
 - **T30, for T33**: `sales.is_opening` still has to be added.
+- **T31**: reports are in `modules/reporting`. They read journal lines only, with plain SQL, and store nothing. The server decides the layout, so the CSV of T32 can use the same functions.
+- **T31**: an account belongs to the group of its role, or of the nearest account above it with a role. Revenue without a sales role is other income, and expenses without a cost role are expenses. Interest and income tax are ordinary expenses, because their accounts have no role.
+- **T31**: Profit and Loss leaves out entries with `is_closing`; all other reports include them. T33 must set `is_closing` on the year-end entry and move revenue, expenses and drawings into Retained Earnings. `reports.test.ts` checks this with a hand-made closing entry.
+- **T31**: the year is the calendar year. The Balance Sheet shows results of earlier years separately until they are closed.
+- **T31**: ledger balances are positive on the normal side of the account type, so contra accounts are negative. Its lines and totals come from one statement.
+- **T32, spec changed**: nine more report names in `docs/spec.md`, each with `format=json` or `csv`. All need `view_reports`.
+- **T32**: aging, summaries and stock are added up from documents and movements, not from the journal, and each report compares itself with its control accounts in `checks`. The screen shows a difference as a mistake in the app. `checkReports` in `apps/api/test/helpers.ts` compares all of them; call it in tests of new documents.
+- **T32**: a document counts on its own date and its reversal on the date of the reversal, so undoing something later does not change a report of an earlier day. Only a document with an earlier date does.
+- **T32**: aging counts days past the due date, per partner. Credit with a supplier that no bill used yet has its own column.
+- **T32**: cash flow uses the direct method. Money between cash and bank accounts is no flow, card sales count once settled, and a manual journal is split over the accounts it was for. So loans and equipment are listed by account under Other.
+- **T32**: the summaries follow the documents. Journals typed in by hand and bad debts are not in them.
+- **T32**: stock movements always have the date of their journal entry. Keep that so, or the valuation of an earlier day no longer matches.
+- **T32**: a CSV has all lines, also of paged reports. It uses commas and decimal points, and text that a spreadsheet would run as a formula gets a leading quote.
+- **T32, open**: Excel with Indonesian settings expects semicolons and decimal commas, so it may need the import dialog.
+- **T32, for T33**: opening invoices and bills must be in the aging reports, but not in the sales, purchase and tax summaries. The checks there look only at the events of sales and purchases. Add tax settlement to `ACTIVITIES` if it gets a new event.
+- **T33, spec changed**: new table `year_closes`; `tax_settlements` has `due` and `is_opening`, and no `paid` and `bank_account_id`, because tax is paid with money entries of the new kind `tax_payment`, also in parts. New endpoints `/tax-settlements/next`, `/year-closes`, `/opening-invoices`, `/opening-bills` and `/opening-tax`. `sales.register_id` is empty for opening invoices.
+- **T33**: these documents are posted by one request (`modules/accounting/posted-documents.ts`) and reversed on their own date, as if they had never been there. Owners and accountants only.
+- **T33**: a settlement takes everything on Output and Input Tax up to its last day that was not settled yet, also what was entered late. The accountant enters the input tax claimed; the rest carries forward. Only the last one can be reversed, and only when it is not paid. It needs an open period.
+- **T33**: posting rules version 3: a tax balance on the other side, after returns, moves along with the settlement.
+- **T33, answers T14**: closing a year closes all its months, and the months before it. None can be opened, and no month added there, until the close is reversed with a reason. Years are closed in order and reversed in the other order. December is opened inside that transaction only.
+- **T33**: December's tax must be settled before the year is closed, because the settlement is dated 31 December. Otherwise January's settlement takes it along.
+- **T33**: opening invoices are `sales` with `is_opening` and without lines, and opening bills are `supplier_bills` with `is_opening`. They are in the invoice, payment and aging lists, and not in the lists and summaries of sales and purchases. `visibleTo` and `PayableKind.where` keep them out.
+- **T33**: goods received before go-live and not billed yet have no opening document. Leave them out of the opening stock and enter a goods receipt; the books are then the same.
+- **T33, for T34**: TAX_DUE equals the due amounts of standing settlements less their payments.
+- **T33, for T35**: `close` in `year-closes.ts` can be called by the job. It refuses a year that is not over or not in order.
+- **T33, open**: ask the accountant whether a month must stay closed after its tax return was filed. Now it can be opened again with a reason, unless its year is closed.
+- **T34, spec changed**: new table `alerts`, endpoint `GET /alerts` and screen Alerts; `tenants.period_lock_days`, set under Company settings; `periods.reopened_on`. New service `worker` in Compose, from the same image.
+- **T34**: pg-boss 12.43.0 keeps its queue in the schema `pgboss`. `installJobs` in `packages/db/src/jobs.ts` creates it as `pos_owner` with every migration; the worker runs as `pos_app` and cannot change tables. `packageExtensions` in `pnpm-workspace.yaml` keeps one copy of Drizzle; change the version there too when updating pg-boss.
+- **T34, answers T08**: the isolation test leaves out the schema `pgboss`, because the queue is not per company. Jobs may hold only ids. `jobs.test.ts` checks that.
+- **T34**: the worker looks every hour, and when it starts, for companies where a new day began in their time zone. Each job in `apps/api/src/jobs/daily.ts` is one transaction per company and day, with an idempotency key such as `daily reorder 2027-01-31`. A new daily job is one more line in `JOBS`.
+- **T34**: what the app does by itself is recorded under the user `automatic@pos.invalid`. It is disabled, its membership is inactive, and it is not in the list of users.
+- **T34**: the nightly check compares the trial balance, each entry, Accounts Receivable, Accounts Payable, Inventory, Goods Received Not Invoiced, Tax Payable, and the stock balances with their movements, in one database snapshot. It corrects nothing. `checkBooks` in `apps/api/test/helpers.ts` runs it in tests; call it in tests of new documents.
+- **T34**: an alert stays open until the check no longer finds its cause, and nobody can dismiss it. People get one email when it opens: owners and accountants about the books and failed jobs, owners and managers about items. The queue retries emails for about a day.
+- **T34**: an item is ordered when what is on hand in all warehouses plus what is on order, drafts included, is at or below its reorder point. The draft has whole lots of the reorder quantity and the last cost, or 0. A cancelled draft comes back the next night while the item is low.
+- **T34**: months open a week early. They close by themselves only if the company set a number of days, counted again after someone reopens one. Then a year is closed too once all its months are, unless someone reversed its close.
+- **T34, T09 not changed**: invitations, signup and password links are still sent directly. In the queue, those secret links would be stored readable in the database, and people see at once when sending fails.
+- **T34, T28 not added**: Clearing is not checked, because manual entries on it are allowed and would raise false alerts.
+- **T34, for T38**: the worker logs one JSON line per job. Watch for `"level":"error"`, and for a worker that logs nothing for a day.

@@ -37,6 +37,7 @@ export const moneyKindSchema = z.enum([
   'opening_balance',
   'supplier_refund',
   'bad_debt',
+  'tax_payment',
 ]);
 export type MoneyKind = z.infer<typeof moneyKindSchema>;
 /** The accounts a person chooses. The rest follow from the posting rules. */
@@ -48,6 +49,7 @@ export const MONEY_KIND_ACCOUNTS = {
   opening_balance: { from: false, to: true },
   supplier_refund: { from: false, to: true },
   bad_debt: { from: false, to: false },
+  tax_payment: { from: true, to: false },
 } as const satisfies Record<MoneyKind, { from: boolean; to: boolean }>;
 
 const moneyEntryFields = z.object({
@@ -62,6 +64,8 @@ const moneyEntryFields = z.object({
   supplierId: z.uuid().nullable().default(null),
   /** Only for a bad debt: the invoice that is written off. */
   saleId: z.uuid().nullable().default(null),
+  /** Only for a tax payment: the settlement that is paid. */
+  taxSettlementId: z.uuid().nullable().default(null),
   note: noteSchema,
 });
 function hasFittingAccounts(entry: z.infer<typeof moneyEntryFields>): boolean {
@@ -71,10 +75,11 @@ function hasFittingAccounts(entry: z.infer<typeof moneyEntryFields>): boolean {
     (entry.toAccountId !== null) === to &&
     (!to || entry.fromAccountId !== entry.toAccountId) &&
     (entry.supplierId !== null) === (entry.kind === 'supplier_refund') &&
-    (entry.saleId !== null) === (entry.kind === 'bad_debt')
+    (entry.saleId !== null) === (entry.kind === 'bad_debt') &&
+    (entry.taxSettlementId !== null) === (entry.kind === 'tax_payment')
   );
 }
-const ACCOUNTS_MESSAGE = 'Choose the accounts this kind needs, two different ones, a supplier only for a refund and an invoice only for a bad debt';
+const ACCOUNTS_MESSAGE = 'Choose the accounts this kind needs, two different ones, a supplier only for a refund, an invoice only for a bad debt and a settlement only for a tax payment';
 export const createMoneyEntrySchema = moneyEntryFields.refine(hasFittingAccounts, ACCOUNTS_MESSAGE);
 export const updateMoneyEntrySchema = moneyEntryFields
   .extend(versionSchema.shape)
@@ -94,6 +99,9 @@ export const moneyEntrySchema = z.object({
   saleId: z.uuid().nullable(),
   /** Of the invoice that is written off. Only in the list. */
   saleNumber: z.string().nullish(),
+  taxSettlementId: z.uuid().nullish(),
+  /** Of the settlement that is paid. Only in the list. */
+  taxSettlementNumber: z.string().nullish(),
   note: z.string().nullable(),
   reversesId: z.uuid().nullable(),
   reversedById: z.uuid().nullable(),

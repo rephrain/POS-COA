@@ -387,6 +387,37 @@ row(
    Cr TAX_IN 30000`,
 );
 row(
+  'Settle tax for a period, after more came back than was bought',
+  'tax_settlement',
+  { output: '30000', input: '-5000' },
+  `Dr TAX_OUT 30000
+   Dr TAX_IN 5000
+   Cr TAX_DUE 35000`,
+);
+row(
+  'Settle tax for a period, after more came back than was sold',
+  'tax_settlement',
+  { output: '-3000', input: '50000' },
+  `Cr TAX_OUT 3000
+   Dr TAX_IN 3000`,
+);
+row(
+  'Close a year with a profit',
+  'year_end',
+  { accounts: [{ accountId: 'sales', balance: '-1000' }, { accountId: 'rent', balance: '300' }, { accountId: 'drawings', balance: '100' }] },
+  `Dr sales 1000
+   Cr rent 300
+   Cr drawings 100
+   Cr RETAINED 600`,
+);
+row(
+  'Close a year with a loss',
+  'year_end',
+  { accounts: [{ accountId: 'rent', balance: '300' }] },
+  `Cr rent 300
+   Dr RETAINED 300`,
+);
+row(
   'Pay the settled tax',
   'tax_payment',
   { bankAccountId: 'bank', amount: '20000' },

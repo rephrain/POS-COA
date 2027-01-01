@@ -54,6 +54,40 @@ export function CompanySettings() {
           <button disabled={busy}>Save</button>
         </form>
       )}
+      <h2>Closing months</h2>
+      {data && (
+        <p>
+          {data.periodLockDays === null
+            ? 'Months stay open until someone closes them.'
+            : `A month closes by itself ${data.periodLockDays} days after it ends. Once all months of a year are closed, the year is closed too.`}
+        </p>
+      )}
+      {data && can(tenant.role, 'administer') && (
+        <form
+          key={`lock ${data.version}`}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const days = text(new FormData(event.currentTarget), 'days').trim();
+            const body = { periodLockDays: days ? Number(days) : null, version: data.version };
+            change(async () => {
+              await api('/company-settings', companySettingsSchema, { method: 'PUT', body });
+              return 'Saved when months close';
+            });
+          }}
+        >
+          <p>
+            Leave enough days to enter the last bills and settle the PPN of the month. A month that was opened again gets
+            the same days once more.
+          </p>
+          <div className="row">
+            <label>
+              Close a month after this many days (empty for never)
+              <input name="days" type="number" min={0} max={366} step={1} defaultValue={data.periodLockDays ?? ''} />
+            </label>
+            <button disabled={busy}>Save days</button>
+          </div>
+        </form>
+      )}
       <Messages notice={notice} error={error} />
     </>
   );

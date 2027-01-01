@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { Auth } from '../src/app.ts';
 import { createAccountingSetup } from '../src/modules/accounting/template.ts';
 import { moveStock } from '../src/modules/inventory/stock.ts';
-import { createApp } from './helpers.ts';
+import { checkBooks, checkReports, createApp } from './helpers.ts';
 
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
 let app: Awaited<ReturnType<typeof createApp>>;
@@ -143,6 +143,20 @@ test('opening stock, cash and bank are dated at go-live and balance against open
   expect((await send('GET', 'stock-counts')).json()).toMatchObject({ items: [] });
   expect((await send('GET', 'opening-stock')).json<{ items: object[] }>().items).toHaveLength(1);
   expect((await reverseIt('stock-counts', opening)).statusCode).toBe(404);
+});
+
+test('reports agree with the ledger on the go-live date, also after an opening is undone', async () => {
+  await setGoLive();
+  const kopi = await addItem();
+  const opening = await draft<OpeningStock>('opening-stock', stock([[kopi, '2', '500']]));
+  await postIt('opening-stock', opening);
+  await postIt('money-entries', await draft<MoneyEntry>('money-entries', money(cash, '70')));
+  const get = (path: string) => send('GET', path);
+  await checkReports(get, [GO_LIVE]);
+  await checkBooks(database.db, auth.tenantId);
+  await reverseIt('opening-stock', opening);
+  await checkReports(get, [GO_LIVE]);
+  await checkBooks(database.db, auth.tenantId);
 });
 
 test('a posted opening is undone on its own date, and can then be entered again', async () => {

@@ -125,6 +125,18 @@ export const periods = pgTable('periods', {
   startsOn: date('starts_on').notNull(),
   endsOn: date('ends_on').notNull(),
   status: text({ enum: ['open', 'closed'] }).notNull().default('open'),
+  reopenedOn: date('reopened_on'),
+});
+
+export const alerts = pgTable('alerts', {
+  id: uuid().primaryKey().default(sql`uuidv7()`),
+  tenantId: uuid('tenant_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').notNull(),
+  kind: text({ enum: ['mismatch', 'job_failed', 'reorder'] }).notNull(),
+  subject: text().notNull(),
+  message: text().notNull(),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
 });
 
 /** The columns every document has. */
@@ -150,6 +162,7 @@ export const moneyEntries = pgTable('money_entries', {
   amount: numeric({ precision: 19, scale: 4 }).notNull(),
   supplierId: uuid('supplier_id'),
   saleId: uuid('sale_id'),
+  taxSettlementId: uuid('tax_settlement_id'),
   note: text(),
 });
 
@@ -227,6 +240,7 @@ export const supplierBills = pgTable('supplier_bills', {
   taxCreditable: boolean('tax_creditable').notNull(),
   methodId: uuid('method_id'),
   warehouseId: uuid('warehouse_id'),
+  isOpening: boolean('is_opening').notNull().default(false),
   total: numeric({ precision: 19, scale: 4 }).notNull(),
 });
 export const billLines = pgTable('bill_lines', {
@@ -286,7 +300,9 @@ export const cashShifts = pgTable('cash_shifts', {
 });
 export const sales = pgTable('sales', {
   ...stockDocument,
-  registerId: uuid('register_id').notNull(),
+  /** Null for an opening invoice. */
+  registerId: uuid('register_id'),
+  isOpening: boolean('is_opening').notNull().default(false),
   shiftId: uuid('shift_id'),
   customerId: uuid('customer_id'),
   dueDate: date('due_date'),
@@ -378,4 +394,19 @@ export const reconciliationLines = pgTable('reconciliation_lines', {
   parentId: uuid('parent_id').notNull(),
   journalLineId: uuid('journal_line_id').notNull(),
   undone: boolean().notNull().default(false),
+});
+export const taxSettlements = pgTable('tax_settlements', {
+  ...stockDocument,
+  fromDate: date('from_date').notNull(),
+  toDate: date('to_date').notNull(),
+  output: numeric({ precision: 19, scale: 4 }).notNull(),
+  input: numeric({ precision: 19, scale: 4 }).notNull(),
+  due: numeric({ precision: 19, scale: 4 }).notNull(),
+  isOpening: boolean('is_opening').notNull().default(false),
+});
+export const yearCloses = pgTable('year_closes', {
+  ...stockDocument,
+  year: integer().notNull(),
+  netProfit: numeric('net_profit', { precision: 19, scale: 4 }).notNull(),
+  drawings: numeric({ precision: 19, scale: 4 }).notNull(),
 });

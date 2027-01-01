@@ -4,12 +4,15 @@ import { Decimal, type AccountRole, type Amount } from '@pos/shared';
  * The posting table of docs/architecture.md, section 6, as code. Each rule turns one business
  * event into journal lines and does nothing else. Raise the version when a rule changes.
  */
-export const RULE_VERSION = 2;
+export const RULE_VERSION = 3;
 
 /** An account found by its role, or a chosen account limited to what the rule allows. */
 export type Target =
   | AccountRole
-  | { accountId: string; allowed: readonly AccountRole[] | 'operating_expense' | 'non_control' };
+  | {
+      accountId: string;
+      allowed: readonly AccountRole[] | 'operating_expense' | 'non_control' | 'result';
+    };
 
 export interface Line {
   target: Target;
@@ -103,12 +106,17 @@ export interface PostingEvents {
   cash_transfer: { fromAccountId: string; toAccountId: string; amount: Amount };
   capital: Money;
   drawings: Money;
-  /** At the end of a tax period. The input tax is only what is claimed in that return. */
+  /**
+   * At the end of a tax period. The input tax is only what is claimed in that return. Signed: below
+   * zero when more came back than was sold or bought.
+   */
   tax_settlement: { output: Amount; input: Amount };
   tax_payment: { bankAccountId: string; amount: Amount };
   expense: Money & { expenseAccountId?: string };
   /** Signed: counted minus expected cash. */
   shift_difference: { accountId: string; difference: Amount };
+  /** Moves the result and the drawings of a year into Retained Earnings. Signed: debit less credit. */
+  year_end: { accounts: { accountId: string; balance: Amount }[] };
   /** Written by an accountant, for events without a rule of their own, such as loans. */
   manual_journal: { lines: { accountId: string; debit: Amount; credit: Amount }[] };
 }
@@ -241,8 +249,8 @@ const RULES: { [T in EventType]: (event: PostingEvents[T]) => Line[] } = {
     // Input tax above the output tax carries forward to a later period.
     const offset = Decimal.min(e.input, e.output);
     return [
-      debit('TAX_OUT', e.output),
-      credit('TAX_IN', offset),
+      signed('TAX_OUT', e.output),
+      signed('TAX_IN', offset.negated()),
       credit('TAX_DUE', new Decimal(e.output).minus(offset)),
     ];
   },
@@ -257,6 +265,15 @@ const RULES: { [T in EventType]: (event: PostingEvents[T]) => Line[] } = {
   shift_difference: (e) => [
     signed(money(e.accountId, ['CASH']), e.difference),
     signed('CASH_DIFF', minus(e.difference)),
+  ],
+  year_end: (e) => [
+    ...e.accounts.map(({ accountId, balance }) =>
+      signed({ accountId, allowed: 'result' }, minus(balance)),
+    ),
+    signed(
+      'RETAINED',
+      e.accounts.reduce((sum, { balance }) => sum.plus(balance), ZERO),
+    ),
   ],
   manual_journal: (e) =>
     e.lines.map((line) => ({

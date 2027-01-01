@@ -31,7 +31,7 @@ function openWith(role: Role, ...sales: Sale[]) {
     if (url.includes('/session')) return Promise.resolve(Response.json(session));
     if (url.includes('/company-settings')) {
       return Promise.resolve(Response.json({
-        name: 'Toko Demo', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: '0', version: 1,
+        name: 'Toko Demo', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: '0', periodLockDays: null, version: 1,
       }));
     }
     return Promise.resolve(Response.json({ items: sales, nextCursor: null }));

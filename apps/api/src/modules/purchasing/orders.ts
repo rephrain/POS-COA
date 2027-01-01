@@ -174,6 +174,25 @@ async function saveLines(tx: Transaction, auth: Auth, parentId: string, lines: F
     .values(lines.map((line, index) => ({ ...owned, ...line, lineNo: index + 1 })));
 }
 
+export async function createDraft(tx: Transaction, auth: Auth, input: Fields): Promise<Order> {
+  await assertValid(tx, input);
+  const { supplierId, note, lines } = input;
+  const { today } = await loadTenantSettings(tx, auth.tenantId);
+  const [order] = await tx
+    .insert(purchaseOrders)
+    .values({ supplierId, note, docDate: today, tenantId: auth.tenantId, createdBy: auth.userId })
+    .returning();
+  if (!order) throw new Error('The purchase order was not created');
+  await saveLines(tx, auth, order.id, lines);
+  await writeAudit(tx, auth, {
+    action: 'create',
+    entity: 'purchase_orders',
+    entityId: order.id,
+    after: input,
+  });
+  return order;
+}
+
 export function registerPurchaseOrders(root: FastifyInstance, db: Database): void {
   const app = root.withTypeProvider<ZodTypeProvider>();
   const path = `${API_PREFIX}/purchase-orders`;
@@ -240,31 +259,9 @@ export function registerPurchaseOrders(root: FastifyInstance, db: Database): voi
     },
     async (request, reply) => {
       const auth = requireAuth(request);
-      const input = request.body;
-      const created = await withTenant(db, auth.tenantId, async (tx) => {
-        await assertValid(tx, input);
-        const { supplierId, note, lines } = input;
-        const { today } = await loadTenantSettings(tx, auth.tenantId);
-        const [order] = await tx
-          .insert(purchaseOrders)
-          .values({
-            supplierId,
-            note,
-            docDate: today,
-            tenantId: auth.tenantId,
-            createdBy: auth.userId,
-          })
-          .returning();
-        if (!order) throw new Error('The purchase order was not created');
-        await saveLines(tx, auth, order.id, lines);
-        await writeAudit(tx, auth, {
-          action: 'create',
-          entity: 'purchase_orders',
-          entityId: order.id,
-          after: input,
-        });
-        return one(tx, order);
-      });
+      const created = await withTenant(db, auth.tenantId, async (tx) =>
+        one(tx, await createDraft(tx, auth, request.body)),
+      );
       return reply.status(201).send(created);
     },
   );

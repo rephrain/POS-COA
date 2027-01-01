@@ -13,11 +13,14 @@ export const companySettingsSchema = z.object({
   decimals: z.number().int(),
   /** Cash amounts are rounded to a multiple of this. 0 means they are not rounded. */
   cashRoundingStep: z.string(),
+  /** Days after its end that a month is closed by itself. Null means people close it. */
+  periodLockDays: z.number().int().nullable(),
   version: z.number().int(),
 });
 export type CompanySettings = z.infer<typeof companySettingsSchema>;
 export const updateCompanySettingsSchema = z.object({
-  cashRoundingStep: nonNegativeDecimalString,
+  cashRoundingStep: nonNegativeDecimalString.optional(),
+  periodLockDays: z.number().int().min(0).max(366).nullable().optional(),
   version: z.number().int(),
 });
 

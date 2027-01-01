@@ -121,12 +121,13 @@ Owner puts money in	Cash or Bank	Owner Capital
 Owner takes money out	Owner Drawings	Cash or Bank
 Settle tax for a period	Output Tax	Input Tax; Tax Payable (net amount)
 Pay the settled tax	Tax Payable	Bank
+Close a year	Revenue; Retained Earnings (for a loss)	Expenses; Owner Drawings; Retained Earnings (for a profit)
 Expense voucher	Operating Expenses	Cash or Bank
 Cash shift short	Cash Over/Short	Cash
 Cash shift over	Cash	Cash Over/Short
 Cash rounding down	Rounding	Cash
 Cash rounding up	Cash	Rounding
-Stock transfers between warehouses post no journal, because the value stays in the same Inventory account. If input tax exceeds output tax, only the output amount is offset and the rest carries forward. Other events, such as loans, use an accountant’s manual journal on non-control accounts.
+Stock transfers between warehouses post no journal, because the value stays in the same Inventory account. If input tax exceeds output tax, only the output amount is offset and the rest carries forward. If more came back than was sold or bought, that balance moves the other way in the next settlement. Other events, such as loans, use an accountant’s manual journal on non-control accounts.
 Inventory costing
 Keep quantity and total_value per item per warehouse. Average cost is value divided by quantity.
 • A receipt adds quantity and value.
@@ -172,7 +173,7 @@ People still have to count physical stock, approve returns and reversals, confir
 All financial reports read from journal lines only.
 • General Ledger and Journal
 • Trial Balance
-• Profit and Loss
+• Profit and Loss: sales less returns and discounts give net sales; less cost of sales (goods sold, price variance, shrinkage) gives gross profit
 • Balance Sheet, including current-year earnings
 • Cash Flow (direct method, from cash and bank lines)
 • Inventory valuation and stock card

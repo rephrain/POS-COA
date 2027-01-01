@@ -1,6 +1,7 @@
 import { can } from '@pos/shared';
 import { useState } from 'react';
 import { Link, Outlet, Route, Routes } from 'react-router';
+import { Alerts } from './alerts.tsx';
 import { Accounts, PaymentMethods, TaxCodes } from './accounting-setup.tsx';
 import { Items, UnitsAndCategories, Warehouses } from './catalog.tsx';
 import { Journals, MoneyEntries, Periods } from './entries.tsx';
@@ -11,6 +12,7 @@ import {
   ResetPassword,
   SignUp,
 } from './email-links.tsx';
+import { TaxSettlements, YearEnd } from './closing.tsx';
 import { CompanySettings } from './company-settings.tsx';
 import { Import, OpeningBalances } from './opening.tsx';
 import { Customers, Suppliers } from './partners.tsx';
@@ -20,6 +22,7 @@ import { SupplierPayments } from './payments.tsx';
 import { Sell } from './pos.tsx';
 import { GoodsReceipts, PurchaseOrders } from './purchasing.tsx';
 import { CustomerReceipts, Invoices } from './receivables.tsx';
+import { BalanceSheetReport, LedgerReport, OtherReport, ProfitAndLossReport, TrialBalanceReport } from './reports.tsx';
 import { PurchaseReturns } from './returns.tsx';
 import { SalesReturns } from './sales-returns.tsx';
 import { Sales } from './sales.tsx';
@@ -42,6 +45,7 @@ function Layout() {
         <Link to="/items">Items</Link>
         {can(tenant.role, 'view_operations') && (
           <>
+            <Link to="/alerts">Alerts</Link>
             <Link to="/shifts">Shifts</Link>
             <Link to="/stock">Stock</Link>
             <Link to="/customers">Customers</Link>
@@ -67,12 +71,15 @@ function Layout() {
             <Link to="/bank-reconciliation">Bank reconciliation</Link>
             <Link to="/money-entries">Money entries</Link>
             <Link to="/journals">Journals</Link>
+            <Link to="/tax-settlements">Tax settlements</Link>
             <Link to="/periods">Periods</Link>
+            <Link to="/year-end">Year-end</Link>
             <Link to="/accounts">Accounts</Link>
             <Link to="/tax-codes">Tax codes</Link>
             <Link to="/payment-methods">Payment methods</Link>
           </>
         )}
+        {can(tenant.role, 'view_reports') && <Link to="/reports/profit-and-loss">Reports</Link>}
         {can(tenant.role, 'administer') && (
           <>
             <Link to="/company-settings">Company settings</Link>
@@ -126,6 +133,7 @@ export function App() {
         <Route path="sales-returns" element={<SalesReturns />} />
         <Route path="invoices" element={<Invoices />} />
         <Route path="customer-receipts" element={<CustomerReceipts />} />
+        <Route path="alerts" element={<Alerts />} />
         <Route path="shifts" element={<Shifts />} />
         <Route path="items" element={<Items />} />
         <Route path="stock" element={<StockList />} />
@@ -148,9 +156,16 @@ export function App() {
         <Route path="money-entries" element={<MoneyEntries />} />
         <Route path="journals" element={<Journals />} />
         <Route path="periods" element={<Periods />} />
+        <Route path="tax-settlements" element={<TaxSettlements />} />
+        <Route path="year-end" element={<YearEnd />} />
         <Route path="accounts" element={<Accounts />} />
         <Route path="tax-codes" element={<TaxCodes />} />
         <Route path="payment-methods" element={<PaymentMethods />} />
+        <Route path="reports/profit-and-loss" element={<ProfitAndLossReport />} />
+        <Route path="reports/balance-sheet" element={<BalanceSheetReport />} />
+        <Route path="reports/trial-balance" element={<TrialBalanceReport />} />
+        <Route path="reports/:name" element={<OtherReport />} />
+        <Route path="reports/ledger" element={<LedgerReport />} />
         <Route path="company-settings" element={<CompanySettings />} />
         <Route path="users" element={<Users />} />
         <Route path="*" element={<NotFound />} />
