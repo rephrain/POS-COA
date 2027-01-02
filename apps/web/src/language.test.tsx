@@ -142,6 +142,18 @@ test('values in the messages of the server are shown in Indonesian too', async (
   expect(other.term('purchase_return_reversal')).toBe('purchase return reversal');
 });
 
+test('the Indonesian guides name every button that the English ones name, as the app does', () => {
+  const buttons = new Map(Object.entries(INDONESIAN).map(([text, said]) => [text.replace(/#\w+$/, ''), said]));
+  for (const guide of ['user-guide', 'pilot']) {
+    const inBold = (file: string) =>
+      new Set([...readFileSync(`${ROOT}/docs/${file}`, 'utf8').matchAll(/\*\*([^*]+?)[.:]?\*\*/g)].map(([, name = '']) => name));
+    const names = [...inBold(`${guide}.md`)].filter((name) => buttons.has(name));
+    expect(names.length).toBeGreaterThan(5);
+    const indonesian = inBold(`${guide}.id.md`);
+    expect(names.filter((name) => !indonesian.has(buttons.get(name) ?? ''))).toEqual([]);
+  }
+});
+
 // --- Amounts
 
 test('reads amounts as people write them in Indonesian', async () => {

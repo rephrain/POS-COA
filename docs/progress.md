@@ -71,7 +71,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T41 Receipts
 - [x] T42 Emails and accounts
 - [x] T43 Excel files
-- [ ] T44 Guide and rehearsal
+- [x] T44 Guide and rehearsal
 
 ## Notes
 
@@ -326,7 +326,6 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T39, not done until a person signs**: `docs/user-guide.md`, `docs/runbook.md` and `docs/pilot.md` are ready. Tick T39 when the accountant has signed the sheet in `docs/pilot.md` after a real week.
 - **T39**: the practice week in `docs/pilot.md` was entered in a real browser from start to end. Every figure there is what the app showed and agrees with a calculation by hand. If a posting rule changes, do it again and correct the figures.
 - **T39**: the runbook now holds everything about the server that was in `README.md`. Replacing every secret and resetting a lost authenticator were tried on throwaway copies.
-- **T39**: the user guide is in English and Indonesian. The app itself is in English, so both use its English button names. Change both files together.
 - **T39, open**: only someone with access to the database can help an owner who lost both phone and recovery codes, and the app does not record it. Decide if platform administrators should get a button for it.
 - **T40**: write every text on a screen as t`…` (or rich`…` with links in it), and its Indonesian in `apps/web/src/indonesian.ts`. The English text is the key. `language.test.tsx` fails if one is missing, also for messages in `apps/api` and `packages/shared`.
 - **T40**: the server keeps writing English. The screen finds the translation by pattern (`serverText`), so changing a message means changing its pattern too. Names, notes and accounts that people wrote are never translated; use `noteText` for notes, because the server writes some of them.
@@ -344,7 +343,8 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T43**: in the file with all data, tables and columns keep the names they have in the database.
 - **T43**: an import looks at the file, not at the device. Semicolons mean Indonesian numbers: `25.000` is 25000 and `12.5` is refused. In another file `1.250` can mean two things and is refused, except for money of a company with fewer than 3 decimals, where it can only be 1250.
 - **T43**: imports take column names and kinds of items in both languages (`IMPORT_NAMES`), and the empty file is in the language of the device.
-- **T40, for T44**: both guides still name the buttons in English.
+- **T44**: the user guide and the pilot with its practice week are in both languages, each with the button names of its own language. Change both files together. `language.test.tsx` fails if a button in an English guide is missing under its Indonesian name in the other.
+- **T44**: the practice week was entered in a real browser in a new Indonesian company, with Indonesian buttons and amounts such as 2.000.000. Every figure is the same as in English.
 - **T40, open**: the accountant must check the Indonesian terms before the pilot, such as Penyelesaian PPN, Pencairan, Balik, Liabilitas and Prive.
 - **Scripts in `deploy`**: Docker on a Mac hides who owns a file. On Linux, a container that runs as root leaves files the caller cannot remove, and one that runs as `node` cannot read the folder with secrets. Because of this the image scan passed on a Mac and failed in CI, and the load test would have.
 - **Random tests**: a test that expects every kind of step to happen needs a fixed example with all of them. Random steps miss one now and then.

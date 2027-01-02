@@ -9,13 +9,13 @@ For everyone who works in the app. Read the part for your work:
 - [Owners](#set-up-the-company): setting up the company and inviting people
 - [Accountants](#money-and-month-end): bank, tax, closing months and reports
 
-Names of screens, fields and buttons are in **bold**, exactly as the app shows them. You never need to write journal entries for sales, purchases or stock: the app posts them by itself.
+Names of screens, fields and buttons are in **bold**, exactly as the app shows them in English. To switch, choose **English** at the top, or at the bottom of the sign-in page. Everyone chooses the language on their own device. You never need to write journal entries for sales, purchases or stock: the app posts them by itself.
 
 ## Three rules for everything
 
 1. **Draft, then post.** Most documents are first a draft. You can change a draft, and it does nothing to stock or to the books. **Post** makes it final.
 2. **Posted stays posted.** Nothing that was posted can be changed or deleted. If it was wrong, choose **Reverse** and enter it again. Both stay visible.
-3. **Amounts.** Type `25000`, without dots or commas for thousands.
+3. **Amounts.** Type `25000` or `25,000`. A point is only for decimals, such as `12.5`.
 
 ## Sign in
 

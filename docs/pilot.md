@@ -1,5 +1,7 @@
 # Pilot: one shop, one trial week
 
+**English** | [Bahasa Indonesia](pilot.id.md)
+
 Before other shops join, one real shop uses the app for a week and an accountant checks the books. The app is ready for others when the accountant signs the [sheet at the end](#sign-off).
 
 Three people take part: the **operator**, who runs the server, the **shop owner**, and the **accountant**.
@@ -20,7 +22,7 @@ Choose a week that ends with the last day of a month. PPN of a month can only be
 
 ## 2. Practice week
 
-About an hour, in a new company named “Practice”, never in the company of the shop. It can be done in one day. Use the exact amounts, in this order, or the figures at the end will differ. All sales prices include tax.
+About an hour, in a new company named “Practice”, never in the company of the shop. It can be done in one day. Choose English as the language of the company, or the accounts below have other names. Use the exact amounts, in this order, or the figures at the end will differ. All sales prices include tax.
 
 **Set up**
 
