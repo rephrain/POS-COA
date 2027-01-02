@@ -57,6 +57,7 @@ label {
 }
 input,
 select,
+textarea,
 button {
   box-sizing: border-box;
   min-height: 2.75rem;
@@ -64,6 +65,13 @@ button {
   border: 1px solid var(--line);
   border-radius: 0.5rem;
   font: inherit;
+}
+/* A long choice must not make the page wider than a phone. */
+select {
+  max-width: 100%;
+}
+textarea {
+  width: min(100%, 30rem);
 }
 .narrow button {
   border-color: transparent;
@@ -292,6 +300,12 @@ button.primary {
 }
 .receipt h2 {
   font-size: 12pt;
+}
+:is(.receipt, main) .text {
+  white-space: pre-line;
+}
+.receipt .facts {
+  margin-top: 1.5mm;
 }
 .receipt dl,
 .receipt .item {

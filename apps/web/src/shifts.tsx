@@ -9,8 +9,9 @@ import {
 } from '@pos/shared';
 import { useMemo, useState } from 'react';
 import { Messages, text } from './accounting-setup.tsx';
+import { AMOUNT_PATTERN, AMOUNT_TITLE, showAmount, toAmount } from './amounts.ts';
 import { api } from './api.ts';
-import { AMOUNT_PATTERN, AMOUNT_TITLE, showAmount, toAmount } from './entries.tsx';
+import { locale, t } from './language.ts';
 import { loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 
@@ -34,11 +35,11 @@ export function OpenShift(props: {
 }) {
   const { registers, methods, usual, busy, onOpen } = props;
   if (registers.length === 0 || methods.length === 0) {
-    return <p role="alert">A shift needs an active register and an active cash payment method.</p>;
+    return <p role="alert">{t`A shift needs an active register and an active cash payment method.`}</p>;
   }
   return (
     <>
-      <h2>Open a shift</h2>
+      <h2>{t`Open a shift`}</h2>
       <form
         className="row"
         onSubmit={(event) => {
@@ -52,21 +53,21 @@ export function OpenShift(props: {
         }}
       >
         <label>
-          Register
+          {t`Register`}
           <select name="registerId" defaultValue={registers.find(({ id }) => id === usual)?.id}>
             {registers.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select>
         </label>
         {methods.length > 1 ? (
           <label>
-            Cash drawer
+            {t`Cash drawer`}
             <select name="methodId">
               {methods.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
             </select>
           </label>
         ) : <input type="hidden" name="methodId" value={methods[0]?.id} />}
         <label>
-          Cash in the drawer now
+          {t`Cash in the drawer now`}
           <input
             name="openingCash"
             inputMode="decimal"
@@ -76,7 +77,7 @@ export function OpenShift(props: {
             required
           />
         </label>
-        <button disabled={busy}>Open shift</button>
+        <button disabled={busy}>{t`Open shift`}</button>
       </form>
     </>
   );
@@ -105,7 +106,7 @@ export function CloseShift(props: {
       }}
     >
       <label>
-        Cash counted in the drawer
+        {t`Cash counted in the drawer`}
         <input
           name="countedCash"
           inputMode="decimal"
@@ -115,8 +116,8 @@ export function CloseShift(props: {
           required
         />
       </label>
-      <button disabled={busy}>Close this shift</button>
-      <button type="button" disabled={busy} onClick={onCancel}>Keep it open</button>
+      <button disabled={busy}>{t`Close this shift`}</button>
+      <button type="button" disabled={busy} onClick={onCancel}>{t`Keep it open`}</button>
     </form>
   );
 }
@@ -126,11 +127,11 @@ export function describeCount({ countedCash, expectedCash }: Shift): string {
   if (countedCash === null || expectedCash === null) return '';
   const difference = new Decimal(countedCash).minus(expectedCash);
   const amount = showAmount(difference.abs().toFixed());
-  const result = difference.isZero() ? 'no difference' : `${amount} ${difference.gt(0) ? 'over' : 'short'}`;
-  return `Counted ${showAmount(countedCash)}, expected ${showAmount(expectedCash)}: ${result}`;
+  const result = difference.isZero() ? t`no difference` : difference.gt(0) ? t`${amount} over` : t`${amount} short`;
+  return t`Counted ${showAmount(countedCash)}, expected ${showAmount(expectedCash)}: ${result}`;
 }
 
-const timeFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
+const timeFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
 
 /** All shifts, where a manager also closes one that a cashier left open. */
 export function Shifts() {
@@ -141,9 +142,9 @@ export function Shifts() {
   const { busy, error, notice, data, change } = useRecords(load);
   return (
     <>
-      <h1>Shifts</h1>
+      <h1>{t`Shifts`}</h1>
       <Messages notice={notice} error={error} />
-      {data?.items.length === 0 && <p>There are no shifts yet. A shift is opened on the Sell screen.</p>}
+      {data?.items.length === 0 && <p>{t`There are no shifts yet. A shift is opened on the Sell screen.`}</p>}
       <ul className="records" aria-busy={!data}>
         {data?.items.map((shift) => (
           <li key={shift.id}>
@@ -152,16 +153,16 @@ export function Shifts() {
             </span>
             <small>
               {timeFormat.format(new Date(shift.openedAt))}
-              {shift.closedAt && ` to ${timeFormat.format(new Date(shift.closedAt))}`}
+              {shift.closedAt && t` to ${timeFormat.format(new Date(shift.closedAt))}`}
             </small>
-            <span>{shift.closedAt ? describeCount(shift) : `Open, started with ${showAmount(shift.openingCash)}`}</span>
+            <span>{shift.closedAt ? describeCount(shift) : t`Open, started with ${showAmount(shift.openingCash)}`}</span>
             {!shift.closedAt && can(tenant.role, 'approve_reversals') && closing !== shift.id && (
               <button
                 type="button"
-                aria-label={`Close the shift of ${shift.userEmail}`}
+                aria-label={t`Close the shift of ${shift.userEmail}`}
                 onClick={() => { setClosing(shift.id); }}
               >
-                Close
+                {t`Close`}
               </button>
             )}
             {closing === shift.id && !shift.closedAt && (
@@ -169,7 +170,7 @@ export function Shifts() {
                 busy={busy}
                 onCancel={() => { setClosing(null); }}
                 onClose={(countedCash) => {
-                  change(async () => `Shift closed. ${describeCount(await closeShift(shift, countedCash))}`,
+                  change(async () => t`Shift closed. ${describeCount(await closeShift(shift, countedCash))}`,
                     () => { setClosing(null); });
                 }}
               />
@@ -179,7 +180,7 @@ export function Shifts() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>

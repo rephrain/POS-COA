@@ -13,9 +13,11 @@ import {
 } from '@pos/shared';
 import { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { accountsUnder, capitalize, loadAccounts, Messages, text } from './accounting-setup.tsx';
+import { accountsUnder, capitalize, eventName, loadAccounts, Messages, text } from './accounting-setup.tsx';
+import { AMOUNT_PATTERN, AMOUNT_TITLE, isAmount, showAmount, showDate, toAmount, today, trimAmount } from './amounts.ts';
 import { api } from './api.ts';
 import { loadUnpaidTax } from './closing.tsx';
+import { locale, noteText, rich, t, term } from './language.ts';
 import { SupplierSelect } from './purchasing.tsx';
 import { loadOpenInvoices } from './receivables.tsx';
 import { loadAll, loadFirst, useRecords } from './records.ts';
@@ -32,21 +34,6 @@ async function loadWithAccounts<T>(list: Promise<{ items: T[]; hasMore: boolean 
 }
 
 const PAGE = 50;
-/** Exact, because the amount stays a string. */
-const amountFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 4 });
-export const showAmount = (amount: string) => amountFormat.format(amount as Intl.StringNumericLiteral);
-const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
-export const showDate = (date: string) => dateFormat.format(new Date(date));
-/** 2027-03-10 for today, as date inputs need it. */
-export const today = () => new Intl.DateTimeFormat('en-CA').format();
-
-// The server also refuses separators, which would otherwise turn 1.000 into 1.
-export const AMOUNT_PATTERN = String.raw`\s*\d{1,15}([.,]\d{1,4})?\s*`;
-export const AMOUNT_TITLE = 'Digits only, without thousands separators';
-export const toAmount = (typed: string) => typed.trim().replace(',', '.');
-/** Shows 1000.0000 as 1000, ready to edit. */
-export const trimAmount = (amount: string) => new Decimal(amount).toFixed();
-
 const accountLabel = ({ code, name }: Account) => `${code} ${name}`;
 
 function AccountOptions({ accounts }: { accounts: Account[] }) {
@@ -56,7 +43,7 @@ function AccountOptions({ accounts }: { accounts: Account[] }) {
 }
 
 export const confirmReversal = () =>
-  window.confirm('Reverse this entry? This posts the opposite entry and cannot be undone.');
+  window.confirm(t`Reverse this entry? This posts the opposite entry and cannot be undone.`);
 
 // --- Periods
 
@@ -65,7 +52,7 @@ function monthFrom(date: string, offset: number): string {
   const [year = 0, month = 0] = date.split('-').map(Number);
   return new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0, 7);
 }
-const monthFormat = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const monthFormat = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const showMonth = (date: string) => monthFormat.format(new Date(date));
 
 export function Periods() {
@@ -76,28 +63,28 @@ export function Periods() {
   const add = (month: string) => {
     change(async () => {
       await api('/periods', periodSchema, { method: 'POST', body: { month } });
-      return `Opened ${showMonth(month)}`;
+      return t`Opened ${showMonth(month)}`;
     });
   };
   const setStatus = ({ id, startsOn, version }: Period, status: Period['status']) => {
     const reopening = status === 'open';
-    const reason = reopening ? window.prompt(`Why reopen ${showMonth(startsOn)}?`)?.trim() : '';
+    const reason = reopening ? window.prompt(t`Why reopen ${showMonth(startsOn)}?`)?.trim() : '';
     if (reopening && !reason) return;
     change(async () => {
       const body = { status, version, ...(reason && { reason }) };
       await api(`/periods/${id}`, periodSchema, { method: 'PATCH', body });
-      return `${showMonth(startsOn)} is ${status}`;
+      return t`${showMonth(startsOn)} is ${term(status)}`;
     });
   };
   return (
     <>
-      <h1>Periods</h1>
-      <p>Entries can only be dated in an open period. New months open by themselves a week early. Close a month once its books are final. <Link to="/year-end">Year-end</Link> closes a whole year.</p>
+      <h1>{t`Periods`}</h1>
+      <p>{rich`Entries can only be dated in an open period. New months open by themselves a week early. Close a month once its books are final. ${<Link to="/year-end">{t`Year-end`}</Link>} closes a whole year.`}</p>
       {newest && oldest && (
         <p className="row">
           {[monthFrom(newest, 1), monthFrom(oldest, -1)].map((month) => (
             <button key={month} type="button" disabled={busy} onClick={() => { add(month); }}>
-              Open {showMonth(month)}
+              {t`Open ${showMonth(month)}`}
             </button>
           ))}
         </p>
@@ -107,11 +94,11 @@ export function Periods() {
         {periods?.map((period) => {
           const { id, startsOn, status } = period;
           const next = status === 'open' ? 'closed' : 'open';
-          const action = `${status === 'open' ? 'Close' : 'Reopen'} ${showMonth(startsOn)}`;
+          const action = status === 'open' ? t`Close ${showMonth(startsOn)}` : t`Reopen ${showMonth(startsOn)}`;
           return (
             <li key={id}>
               <span className="grow">{showMonth(startsOn)}</span>
-              <small>{capitalize(status)}</small>
+              <small>{capitalize(term(status))}</small>
               <button type="button" disabled={busy} onClick={() => { setStatus(period, next); }}>
                 {action}
               </button>
@@ -126,14 +113,14 @@ export function Periods() {
 // --- Money entries
 
 const KIND: Record<MoneyKind, { label: string; from: string; to: string }> = {
-  expense: { label: 'Expense', from: 'Paid from', to: 'Expense account' },
-  cash_transfer: { label: 'Cash transfer', from: 'From', to: 'To' },
-  capital: { label: 'Owner puts money in', from: '', to: 'Paid into' },
-  drawings: { label: 'Owner takes money out', from: 'Paid from', to: '' },
-  opening_balance: { label: 'Opening balance', from: '', to: 'Balance of' },
-  supplier_refund: { label: 'Supplier pays back a credit', from: '', to: 'Paid into' },
-  bad_debt: { label: 'Bad debt, an invoice that will not be paid', from: '', to: '' },
-  tax_payment: { label: 'Payment of settled tax', from: 'Paid from', to: '' },
+  expense: { label: t`Expense`, from: t`Paid from`, to: t`Expense account` },
+  cash_transfer: { label: t`Cash transfer`, from: t`From`, to: t`To` },
+  capital: { label: t`Owner puts money in`, from: '', to: t`Paid into` },
+  drawings: { label: t`Owner takes money out`, from: t`Paid from`, to: '' },
+  opening_balance: { label: t`Opening balance`, from: '', to: t`Balance of` },
+  supplier_refund: { label: t`Supplier pays back a credit`, from: '', to: t`Paid into` },
+  bad_debt: { label: t`Bad debt, an invoice that will not be paid`, from: '', to: '' },
+  tax_payment: { label: t`Payment of settled tax`, from: t`Paid from`, to: '' },
 };
 
 /** Expense accounts, except the system ones that only automatic posting uses. */
@@ -154,12 +141,12 @@ function InvoiceSelect({ selected }: { selected: string }) {
   const { error, data } = useRecords(loadOpenInvoices);
   return (
     <label>
-      Invoice
+      {t`Invoice`}
       {/* Keyed, because the choice can only be shown once the list is there. */}
       <select key={data ? 'ready' : 'loading'} name="sale" defaultValue={selected} required>
-        <option value="">{error ?? 'Choose an invoice'}</option>
+        <option value="">{error ?? t`Choose an invoice`}</option>
         {data?.map(({ id, number, customerName, openAmount }) => (
-          <option key={id} value={id}>{number} {customerName}, {showAmount(openAmount)} open</option>
+          <option key={id} value={id}>{t`${number} ${customerName}, ${showAmount(openAmount)} open`}</option>
         ))}
       </select>
     </label>
@@ -170,12 +157,12 @@ function TaxSelect({ selected }: { selected: string }) {
   const { error, data } = useRecords(loadUnpaidTax);
   return (
     <label>
-      Tax settlement
+      {t`Tax settlement`}
       {/* Keyed, because the choice can only be shown once the list is there. */}
       <select key={data ? 'ready' : 'loading'} name="tax" defaultValue={selected} required>
-        <option value="">{error ?? 'Choose a settlement'}</option>
+        <option value="">{error ?? t`Choose a settlement`}</option>
         {data?.map(({ id, number, due, paid }) => (
-          <option key={id} value={id}>{number}, {showAmount(new Decimal(due).minus(paid).toFixed())} to pay</option>
+          <option key={id} value={id}>{t`${number}, ${showAmount(new Decimal(due).minus(paid).toFixed())} to pay`}</option>
         ))}
       </select>
     </label>
@@ -219,7 +206,7 @@ function MoneyEntryForm(props: {
       }}
     >
       <label>
-        Kind
+        {t`Kind`}
         <select value={kind} onChange={(event) => { setKind(moneyKindSchema.parse(event.target.value)); }}>
           {moneyKindSchema.options.map((option) => (
             <option key={option} value={option}>{KIND[option].label}</option>
@@ -228,12 +215,12 @@ function MoneyEntryForm(props: {
       </label>
       {!isOpening && (
         <label>
-          Date
+          {t`Date`}
           <input name="docDate" type="date" defaultValue={draft?.docDate ?? today()} required />
         </label>
       )}
       <label>
-        Amount
+        {t`Amount`}
         <input
           name="amount"
           inputMode="decimal"
@@ -250,7 +237,7 @@ function MoneyEntryForm(props: {
         <label key={`from ${kind === 'tax_payment'}`}>
           {KIND[kind].from}
           <select name="from" defaultValue={draft?.fromAccountId ?? ''} required>
-            <option value="">Choose an account</option>
+            <option value="">{t`Choose an account`}</option>
             <AccountOptions accounts={money} />
           </select>
         </label>
@@ -260,18 +247,18 @@ function MoneyEntryForm(props: {
         <label key={kind}>
           {KIND[kind].to}
           <select name="to" defaultValue={draft?.toAccountId ?? ''} required>
-            <option value="">Choose an account</option>
+            <option value="">{t`Choose an account`}</option>
             <AccountOptions accounts={kind === 'expense' ? expenseAccounts(accounts) : money} />
           </select>
         </label>
       )}
       <label>
-        Note
+        {t`Note`}
         <input name="note" maxLength={500} defaultValue={draft?.note ?? ''} />
       </label>
-      <button disabled={busy}>Save draft</button>
-      {draft && <button type="button" onClick={onCancel}>Cancel editing</button>}
-      {isOpening && <small>Dated on the go-live date, which is set under Opening balances.</small>}
+      <button disabled={busy}>{t`Save draft`}</button>
+      {draft && <button type="button" onClick={onCancel}>{t`Cancel editing`}</button>}
+      {isOpening && <small>{t`Dated on the go-live date, which is set under Opening balances.`}</small>}
     </form>
   );
 }
@@ -292,11 +279,11 @@ export function MoneyEntries() {
 
   const describe = ({ kind, fromAccountId, toAccountId, saleNumber, taxSettlementNumber, note }: MoneyEntry) =>
     [
-      kind === 'bad_debt' ? 'Bad debt' : KIND[kind].label,
+      kind === 'bad_debt' ? t`Bad debt` : KIND[kind].label,
       saleNumber,
       taxSettlementNumber,
       [accountName(fromAccountId), accountName(toAccountId)].filter(Boolean).join(' → '),
-      note,
+      noteText(note),
     ]
       .filter(Boolean)
       .join(', ');
@@ -312,15 +299,15 @@ export function MoneyEntries() {
         body: action === 'post' ? { version } : {},
         idempotencyKey: `${action}-${id}-${version}`,
       });
-      return `Posted ${entry.number ?? ''}`;
+      return t`Posted ${entry.number ?? ''}`;
     }, () => { if (draft?.id === id) startOver(); });
   };
 
   return (
     <>
-      <h1>Money entries</h1>
-      <p>Save a draft, check it, then post it. A posted entry can only be reversed.</p>
-      <h2>{draft ? 'Edit the draft' : 'New entry'}</h2>
+      <h1>{t`Money entries`}</h1>
+      <p>{t`Save a draft, check it, then post it. A posted entry can only be reversed.`}</p>
+      <h2>{draft ? t`Edit the draft` : t`New entry`}</h2>
       {data && (
         <MoneyEntryForm
           key={`${draft?.id ?? 'new'} ${draft?.version ?? 0} ${saves}`}
@@ -337,7 +324,7 @@ export function MoneyEntries() {
                     body: { ...body, version: draft.version },
                   })
                 : api('/money-entries', moneyEntrySchema, { method: 'POST', body }));
-              return 'Draft saved';
+              return t`Draft saved`;
             }, startOver);
           }}
         />
@@ -346,31 +333,31 @@ export function MoneyEntries() {
       <ul className="records" aria-busy={!data}>
         {data?.items.map((entry) => {
           const { id, number, status, docDate, amount, reversesId } = entry;
-          const name = number ?? `draft of ${showAmount(amount)}`;
+          const name = number ?? t`draft of ${showAmount(amount)}`;
           return (
             <li key={id}>
               <span className="grow">
-                <strong>{number ?? 'Draft'}</strong> {describe(entry)}
+                <strong>{number ?? t`Draft`}</strong> {describe(entry)}
               </span>
-              <small>{showDate(docDate)}{status === 'reversed' && ', reversed'}</small>
+              <small>{showDate(docDate)}{status === 'reversed' && t`, reversed`}</small>
               <strong>{showAmount(amount)}</strong>
               {status === 'draft' && (
                 <>
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Edit ${name}`}
+                    aria-label={t`Edit ${name}`}
                     onClick={() => { setDraft(entry); }}
                   >
-                    Edit
+                    {t`Edit`}
                   </button>
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Post ${name}`}
+                    aria-label={t`Post ${name}`}
                     onClick={() => { act(entry, 'post'); }}
                   >
-                    Post
+                    {t`Post`}
                   </button>
                 </>
               )}
@@ -378,10 +365,10 @@ export function MoneyEntries() {
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={`Reverse ${name}`}
+                  aria-label={t`Reverse ${name}`}
                   onClick={() => { if (confirmReversal()) act(entry, 'reverse'); }}
                 >
-                  Reverse
+                  {t`Reverse`}
                 </button>
               )}
             </li>
@@ -390,7 +377,7 @@ export function MoneyEntries() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>
@@ -413,7 +400,7 @@ function sum(lines: DraftLine[], side: 'debit' | 'credit'): Decimal | null {
   for (const line of lines) {
     const amount = toAmount(line[side]);
     if (amount === '') continue;
-    if (!new RegExp(`^${AMOUNT_PATTERN}$`).test(amount)) return null;
+    if (!isAmount(amount)) return null;
     total = total.plus(amount);
   }
   return total;
@@ -458,36 +445,36 @@ function JournalForm(props: {
     >
       <div className="row">
         <label>
-          Date
+          {t`Date`}
           <input name="date" type="date" defaultValue={today()} required />
         </label>
         <label>
-          Memo
+          {t`Memo`}
           <input name="memo" maxLength={500} />
         </label>
       </div>
       <table className="lines">
         <thead>
-          <tr><th>Account</th><th>Debit</th><th>Credit</th></tr>
+          <tr><th>{t`Account`}</th><th>{t`Debit`}</th><th>{t`Credit`}</th></tr>
         </thead>
         <tbody>
           {lines.map((line, index) => (
             <tr key={line.key}>
               <td>
                 <select
-                  aria-label={`Account of line ${index + 1}`}
+                  aria-label={t`Account of line ${index + 1}`}
                   value={line.accountId}
                   required={index < 2 || line.debit !== '' || line.credit !== ''}
                   onChange={(event) => { edit(line.key, { accountId: event.target.value }); }}
                 >
-                  <option value="">Choose an account</option>
+                  <option value="">{t`Choose an account`}</option>
                   <AccountOptions accounts={usable} />
                 </select>
               </td>
               {(['debit', 'credit'] as const).map((side) => (
                 <td key={side}>
                   <input
-                    aria-label={`${capitalize(side)} of line ${index + 1}`}
+                    aria-label={t`${capitalize(term(side))} of line ${index + 1}`}
                     inputMode="decimal"
                     pattern={AMOUNT_PATTERN}
                     title={AMOUNT_TITLE}
@@ -503,7 +490,7 @@ function JournalForm(props: {
           ))}
         </tbody>
         <tfoot>
-          <tr><th>Total</th><td>{show(debit)}</td><td>{show(credit)}</td></tr>
+          <tr><th>{t`Total`}</th><td>{show(debit)}</td><td>{show(credit)}</td></tr>
         </tfoot>
       </table>
       <div className="row">
@@ -511,10 +498,10 @@ function JournalForm(props: {
           type="button"
           onClick={() => { setLines([...lines, emptyLine(nextKey.current++)]); }}
         >
-          Add line
+          {t`Add line`}
         </button>
-        <button disabled={busy || !balanced}>Post journal</button>
-        {!balanced && <small>Debits and credits must be equal</small>}
+        <button disabled={busy || !balanced}>{t`Post journal`}</button>
+        {!balanced && <small>{t`Debits and credits must be equal`}</small>}
       </div>
     </form>
   );
@@ -531,12 +518,11 @@ export function Journals() {
   const labels = new Map(data?.accounts.map((account) => [account.id, accountLabel(account)]));
   return (
     <>
-      <h1>Journals</h1>
+      <h1>{t`Journals`}</h1>
       <p>
-        Every posted event is listed here. Write a manual journal only for events without a screen
-        of their own, such as loans. Control accounts take no manual entries.
+        {t`Every posted event is listed here. Write a manual journal only for events without a screen of their own, such as loans. Control accounts take no manual entries.`}
       </p>
-      <h2>New manual journal</h2>
+      <h2>{t`New manual journal`}</h2>
       {data && (
         <JournalForm
           key={saves}
@@ -545,7 +531,7 @@ export function Journals() {
           onSave={(body, idempotencyKey) => {
             change(async () => {
               await api('/journals', journalSchema, { method: 'POST', body, idempotencyKey });
-              return 'Journal posted';
+              return t`Journal posted`;
             }, () => { setSaves(saves + 1); });
           }}
         />
@@ -555,14 +541,14 @@ export function Journals() {
         {data?.items.map(({ id, number, date, sourceType, memo, reversed, lines }) => (
           <li key={id}>
             <span className="grow">
-              <strong>{capitalize(sourceType.replaceAll('_', ' '))}</strong> {number} {memo}
+              <strong>{eventName(sourceType)}</strong> {number} {noteText(memo)}
             </span>
-            <small>{showDate(date)}{reversed && ', reversed'}</small>
+            <small>{showDate(date)}{reversed && t`, reversed`}</small>
             {sourceType === 'manual_journal' && !reversed && (
               <button
                 type="button"
                 disabled={busy}
-                aria-label={`Reverse ${number ?? memo ?? 'journal'} of ${showDate(date)}`}
+                aria-label={t`Reverse ${number ?? (noteText(memo) || null) ?? t`journal`} of ${showDate(date)}`}
                 onClick={() => {
                   if (!confirmReversal()) return;
                   change(async () => {
@@ -571,16 +557,16 @@ export function Journals() {
                       body: {},
                       idempotencyKey: `reverse-${id}`,
                     });
-                    return 'Journal reversed';
+                    return t`Journal reversed`;
                   });
                 }}
               >
-                Reverse
+                {t`Reverse`}
               </button>
             )}
             <table className="lines">
               <thead>
-                <tr><th>Account</th><th>Debit</th><th>Credit</th></tr>
+                <tr><th>{t`Account`}</th><th>{t`Debit`}</th><th>{t`Credit`}</th></tr>
               </thead>
               <tbody>
                 {lines.map((line, index) => (
@@ -597,7 +583,7 @@ export function Journals() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>

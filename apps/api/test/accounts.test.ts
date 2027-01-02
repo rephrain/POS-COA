@@ -37,7 +37,7 @@ afterAll(async () => {
 
 async function newCompany(): Promise<Auth> {
   const company: Auth = { ...(await createTenant(database.db)), role: 'owner' };
-  await withTenant(database.db, company.tenantId, (tx) => createAccountingSetup(tx, company));
+  await withTenant(database.db, company.tenantId, (tx) => createAccountingSetup(tx, company, 'en'));
   return company;
 }
 const send = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: object) =>

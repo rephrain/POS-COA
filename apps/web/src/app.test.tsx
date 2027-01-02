@@ -125,7 +125,7 @@ test('asks for a password reset without saying whether the account exists', asyn
   type('Email', 'a@example.com');
   await click('Send link');
   expect(await screen.findByText(/If a@example.com has an account/)).toBeTruthy();
-  expect(fetch.mock.lastCall?.[1].body).toBe('{"email":"a@example.com"}');
+  expect(fetch.mock.lastCall?.[1].body).toBe('{"email":"a@example.com","language":"en"}');
 });
 
 test('sets a new password with the token from the link', async () => {
@@ -333,13 +333,13 @@ test('the owner sets the PPN registration, and an accountant only sees it', asyn
   await screen.findByLabelText('Registered from');
   type('Registered from', '2027-01-01');
   await click('Save registration');
-  expect(await screen.findByText('Sales are taxed from 2027-01-01.')).toBeTruthy();
+  expect(await screen.findByText('Sales are taxed from Jan 1, 2027.')).toBeTruthy();
   expect(requests(fetch)[0]?.body).toEqual({ from: '2027-01-01', until: null, version: 1 });
 
   cleanup();
   const tenant = { ...shop, role: 'accountant' as const };
   open('/tax-codes', Response.json({ ...ready, tenant }), list(), Response.json(since));
-  expect(await screen.findByText('Sales are taxed from 2027-01-01.')).toBeTruthy();
+  expect(await screen.findByText('Sales are taxed from Jan 1, 2027.')).toBeTruthy();
   expect(screen.queryByLabelText('Registered from')).toBeNull();
 });
 
@@ -373,10 +373,13 @@ test('creates a company from the link in the email', async () => {
   type('Currency', 'USD');
   expect(decimals()).toBe('2');
   type('Currency', 'IDR');
+  // First that of the device.
+  expect(screen.getByLabelText<HTMLSelectElement>('Language').value).toBe('en');
+  type('Language', 'id');
   type('New password', 'a new long password');
   await click('Create company');
   expect(await screen.findByRole('heading', { name: 'Toko Maju is ready' })).toBeTruthy();
-  const company = { name: 'Toko Maju', timezone: 'Asia/Jakarta', currency: 'IDR', decimals: 0 };
+  const company = { name: 'Toko Maju', timezone: 'Asia/Jakarta', currency: 'IDR', decimals: 0, language: 'id' };
   const body = { token: 'abc', password: 'a new long password', company };
   expect(fetch.mock.lastCall?.[1].body).toBe(JSON.stringify(body));
 });
@@ -1444,7 +1447,8 @@ test('buys goods and a service that are paid at once', async () => {
 test('the owner sets the cash rounding, and others only read it', async () => {
   const settings = (cashRoundingStep: string, version: number) =>
     Response.json({
-      name: 'Shop A', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep, periodLockDays: null, version,
+      name: 'Shop A', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep, periodLockDays: null,
+      language: 'en', address: null, phone: null, taxNumber: null, receiptNote: null, version,
     });
   const fetch = open(
     '/company-settings',
@@ -1460,4 +1464,41 @@ test('the owner sets the cash rounding, and others only read it', async () => {
   open('/company-settings', Response.json({ ...ready, tenant }), settings('100.0000', 2));
   await screen.findByText(/^Cash totals are rounded/);
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+});
+
+test('the owner chooses the language of emails and receipts', async () => {
+  const settings = (language: string, version: number) =>
+    Response.json({
+      name: 'Shop A', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: '0', periodLockDays: null,
+      language, address: null, phone: null, taxNumber: null, receiptNote: null, version,
+    });
+  const fetch = open('/company-settings', Response.json(ready), settings('id', 1), settings('en', 2), settings('en', 2));
+  expect((await screen.findByLabelText<HTMLSelectElement>('Language')).value).toBe('id');
+  type('Language', 'en');
+  await click('Save language');
+  expect(await screen.findByText('Saved the language')).toBeTruthy();
+  expect(requests(fetch).map(({ body }) => body)).toEqual([{ language: 'en', version: 1 }]);
+});
+
+test('the owner sets what is on receipts', async () => {
+  const settings = (version: number, change: object = {}) =>
+    Response.json({
+      name: 'Shop A', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: '0', periodLockDays: null,
+      language: 'en', address: null, phone: '022-123', taxNumber: null, receiptNote: null, version, ...change,
+    });
+  const fetch = open('/company-settings', Response.json(ready), settings(1), settings(2), settings(2));
+  await screen.findByLabelText('Address');
+  type('Address', ' Jl. Merdeka 1\nBandung ');
+  type('Phone', '');
+  type('Tax number (NPWP)', '01.234.567.8-901.000');
+  await click('Save receipts');
+  expect(await screen.findByText('Saved what is on receipts')).toBeTruthy();
+  expect(requests(fetch).map(({ body }) => body)).toEqual([
+    { address: 'Jl. Merdeka 1\nBandung', phone: null, taxNumber: '01.234.567.8-901.000', receiptNote: null, version: 1 },
+  ]);
+  cleanup();
+  const tenant = { ...shop, role: 'cashier' as const };
+  open('/company-settings', Response.json({ ...ready, tenant }), settings(2, { taxNumber: '01.234' }));
+  expect((await screen.findByText(/022-123/)).textContent).toBe('022-123\nNPWP 01.234');
+  expect(screen.queryByRole('button', { name: 'Save receipts' })).toBeNull();
 });

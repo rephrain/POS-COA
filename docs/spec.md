@@ -8,7 +8,7 @@ Conventions
 • Drafts may be edited. Posted documents change only through a reversal.
 Tables
 Table	Main columns beyond the conventions
-tenants	name, slug, timezone, currency, decimals, cash_rounding_step, status, go_live_date, tax_registered_from, tax_registered_until, period_lock_days (empty: months are closed by people), suspended_at, exported_at (an owner last downloaded all data)
+tenants	name, slug, timezone, currency, decimals, cash_rounding_step, status, go_live_date, tax_registered_from, tax_registered_until, period_lock_days (empty: months are closed by people), language (id or en: of emails, receipts and the names a new company starts with), address, phone, tax_number (NPWP) and receipt_note (closing line), all for receipts, suspended_at, exported_at (an owner last downloaded all data)
 users	email, password_hash, totp_secret (encrypted), is_platform_admin, status
 memberships	user_id, tenant_id, role
 sessions, user_tokens	user_id, token_hash, expires_at, revoked_at, purpose
@@ -68,8 +68,8 @@ Purchasing	/purchase-orders, /goods-receipts, /supplier-bills, /supplier-bills/u
 Inventory	/stock, /stock-counts, /transfers, /opening-stock
 Accounting	/accounts, /tax-codes, /tax-registration, /go-live, /company-settings, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /bank-reconciliations/unreconciled, /bank-reconciliations/{id}/undo, /tax-settlements, /tax-settlements/next, /year-closes, /opening-invoices, /opening-bills, /opening-tax
 Alerts	/alerts with state=open or resolved
-Reports	/reports/{name} with format=json or csv: trial-balance, balance-sheet, receivables-aging, payables-aging and stock-valuation at the end of a day (to); profit-and-loss, cash-flow, journal, ledger (accountId), stock-card (itemId), sales-summary, purchase-summary and tax-summary for a span of days (from, to)
-Platform	/platform/tenants with suspend, resume, export and delete actions. Export asks the owners by email to download the data. /export, for owners: all data of the company as a zip file of CSV tables
+Reports	/reports/{name} with format=json or csv, and for csv language=id (semicolons, decimal commas, Indonesian words) or en (the default): trial-balance, balance-sheet, receivables-aging, payables-aging and stock-valuation at the end of a day (to); profit-and-loss, cash-flow, journal, ledger (accountId), stock-card (itemId), sales-summary, purchase-summary and tax-summary for a span of days (from, to)
+Platform	/platform/tenants with suspend, resume, export and delete actions. Export asks the owners by email to download the data. /export, for owners: all data of the company as a zip file of CSV tables, with the same choice of language
 Documents are posted with POST /{resource}/{id}/post and reversed with /reverse. A POS sale posts in one request.
 Screens
 Area	Screens

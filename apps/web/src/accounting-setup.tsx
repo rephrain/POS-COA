@@ -16,7 +16,9 @@ import {
 } from '@pos/shared';
 import { useState, type ReactNode } from 'react';
 import { z } from 'zod';
+import { showAmount, showDate } from './amounts.ts';
 import { api } from './api.ts';
+import { t, term } from './language.ts';
 import { loadAll, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 
@@ -40,10 +42,11 @@ const loadPaymentMethods = async () => {
   return { methods, accounts };
 };
 
+/** What posted an entry, such as `goods_receipt_reversal`, in words. */
+export const eventName = (sourceType: string) => capitalize(term(sourceType));
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 export const text = (form: FormData, name: string) => z.string().parse(form.get(name));
 /** Shows 11.5000 as 11.5 without converting it to a number. */
-const trimRate = (rate: string) => rate.replace(/\.?0+$/, '') || '0';
 
 export function Messages({ notice, error }: { notice: string | null; error: string | null }) {
   return (
@@ -84,24 +87,24 @@ export function Row(props: {
         <input
           className="grow"
           name="name"
-          aria-label={`Name of ${name}`}
+          aria-label={t`Name of ${name}`}
           defaultValue={name}
           maxLength={100}
           required
         />
-        <small>{[details, !active && 'inactive'].filter(Boolean).join(', ')}</small>
-        <button disabled={busy} aria-label={`Save ${name}`}>Save</button>
+        <small>{[details, !active && term('inactive')].filter(Boolean).join(', ')}</small>
+        <button disabled={busy} aria-label={t`Save ${name}`}>{t`Save`}</button>
         {canDeactivate && (
           <button
             type="button"
             disabled={busy}
-            aria-label={`${active ? 'Deactivate' : 'Activate'} ${name}`}
+            aria-label={active ? t`Deactivate ${name}` : t`Activate ${name}`}
             onClick={(event) => {
               const { form } = event.currentTarget;
               if (form) onSave(new FormData(form), !active);
             }}
           >
-            {active ? 'Deactivate' : 'Activate'}
+            {active ? t`Deactivate` : t`Activate`}
           </button>
         )}
       </form>
@@ -121,9 +124,9 @@ export function Accounts() {
   const describe = (account: Account) => {
     const under = account.parentId && codes.get(account.parentId);
     return [
-      capitalize(account.type),
-      under && `under ${under}`,
-      account.isControl ? 'control' : account.isSystem && 'system',
+      capitalize(term(account.type)),
+      under && t`under ${under}`,
+      account.isControl ? t`control` : account.isSystem && t`system`,
     ]
       .filter(Boolean)
       .join(', ');
@@ -131,12 +134,11 @@ export function Accounts() {
 
   return (
     <>
-      <h1>Accounts</h1>
+      <h1>{t`Accounts`}</h1>
       <p>
-        System accounts are used by automatic posting. You can rename and renumber them. Control
-        accounts always match their detail records, so they take no manual entries.
+        {t`System accounts are used by automatic posting. You can rename and renumber them. Control accounts always match their detail records, so they take no manual entries.`}
       </p>
-      <h2>Add an account</h2>
+      <h2>{t`Add an account`}</h2>
       <form
         className="row"
         onSubmit={(event) => {
@@ -153,7 +155,7 @@ export function Accounts() {
           change(
             async () => {
               await api('/accounts', accountSchema, { method: 'POST', body });
-              return `Added ${code}`;
+              return t`Added ${code}`;
             },
             () => {
               currentTarget.reset();
@@ -163,17 +165,17 @@ export function Accounts() {
         }}
       >
         <label>
-          Code
+          {t`Code`}
           <input name="code" maxLength={20} pattern="[A-Za-z0-9][A-Za-z0-9.\-]*" required />
         </label>
         <label>
-          Name
+          {t`Name`}
           <input name="name" maxLength={100} required />
         </label>
         <label>
-          Part of
+          {t`Part of`}
           <select value={parentId} onChange={(event) => { setParentId(event.target.value); }}>
-            <option value="">No parent</option>
+            <option value="">{t`No parent`}</option>
             {accounts
               ?.filter(({ active, isControl }) => active && !isControl)
               .map(({ id, code, name }) => (
@@ -183,15 +185,15 @@ export function Accounts() {
         </label>
         {!parent && (
           <label>
-            Type
+            {t`Type`}
             <select name="type">
               {accountTypeSchema.options.map((type) => (
-                <option key={type} value={type}>{capitalize(type)}</option>
+                <option key={type} value={type}>{capitalize(term(type))}</option>
               ))}
             </select>
           </label>
         )}
-        <button disabled={busy}>Add account</button>
+        <button disabled={busy}>{t`Add account`}</button>
       </form>
       <Messages notice={notice} error={error} />
       <ul className="records" aria-busy={!accounts}>
@@ -205,7 +207,7 @@ export function Accounts() {
             before={
               <input
                 name="code"
-                aria-label={`Code of ${account.name}`}
+                aria-label={t`Code of ${account.name}`}
                 defaultValue={account.code}
                 maxLength={20}
                 required
@@ -217,7 +219,7 @@ export function Accounts() {
               const body = { code, name: text(form, 'name'), active, version };
               change(async () => {
                 await api(`/accounts/${id}`, accountSchema, { method: 'PATCH', body });
-                return `Saved ${code}`;
+                return t`Saved ${code}`;
               });
             }}
           />
@@ -228,16 +230,16 @@ export function Accounts() {
 }
 
 /** The bases PPN uses. The API takes any fraction. */
-const BASES = { '1/1': 'The full price', '11/12': '11/12 of the price (ordinary goods under PPN)' };
+const BASES = { '1/1': t`The full price`, '11/12': t`11/12 of the price (ordinary goods under PPN)` };
 
 const describeTax = ({ rate, inclusive, baseNumerator, baseDenominator }: TaxCode) => {
-  const base = baseNumerator === baseDenominator ? '' : ` on ${baseNumerator}/${baseDenominator} of the price`;
-  return `${trimRate(rate)}%${base}, ${inclusive ? 'included in' : 'added to'} prices`;
+  const base = baseNumerator === baseDenominator ? '' : t` on ${baseNumerator}/${baseDenominator} of the price`;
+  return t`${showAmount(rate)}%${base}, ${inclusive ? t`included in` : t`added to`} prices`;
 };
 
 function describeRegistration({ from, until }: TaxRegistration): string {
-  if (!from) return 'This company is not registered for PPN, so sales are not taxed.';
-  return `Sales are taxed from ${from}${until ? ` until ${until}, the last day` : ''}.`;
+  if (!from) return t`This company is not registered for PPN, so sales are not taxed.`;
+  return t`Sales are taxed from ${showDate(from)}${until ? t` until ${showDate(until)}, the last day` : ''}.`;
 }
 
 function Registration(props: {
@@ -257,14 +259,14 @@ function Registration(props: {
       }}
     >
       <label>
-        Registered from
+        {t`Registered from`}
         <input name="from" type="date" defaultValue={from ?? ''} />
       </label>
       <label>
-        Last day, if it ended
+        {t`Last day, if it ended`}
         <input name="until" type="date" defaultValue={until ?? ''} />
       </label>
-      <button disabled={busy}>Save registration</button>
+      <button disabled={busy}>{t`Save registration`}</button>
     </form>
   );
 }
@@ -274,8 +276,8 @@ export function TaxCodes() {
   const { tenant } = useSession();
   return (
     <>
-      <h1>Tax codes</h1>
-      <h2>PPN registration (PKP)</h2>
+      <h1>{t`Tax codes`}</h1>
+      <h2>{t`PPN registration (PKP)`}</h2>
       {data && <p>{describeRegistration(data.registration)}</p>}
       {data && can(tenant.role, 'administer') && (
         <Registration
@@ -285,13 +287,13 @@ export function TaxCodes() {
           onSave={(body) => {
             change(async () => {
               await api('/tax-registration', taxRegistrationSchema, { method: 'PUT', body });
-              return 'Saved the registration';
+              return t`Saved the registration`;
             });
           }}
         />
       )}
-      <h2>Add a tax code</h2>
-      <p>A rate cannot change once added. When a tax rate changes, add a new code and deactivate the old one.</p>
+      <h2>{t`Add a tax code`}</h2>
+      <p>{t`A rate cannot change once added. When a tax rate changes, add a new code and deactivate the old one.`}</p>
       <form
         className="row"
         onSubmit={(event) => {
@@ -310,28 +312,28 @@ export function TaxCodes() {
           change(
             async () => {
               await api('/tax-codes', taxCodeSchema, { method: 'POST', body });
-              return `Added ${name}`;
+              return t`Added ${name}`;
             },
             () => { currentTarget.reset(); },
           );
         }}
       >
         <label>
-          Name
+          {t`Name`}
           <input name="name" maxLength={100} required />
         </label>
         <label>
-          Rate in %
+          {t`Rate in %`}
           <input
             name="rate"
             inputMode="decimal"
             pattern="\s*(100|\d{1,2}([.,]\d{1,4})?)\s*"
-            title="A percentage from 0 to 100"
+            title={t`A percentage from 0 to 100`}
             required
           />
         </label>
         <label>
-          Tax applies to
+          {t`Tax applies to`}
           <select name="base">
             {Object.entries(BASES).map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
@@ -340,9 +342,9 @@ export function TaxCodes() {
         </label>
         <label className="check">
           <input name="inclusive" type="checkbox" />
-          Prices include this tax
+          {t`Prices include this tax`}
         </label>
-        <button disabled={busy}>Add tax code</button>
+        <button disabled={busy}>{t`Add tax code`}</button>
       </form>
       <Messages notice={notice} error={error} />
       <ul className="records" aria-busy={!data}>
@@ -357,7 +359,7 @@ export function TaxCodes() {
               const body = { name, active, version: taxCode.version };
               change(async () => {
                 await api(`/tax-codes/${taxCode.id}`, taxCodeSchema, { method: 'PATCH', body });
-                return `Saved ${name}`;
+                return t`Saved ${name}`;
               });
             }}
           />
@@ -368,9 +370,9 @@ export function TaxCodes() {
 }
 
 const KIND_LABEL: Record<PaymentKind, string> = {
-  cash: 'Cash',
-  bank: 'Bank',
-  clearing: 'Card, e-wallet or QR, settled later',
+  cash: t`Cash`,
+  bank: t`Bank`,
+  clearing: t`Card, e-wallet or QR, settled later`,
 };
 
 /** The accounts with one of these roles, with everything below them. */
@@ -388,9 +390,9 @@ export function PaymentMethods() {
   const labels = new Map(accounts.map(({ id, code, name }) => [id, `${code} ${name}`]));
   return (
     <>
-      <h1>Payment methods</h1>
-      <p>Kind and account cannot change once added. Add a new method instead.</p>
-      <h2>Add a payment method</h2>
+      <h1>{t`Payment methods`}</h1>
+      <p>{t`Kind and account cannot change once added. Add a new method instead.`}</p>
+      <h2>{t`Add a payment method`}</h2>
       <form
         className="row"
         onSubmit={(event) => {
@@ -402,7 +404,7 @@ export function PaymentMethods() {
           change(
             async () => {
               await api('/payment-methods', paymentMethodSchema, { method: 'POST', body });
-              return `Added ${name}`;
+              return t`Added ${name}`;
             },
             () => {
               currentTarget.reset();
@@ -412,11 +414,11 @@ export function PaymentMethods() {
         }}
       >
         <label>
-          Name
+          {t`Name`}
           <input name="name" maxLength={100} required />
         </label>
         <label>
-          Kind
+          {t`Kind`}
           <select
             value={kind}
             onChange={(event) => { setKind(paymentKindSchema.parse(event.target.value)); }}
@@ -427,14 +429,14 @@ export function PaymentMethods() {
           </select>
         </label>
         <label>
-          Account
+          {t`Account`}
           <select name="accountId" required>
             {accountsUnder([PAYMENT_KIND_ROLE[kind]], accounts).map(({ id }) => (
               <option key={id} value={id}>{labels.get(id)}</option>
             ))}
           </select>
         </label>
-        <button disabled={busy}>Add payment method</button>
+        <button disabled={busy}>{t`Add payment method`}</button>
       </form>
       <Messages notice={notice} error={error} />
       <ul className="records" aria-busy={!data}>
@@ -443,14 +445,14 @@ export function PaymentMethods() {
             key={rowKey(method)}
             record={method}
             busy={busy}
-            details={`${capitalize(method.kind)}, ${labels.get(method.accountId) ?? ''}`}
+            details={`${capitalize(term(method.kind))}, ${labels.get(method.accountId) ?? ''}`}
             onSave={(form, active) => {
               const name = text(form, 'name');
               const body = { name, active, version: method.version };
               change(async () => {
                 const path = `/payment-methods/${method.id}`;
                 await api(path, paymentMethodSchema, { method: 'PATCH', body });
-                return `Saved ${name}`;
+                return t`Saved ${name}`;
               });
             }}
           />

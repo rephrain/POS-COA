@@ -12,14 +12,14 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Messages, text } from './accounting-setup.tsx';
+import { showAmount, showDate, trimAmount } from './amounts.ts';
 import { api } from './api.ts';
-import { showAmount, showDate, trimAmount } from './entries.tsx';
 import { useAction } from './form.tsx';
+import { noteText, t, term } from './language.ts';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 import {
   DocumentForm,
-  showCost,
   StockDocuments,
   WarehouseSelect,
   type StockDocumentKind,
@@ -30,13 +30,13 @@ const supplierList = listResponseSchema(supplierSchema);
 const loadSuppliers = () => loadAll('/suppliers', supplierList);
 const PAGE = 50;
 
-const PRICE_HINT = 'Prices are per unit, without PPN that you claim back.';
+const PRICE_HINT = t`Prices are per unit, without PPN that you claim back.`;
 const STATUS: Record<OrderStatus, string> = {
-  draft: 'draft',
-  approved: 'nothing received yet',
-  partial: 'partly received',
-  closed: 'closed',
-  cancelled: 'cancelled',
+  draft: term('draft'),
+  approved: t`nothing received yet`,
+  partial: t`partly received`,
+  closed: term('closed'),
+  cancelled: term('cancelled'),
 };
 
 export function SupplierSelect(props: {
@@ -48,7 +48,7 @@ export function SupplierSelect(props: {
   const suppliers = data?.filter(({ id, active }) => active || id === selected);
   return (
     <label>
-      Supplier
+      {t`Supplier`}
       {/* Keyed, because the choice can only be shown once the list is there. */}
       <select
         key={suppliers ? 'ready' : 'loading'}
@@ -57,7 +57,7 @@ export function SupplierSelect(props: {
         required
         onChange={(event) => onChange?.(event.target.value)}
       >
-        <option value="">{error ?? 'Choose a supplier'}</option>
+        <option value="">{error ?? t`Choose a supplier`}</option>
         {suppliers?.map(({ id, code, name }) => (
           <option key={id} value={id}>{code} {name}</option>
         ))}
@@ -75,10 +75,10 @@ function OrderLines({ order }: { order: PurchaseOrder }) {
     <table className="lines">
       <thead>
         <tr>
-          <th>Item</th>
-          <th>Ordered</th>
-          <th>Unit price</th>
-          {showReceived && <th>Received</th>}
+          <th>{t`Item`}</th>
+          <th>{t`Ordered`}</th>
+          <th>{t`Unit price`}</th>
+          {showReceived && <th>{t`Received`}</th>}
         </tr>
       </thead>
       <tbody>
@@ -96,12 +96,12 @@ function OrderLines({ order }: { order: PurchaseOrder }) {
 }
 
 const ACTIONS = {
-  approve: { label: 'Approve', done: 'Approved', question: null },
-  cancel: { label: 'Cancel order', done: 'Cancelled', question: 'Cancel this order?' },
+  approve: { label: t`Approve`, done: t`Approved`, question: null },
+  cancel: { label: t`Cancel order`, done: t`Cancelled`, question: t`Cancel this order?` },
   close: {
-    label: 'Close order',
-    done: 'Closed',
-    question: 'Close this order? Do this when the rest will not come.',
+    label: t`Close order`,
+    done: t`Closed`,
+    question: t`Close this order? Do this when the rest will not come.`,
   },
 } as const;
 type Action = keyof typeof ACTIONS;
@@ -138,17 +138,17 @@ export function PurchaseOrders() {
         // The same when it is retried, so nothing happens twice.
         idempotencyKey: `${action}-${id}-${version}`,
       });
-      return `${done} ${order.number ?? number ?? 'the draft'}`;
+      return `${done} ${order.number ?? number ?? t`the draft`}`;
     }, () => { if (draft?.id === id) startOver(); });
   };
 
   return (
     <>
-      <h1>Purchase orders</h1>
-      <p><Link to="/goods-receipts">Goods receipts</Link></p>
+      <h1>{t`Purchase orders`}</h1>
+      <p><Link to="/goods-receipts">{t`Goods receipts`}</Link></p>
       {canEdit && (
         <>
-          <h2>{draft ? 'Edit the draft' : 'New purchase order'}</h2>
+          <h2>{draft ? t`Edit the draft` : t`New purchase order`}</h2>
           <p>{PRICE_HINT}</p>
           <DocumentForm
             key={`${draft?.id ?? 'new'} ${draft?.version ?? 0} ${saves}`}
@@ -160,13 +160,13 @@ export function PurchaseOrders() {
                   sku,
                   name,
                   quantity: trimAmount(qty),
-                  cost: showCost(price),
+                  cost: trimAmount(price),
                 })),
               }
             }
             isNew={!draft}
-            quantityLabel="Quantity"
-            costLabel="Unit price"
+            quantityLabel={t`Quantity`}
+            costLabel={t`Unit price`}
             busy={busy}
             onCancel={startOver}
             onSave={(form, lines) => {
@@ -186,7 +186,7 @@ export function PurchaseOrders() {
                       body: { ...body, version: draft.version },
                     })
                   : api('/purchase-orders', purchaseOrderSchema, { method: 'POST', body }));
-                return 'Draft saved. Check it below, then approve it';
+                return t`Draft saved. Check it below, then approve it`;
               }, startOver);
             }}
           >
@@ -205,23 +205,23 @@ export function PurchaseOrders() {
         }}
       >
         <label>
-          Find by number, supplier or note
+          {t`Find by number, supplier or note`}
           <input name="q" type="search" />
         </label>
-        <button>Find</button>
+        <button>{t`Find`}</button>
       </form>
       {data?.items.length === 0 && (
-        <p>{q ? `Nothing found for “${q}”.` : 'There are no purchase orders yet.'}</p>
+        <p>{q ? t`Nothing found for “${q}”.` : t`There are no purchase orders yet.`}</p>
       )}
       <ul className="records" aria-busy={!data}>
         {data?.items.map((order) => {
           const { id, number, status, docDate, supplierName, note } = order;
-          const name = number ?? `draft for ${supplierName}`;
+          const name = number ?? t`draft for ${supplierName}`;
           return (
             <li key={id}>
               <span className="grow">
-                <strong>{number ?? 'Draft'}</strong>{' '}
-                {[supplierName, note].filter(Boolean).join(', ')}
+                <strong>{number ?? t`Draft`}</strong>{' '}
+                {[supplierName, noteText(note)].filter(Boolean).join(', ')}
               </span>
               <small>{showDate(docDate)}{status !== 'draft' && `, ${STATUS[status]}`}</small>
               <strong>{showAmount(orderTotal(order))}</strong>
@@ -229,15 +229,15 @@ export function PurchaseOrders() {
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={`Edit ${name}`}
+                  aria-label={t`Edit ${name}`}
                   onClick={() => { setDraft(order); }}
                 >
-                  Edit
+                  {t`Edit`}
                 </button>
               )}
               {canEdit && (status === 'approved' || status === 'partial') && (
-                <Link to={`/goods-receipts?order=${id}`} aria-label={`Receive goods of ${name}`}>
-                  Receive goods
+                <Link to={`/goods-receipts?order=${id}`} aria-label={t`Receive goods of ${name}`}>
+                  {t`Receive goods`}
                 </Link>
               )}
               {canEdit && actionsFor(status).map((action) => (
@@ -258,7 +258,7 @@ export function PurchaseOrders() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>
@@ -268,22 +268,22 @@ export function PurchaseOrders() {
 // --- Goods receipts
 
 const RECEIPTS: StockDocumentKind<GoodsReceipt> = {
-  title: 'Goods receipts',
-  intro: `Enter what arrived. For ordered goods, start from the purchase order. ${PRICE_HINT}`,
-  label: 'goods receipt',
+  title: t`Goods receipts`,
+  intro: t`Enter what arrived. For ordered goods, start from the purchase order. ${PRICE_HINT}`,
+  label: t`goods receipt`,
   path: '/goods-receipts',
   schema: goodsReceiptSchema,
   list: listResponseSchema(goodsReceiptSchema),
-  quantityLabel: 'Received',
-  costLabel: 'Unit cost',
-  none: 'There are no goods receipts yet.',
+  quantityLabel: t`Received`,
+  costLabel: t`Unit cost`,
+  none: t`There are no goods receipts yet.`,
   linesOf: ({ lines }) =>
     lines.map(({ itemId, sku, name, qty, cost }) => ({
       itemId,
       sku,
       name,
       quantity: trimAmount(qty),
-      cost: showCost(cost),
+      cost: trimAmount(cost),
     })),
   fixedItems: ({ poId }) => poId !== null,
   toBody: (form, lines) => ({
@@ -298,13 +298,13 @@ const RECEIPTS: StockDocumentKind<GoodsReceipt> = {
       {receipt?.poId ? (
         <>
           <input type="hidden" name="supplier" value={receipt.supplierId} />
-          <p>For order {receipt.poNumber} from {receipt.supplierName}</p>
+          <p>{t`For order ${receipt.poNumber} from ${receipt.supplierName}`}</p>
         </>
       ) : (
         <SupplierSelect selected={receipt?.supplierId} />
       )}
       <WarehouseSelect
-        label="Warehouse"
+        label={t`Warehouse`}
         name="warehouse"
         warehouses={warehouses}
         selected={receipt?.warehouseId || undefined}
@@ -312,13 +312,13 @@ const RECEIPTS: StockDocumentKind<GoodsReceipt> = {
     </>
   ),
   describe: ({ supplierName, poNumber, warehouseId }, warehouseName) =>
-    [supplierName, poNumber && `order ${poNumber}`, `into ${warehouseName(warehouseId)}`]
+    [supplierName, poNumber && t`order ${poNumber}`, t`into ${warehouseName(warehouseId)}`]
       .filter(Boolean)
       .join(', '),
   table: ({ lines }) => (
     <table className="lines">
       <thead>
-        <tr><th>Item</th><th>Received</th><th>Unit cost</th></tr>
+        <tr><th>{t`Item`}</th><th>{t`Received`}</th><th>{t`Unit cost`}</th></tr>
       </thead>
       <tbody>
         {lines.map(({ itemId, sku, name, qty, cost }) => (
@@ -376,7 +376,7 @@ export function GoodsReceipts() {
   return (
     <>
       <h1>{RECEIPTS.title}</h1>
-      <p><Link to="/purchase-orders">Purchase orders</Link></p>
+      <p><Link to="/purchase-orders">{t`Purchase orders`}</Link></p>
       {error && <p role="alert">{error}</p>}
       <StockDocuments
         kind={RECEIPTS}

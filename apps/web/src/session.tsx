@@ -2,6 +2,7 @@ import { sessionSchema, type SessionState } from '@pos/shared';
 import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { z } from 'zod';
 import { api, ApiRequestError } from './api.ts';
+import { t } from './language.ts';
 import { ChooseCompany, Login, SetUpTwoFactor, TwoFactor } from './sign-in.tsx';
 
 interface SignedIn {
@@ -48,9 +49,9 @@ export function SessionGate({ children, platform }: GateProps) {
   if (view === 'failed') {
     return (
       <main className="narrow">
-        <h1>Cannot reach the server</h1>
-        <p>Check your connection, then try again.</p>
-        <button type="button" onClick={load}>Try again</button>
+        <h1>{t`Cannot reach the server`}</h1>
+        <p>{t`Check your connection, then try again.`}</p>
+        <button type="button" onClick={load}>{t`Try again`}</button>
       </main>
     );
   }

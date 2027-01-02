@@ -281,7 +281,7 @@ async function company() {
   await database.db.insert(users).values({ id: userId, email: `${userId}@example.com`, passwordHash: 'x', totpSecret: Buffer.from('x'), totpEnabledAt: sql`now()` });
   const auth: Auth = { tenantId, userId, role: 'owner' };
   await withTenant(database.db, tenantId, (tx) =>
-    provisionTenant(tx, auth, { name: 'Toko', timezone: 'Asia/Jakarta', currency: 'IDR', decimals: 0 }));
+    provisionTenant(tx, auth, { name: 'Toko', timezone: 'Asia/Jakarta', currency: 'IDR', decimals: 0, language: 'en' }));
   const cookie = await createSession(database.db, userId);
   await database.db.update(sessions).set({ totpVerifiedAt: sql`now()` }).where(eq(sessions.userId, userId));
   const send = (method: Method, url: string, body?: object, headers: Record<string, string> = {}) =>

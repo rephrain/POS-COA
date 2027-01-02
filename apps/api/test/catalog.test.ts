@@ -30,7 +30,7 @@ afterAll(async () => {
 async function newCompany(): Promise<void> {
   auth = { ...(await createTenant(database.db)), role: 'owner' };
   taxCodeId = await withTenant(database.db, auth.tenantId, async (tx) => {
-    await createCatalogSetup(tx, auth);
+    await createCatalogSetup(tx, auth, 'en');
     const owned = { tenantId: auth.tenantId, createdBy: auth.userId };
     const [row] = await tx
       .insert(taxCodes)

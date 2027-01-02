@@ -48,7 +48,7 @@ export async function membersWith(tx: Transaction, tenantId: string, permission:
 /** Where to write to a person, if they still may see this. */
 export async function addressOf(tx: Transaction, tenantId: string, userId: string, permission: Permission) {
   const [found] = await tx
-    .select({ email: users.email, company: tenants.name })
+    .select({ email: users.email, company: tenants.name, language: tenants.language })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
     .innerJoin(tenants, eq(tenants.id, memberships.tenantId))

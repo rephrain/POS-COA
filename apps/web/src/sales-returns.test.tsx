@@ -19,7 +19,7 @@ const line = (saleLineId: string, name: string, qty: string, restock: boolean) =
 });
 const document = (change: Partial<SalesReturn>): SalesReturn => ({
   id: uuid(), number: null, status: 'draft', docDate: '2027-01-01', note: null, reversesId: null, reversedById: null,
-  version: 1, saleId: sale, saleNumber: 'INV-1', shiftId: mine, registerName: 'Kasir 1', shiftOpen: true,
+  version: 1, saleId: sale, saleNumber: 'INV-1', customerName: null, postedAt: null, shiftId: mine, registerName: 'Kasir 1', shiftOpen: true,
   refundMethodId: null, subtotal: '20000', tax: '2000', rounding: '0', total: '22000', appliedAmount: '0',
   lines: [line(kopi, 'Kopi', '1.0000', false)],
   refunds: [{ methodId: qris, methodName: 'QRIS', amount: '5000' }, { methodId: cash, methodName: 'Cash', amount: '17000' }],
@@ -46,6 +46,12 @@ function openWith(role: Role, path: string) {
       return Promise.resolve(Response.json({
         saleId: sale, saleNumber: 'INV-1', methods,
         items: [item(kopi, 'Kopi', '3.0000', true), item(kirim, 'Kirim', '1.0000', false)],
+      }));
+    }
+    if (route === '/company-settings') {
+      return Promise.resolve(Response.json({
+        name: 'Shop', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: '0', periodLockDays: null,
+        language: 'en', address: 'Jl. Merdeka 1', phone: null, taxNumber: null, receiptNote: null, version: 1,
       }));
     }
     return Promise.resolve(Response.json({ items: route.startsWith('/shifts') ? shifts : returns, nextCursor: null }));
@@ -122,6 +128,32 @@ test('a manager sees what is refunded, and approves it', async () => {
   press('Reverse RET-9');
   await waitFor(() => { expect(sent[1]?.path).toBe(`/sales-returns/${done.id}/reverse`); });
   expect(screen.queryByRole('button', { name: 'Reverse RET-8' })).toBeNull();
+});
+
+test('prints a receipt of an approved return', async () => {
+  returns = [
+    document({}),
+    document({
+      number: 'RET-9', status: 'posted', postedAt: '2027-01-01T03:05:00.000Z', customerName: 'Budi', shiftOpen: false,
+      tax: '4000', rounding: '-50', total: '43950', appliedAmount: '21950',
+      lines: [line(kopi, 'Kopi', '1.5000', true), line(kirim, 'Kirim', '1.0000', true)],
+      refunds: [{ methodId: cash, methodName: 'Cash', amount: '22000' }],
+    }),
+    document({ number: 'RET-8', status: 'reversed' }),
+    document({ number: 'RET-10', status: 'posted', reversesId: uuid(), lines: [], refunds: [] }),
+  ];
+  openWith('cashier', '/sales-returns');
+  // Not of a draft, a reversed return or its reversal.
+  const buttons = await screen.findAllByRole('button', { name: /^Receipt of/ });
+  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Receipt of RET-9']);
+  press('Receipt of RET-9');
+  const receipt = screen.getByRole('region', { name: 'Receipt RET-9' });
+  expect(receipt.textContent).toMatch(/^ShopJl\. Merdeka 1ReturnRET-9For sale INV-1Jan 1, 2027, 10:05\sAMKasir 1Customer: Budi/);
+  expect([...receipt.querySelectorAll('dd')].map((dd) => `${dd.previousSibling?.textContent ?? ''} | ${dd.textContent}`)).toEqual([
+    '1.5 × Kopi | 22,000', '1 × Kirim | 22,000', 'Rounding | -50', 'Total IDR | 43,950',
+    'Taken off the invoice | 21,950', 'Refunded, Cash | 22,000',
+  ]);
+  expect(receipt.textContent).toMatch(/Includes 4,000 taxThank you$/);
 });
 
 test('a cashier edits a draft but cannot approve, and a closed shift has to be replaced', async () => {

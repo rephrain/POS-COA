@@ -53,7 +53,7 @@ const id = (role: AccountRole): string => {
 async function newCompany(): Promise<void> {
   auth = { ...(await createTenant(database.db)), role: 'owner' };
   await withTenant(database.db, auth.tenantId, async (tx) => {
-    await createAccountingSetup(tx, auth);
+    await createAccountingSetup(tx, auth, 'en');
     await tx.insert(periods).values({
       tenantId: auth.tenantId,
       createdBy: auth.userId,

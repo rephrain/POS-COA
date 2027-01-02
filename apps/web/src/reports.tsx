@@ -3,6 +3,7 @@ import {
   ledgerSchema,
   profitAndLossSchema,
   reportTableSchema,
+  reportTextIn,
   trialBalanceSchema,
   API_PREFIX,
   type Account,
@@ -12,29 +13,30 @@ import {
 } from '@pos/shared';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router';
-import { capitalize, loadAccounts, text } from './accounting-setup.tsx';
+import { eventName, loadAccounts, text } from './accounting-setup.tsx';
+import { showAmount, showDate, today } from './amounts.ts';
 import { api } from './api.ts';
-import { showAmount, showDate, today } from './entries.tsx';
+import { language, noteText, serverText, t } from './language.ts';
 import { useRecords } from './records.ts';
 
 const PAGE = 200;
 /** Reports that the server gives as a table. The others have a layout of their own. */
 const TABLES: Record<string, { title: string; hasFrom: boolean; about: string }> = {
-  'cash-flow': { title: 'Cash flow', hasFrom: true, about: 'Money that went in and out of cash and bank accounts. Card and QR sales count when they are settled.' },
-  journal: { title: 'Journal', hasFrom: true, about: 'Every line that was posted, the oldest first.' },
-  'receivables-aging': { title: 'Customers owe', hasFrom: false, about: 'Unpaid invoices, by how late they were on that day.' },
-  'payables-aging': { title: 'Owed to suppliers', hasFrom: false, about: 'Unpaid bills, by how late they were on that day. Unused credit lowers the total.' },
-  'stock-valuation': { title: 'Stock value', hasFrom: false, about: 'Quantity and value of every item, over all warehouses.' },
-  'sales-summary': { title: 'Sales by item', hasFrom: true, about: 'Sales before tax, less discounts and returns. A voided sale is taken off on the day it was voided.' },
-  'purchase-summary': { title: 'Purchases by supplier', hasFrom: true, about: 'Bills and purchases that were paid at once, less returns.' },
-  'tax-summary': { title: 'Tax', hasFrom: true, about: 'Tax on sales, and tax on purchases that can be credited.' },
-  'stock-card': { title: 'Stock card', hasFrom: true, about: 'Every movement of the item in all warehouses.' },
+  'cash-flow': { title: t`Cash flow`, hasFrom: true, about: t`Money that went in and out of cash and bank accounts. Card and QR sales count when they are settled.` },
+  journal: { title: t`Journal`, hasFrom: true, about: t`Every line that was posted, the oldest first.` },
+  'receivables-aging': { title: t`Customers owe`, hasFrom: false, about: t`Unpaid invoices, by how late they were on that day.` },
+  'payables-aging': { title: t`Owed to suppliers`, hasFrom: false, about: t`Unpaid bills, by how late they were on that day. Unused credit lowers the total.` },
+  'stock-valuation': { title: t`Stock value`, hasFrom: false, about: t`Quantity and value of every item, over all warehouses.` },
+  'sales-summary': { title: t`Sales by item`, hasFrom: true, about: t`Sales before tax, less discounts and returns. A voided sale is taken off on the day it was voided.` },
+  'purchase-summary': { title: t`Purchases by supplier`, hasFrom: true, about: t`Bills and purchases that were paid at once, less returns.` },
+  'tax-summary': { title: t`Tax`, hasFrom: true, about: t`Tax on sales, and tax on purchases that can be credited.` },
+  'stock-card': { title: t`Stock card`, hasFrom: true, about: t`Every movement of the item in all warehouses.` },
 };
 const REPORTS = [
-  ['/reports/profit-and-loss', 'Profit and loss'],
-  ['/reports/balance-sheet', 'Balance sheet'],
-  ['/reports/trial-balance', 'Trial balance'],
-  ['/reports/ledger', 'General ledger'],
+  ['/reports/profit-and-loss', t`Profit and loss`],
+  ['/reports/balance-sheet', t`Balance sheet`],
+  ['/reports/trial-balance', t`Trial balance`],
+  ['/reports/ledger', t`General ledger`],
   ...Object.entries(TABLES)
     // It needs an item, so it is reached from the stock value.
     .filter(([name]) => name !== 'stock-card')
@@ -51,7 +53,7 @@ function useDays(firstDay: string) {
 function Frame(props: { title: string; children: ReactNode }) {
   return (
     <>
-      <nav className="row" aria-label="Reports">
+      <nav className="row" aria-label={t`Reports`}>
         {REPORTS.map(([path, name]) =>
           name === props.title
             ? <span key={path} aria-current="page">{name}</span>
@@ -79,28 +81,28 @@ function Days(props: { from?: string; to: string; onShow: (form: FormData) => vo
       {children}
       {from !== undefined && (
         <label>
-          From
+          {t`From`}
           <input name="from" type="date" defaultValue={from} required />
         </label>
       )}
       <label>
-        {from === undefined ? 'At the end of' : 'To'}
+        {from === undefined ? t`At the end of` : t`To#date`}
         <input name="to" type="date" defaultValue={to} required />
       </label>
-      <button>Show</button>
+      <button>{t`Show`}</button>
     </form>
   );
 }
 
 const Export = ({ path }: { path: string }) => (
-  <p><a href={`${API_PREFIX}${path}&format=csv`} download>Download as CSV</a></p>
+  <p><a href={`${API_PREFIX}${path}&format=csv&language=${language}`} download>{t`Download as CSV`}</a></p>
 );
 
 /** Loads one report. Key it by its path, so an old report never stands under new dates. */
 function Report<T>(props: { load: () => Promise<T>; children: (data: T) => ReactNode }) {
   const { error, data } = useRecords(props.load);
   if (error) return <p role="alert">{error}</p>;
-  return data ? props.children(data) : <p aria-busy>Loading…</p>;
+  return data ? props.children(data) : <p aria-busy>{t`Loading…`}</p>;
 }
 
 const ledgerPath = (id: string, from: string, to: string) =>
@@ -131,21 +133,21 @@ export function ProfitAndLossReport() {
   const path = `/reports/profit-and-loss?${new URLSearchParams({ from, to }).toString()}`;
   const load = useMemo(() => () => api(path, profitAndLossSchema), [path]);
   return (
-    <Frame title="Profit and loss">
+    <Frame title={t`Profit and loss`}>
       <Days from={from} to={to} onShow={(form) => { setParams({ from: text(form, 'from'), to: text(form, 'to') }); }} />
       <Export path={path} />
       <Report key={path} load={load}>
         {({ netSales, costOfSales, grossProfit, otherIncome, expenses, netProfit }) => (
           <table className="lines report">
             <tbody>
-              <Section title="Sales" section={netSales} total="Net sales" from={from} to={to} />
-              <Section title="Cost of sales" section={costOfSales} total="Total cost of sales" from={from} to={to} />
-              <Total name="Gross profit" amount={grossProfit} />
+              <Section title={t`Sales`} section={netSales} total={t`Net sales`} from={from} to={to} />
+              <Section title={t`Cost of sales`} section={costOfSales} total={t`Total cost of sales`} from={from} to={to} />
+              <Total name={t`Gross profit`} amount={grossProfit} />
               {otherIncome.accounts.length > 0 && (
-                <Section title="Other income" section={otherIncome} total="Total other income" from={from} to={to} />
+                <Section title={t`Other income`} section={otherIncome} total={t`Total other income`} from={from} to={to} />
               )}
-              <Section title="Expenses" section={expenses} total="Total expenses" from={from} to={to} />
-              <Total name={netProfit.startsWith('-') ? 'Net loss' : 'Net profit'} amount={netProfit} />
+              <Section title={t`Expenses`} section={expenses} total={t`Total expenses`} from={from} to={to} />
+              <Total name={netProfit.startsWith('-') ? t`Net loss` : t`Net profit`} amount={netProfit} />
             </tbody>
           </table>
         )}
@@ -160,16 +162,16 @@ export function BalanceSheetReport() {
   const load = useMemo(() => () => api(path, balanceSheetSchema), [path]);
   const from = `${to.slice(0, 4)}-01-01`;
   return (
-    <Frame title="Balance sheet">
+    <Frame title={t`Balance sheet`}>
       <Days to={to} onShow={(form) => { setParams({ to: text(form, 'to') }); }} />
       <Export path={path} />
       <Report key={path} load={load}>
         {(sheet) => (
           <table className="lines report">
             <tbody>
-              <Section title="Assets" section={sheet.assets} total="Total assets" from={from} to={to} />
-              <Section title="Liabilities" section={sheet.liabilities} total="Total liabilities" from={from} to={to} />
-              <tr><th colSpan={2}>Equity</th></tr>
+              <Section title={t`Assets`} section={sheet.assets} total={t`Total assets`} from={from} to={to} />
+              <Section title={t`Liabilities`} section={sheet.liabilities} total={t`Total liabilities`} from={from} to={to} />
+              <tr><th colSpan={2}>{t`Equity`}</th></tr>
               {sheet.equity.accounts.map(({ id, code, name, amount }) => (
                 <tr key={id}>
                   <td><Link to={ledgerPath(id, from, to)}>{code} {name}</Link></td>
@@ -177,18 +179,18 @@ export function BalanceSheetReport() {
                 </tr>
               ))}
               {isSet(sheet.earlierEarnings) && (
-                <tr><td>Earnings of earlier years, not closed yet</td><td>{showAmount(sheet.earlierEarnings)}</td></tr>
+                <tr><td>{t`Earnings of earlier years, not closed yet`}</td><td>{showAmount(sheet.earlierEarnings)}</td></tr>
               )}
               <tr>
                 <td>
                   <Link to={`/reports/profit-and-loss?${new URLSearchParams({ from, to }).toString()}`}>
-                    Earnings of this year
+                    {t`Earnings of this year`}
                   </Link>
                 </td>
                 <td>{showAmount(sheet.currentYearEarnings)}</td>
               </tr>
-              <Total name="Total equity" amount={sheet.totalEquity} />
-              <Total name="Total liabilities and equity" amount={sheet.totalLiabilitiesAndEquity} />
+              <Total name={t`Total equity`} amount={sheet.totalEquity} />
+              <Total name={t`Total liabilities and equity`} amount={sheet.totalLiabilitiesAndEquity} />
             </tbody>
           </table>
         )}
@@ -202,14 +204,14 @@ export function TrialBalanceReport() {
   const path = `/reports/trial-balance?to=${to}`;
   const load = useMemo(() => () => api(path, trialBalanceSchema), [path]);
   return (
-    <Frame title="Trial balance">
+    <Frame title={t`Trial balance`}>
       <Days to={to} onShow={(form) => { setParams({ to: text(form, 'to') }); }} />
       <Export path={path} />
       <Report key={path} load={load}>
         {({ accounts, debit, credit }) => (
           <div className="scroll">
             <table className="lines report">
-              <thead><tr><th>Account</th><th>Debit</th><th>Credit</th></tr></thead>
+              <thead><tr><th>{t`Account`}</th><th>{t`Debit`}</th><th>{t`Credit`}</th></tr></thead>
               <tbody>
                 {accounts.map((account) => (
                   <tr key={account.id}>
@@ -220,7 +222,7 @@ export function TrialBalanceReport() {
                     <td>{isSet(account.credit) && showAmount(account.credit)}</td>
                   </tr>
                 ))}
-                <tr className="sum"><th>Total</th><td>{showAmount(debit)}</td><td>{showAmount(credit)}</td></tr>
+                <tr className="sum"><th>{t`Total`}</th><td>{showAmount(debit)}</td><td>{showAmount(credit)}</td></tr>
               </tbody>
             </table>
           </div>
@@ -244,25 +246,25 @@ function LedgerTable({ path, from }: { path: string; from: string }) {
   }, [path, count]);
   const { busy, error, data } = useRecords(load);
   if (error) return <p role="alert">{error}</p>;
-  if (!data) return <p aria-busy>Loading…</p>;
+  if (!data) return <p aria-busy>{t`Loading…`}</p>;
   return (
     <>
       <div className="scroll">
         <table className="lines ledger">
-          <thead><tr><th>Date</th><th>Entry</th><th>Debit</th><th>Credit</th><th>Balance</th></tr></thead>
+          <thead><tr><th>{t`Date`}</th><th>{t`Entry`}</th><th>{t`Debit`}</th><th>{t`Credit`}</th><th>{t`Balance`}</th></tr></thead>
           <tbody>
-            <tr><td>{showDate(from)}</td><td>Opening balance</td><td /><td /><td>{showAmount(data.opening)}</td></tr>
+            <tr><td>{showDate(from)}</td><td>{t`Opening balance`}</td><td /><td /><td>{showAmount(data.opening)}</td></tr>
             {data.items.map(({ id, date, sourceType, number, memo, debit, credit, balance }) => (
               <tr key={id}>
                 <td>{showDate(date)}</td>
-                <td>{capitalize(sourceType.replaceAll('_', ' '))} {number} {memo}</td>
+                <td>{eventName(sourceType)} {number} {noteText(memo)}</td>
                 <td>{isSet(debit) && showAmount(debit)}</td>
                 <td>{isSet(credit) && showAmount(credit)}</td>
                 <td>{showAmount(balance)}</td>
               </tr>
             ))}
             <tr className="sum">
-              <th colSpan={2}>Total and closing balance</th>
+              <th colSpan={2}>{t`Total and closing balance`}</th>
               <td>{showAmount(data.debit)}</td><td>{showAmount(data.credit)}</td><td>{showAmount(data.closing)}</td>
             </tr>
           </tbody>
@@ -270,8 +272,8 @@ function LedgerTable({ path, from }: { path: string; from: string }) {
       </div>
       {data.hasMore && (
         <>
-          <p>The totals include entries that are not shown yet.</p>
-          <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>Show more</button>
+          <p>{t`The totals include entries that are not shown yet.`}</p>
+          <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>{t`Show more`}</button>
         </>
       )}
     </>
@@ -292,7 +294,7 @@ function LedgerChoice({ accounts }: { accounts: Account[] }) {
         }}
       >
         <label>
-          Account
+          {t`Account`}
           <select key={accountId} name="accountId" defaultValue={accountId}>
             {accounts.map(({ id, code, name }) => <option key={id} value={id}>{code} {name}</option>)}
           </select>
@@ -304,7 +306,7 @@ function LedgerChoice({ accounts }: { accounts: Account[] }) {
   );
 }
 export const LedgerReport = () => (
-  <Frame title="General ledger">
+  <Frame title={t`General ledger`}>
     <Report load={loadAccounts}>{(accounts) => <LedgerChoice accounts={accounts} />}</Report>
   </Frame>
 );
@@ -313,33 +315,37 @@ export const LedgerReport = () => (
 
 function Check({ name, report, ledger }: ReportTable['checks'][number]) {
   return report === ledger
-    ? <p>The same as in the ledger: {name} {showAmount(ledger)}.</p>
+    ? <p>{t`The same as in the ledger: ${serverText(name)} ${showAmount(ledger)}.`}</p>
     : (
       <p role="alert">
-        {name} is {showAmount(ledger)} in the ledger, but {showAmount(report)} here. This is a mistake in the app, not
-        in your books. Please report it.
+        {t`${serverText(name)} is ${showAmount(ledger)} in the ledger, but ${showAmount(report)} here. This is a mistake in the app, not in your books. Please report it.`}
       </p>
     );
 }
 
 function TableRows({ table, from, to }: { table: ReportTable; from: string; to: string }) {
   const { columns, rows } = table;
-  const show = (cell: string | null, type: ReportTable['columns'][number]['type']) =>
-    cell && (type === 'number' ? showAmount(cell) : type === 'date' ? showDate(cell) : cell);
+  const show = (cell: string | null, at: number, row: ReportTable['rows'][number]) => {
+    const { name, type } = columns[at] ?? {};
+    if (!cell) return cell;
+    if (type === 'number') return showAmount(cell);
+    if (type === 'date') return showDate(cell);
+    return reportTextIn(language, name, row, cell);
+  };
   return (
     <div className="scroll">
       <table className="lines table">
         <thead>
-          <tr>{columns.map(({ name, type }) => <th key={name} className={type}>{name}</th>)}</tr>
+          <tr>{columns.map(({ name, type }) => <th key={name} className={type}>{serverText(name)}</th>)}</tr>
         </thead>
         <tbody>
-          {rows.map(({ kind, cells, itemId }, index) => (
-            <tr key={index} className={kind === 'total' ? 'sum' : kind === 'heading' ? 'head' : undefined}>
-              {cells.map((cell, at) => (
+          {rows.map((row, index) => (
+            <tr key={index} className={row.kind === 'total' ? 'sum' : row.kind === 'heading' ? 'head' : undefined}>
+              {row.cells.map((cell, at) => (
                 <td key={at} className={columns[at]?.type}>
-                  {itemId && at === 0 ? (
-                    <Link to={`/reports/stock-card?${new URLSearchParams({ itemId, from, to }).toString()}`}>{cell}</Link>
-                  ) : show(cell, columns[at]?.type ?? 'text')}
+                  {row.itemId && at === 0 ? (
+                    <Link to={`/reports/stock-card?${new URLSearchParams({ itemId: row.itemId, from, to }).toString()}`}>{cell}</Link>
+                  ) : show(cell, at, row)}
                 </td>
               ))}
             </tr>
@@ -362,13 +368,13 @@ function TableReport({ path, from, to }: { path: string; from: string; to: strin
   }, [path, pages]);
   const { busy, error, data } = useRecords(load);
   if (error) return <p role="alert">{error}</p>;
-  if (!data) return <p aria-busy>Loading…</p>;
+  if (!data) return <p aria-busy>{t`Loading…`}</p>;
   return (
     <>
       {data.subject && <h2>{data.subject}</h2>}
-      {data.rows.length === 0 ? <p>Nothing was posted on these days.</p> : <TableRows table={data} from={from} to={to} />}
+      {data.rows.length === 0 ? <p>{t`Nothing was posted on these days.`}</p> : <TableRows table={data} from={from} to={to} />}
       {data.nextCursor && (
-        <button type="button" disabled={busy} onClick={() => { setPages(pages + 1); }}>Show more</button>
+        <button type="button" disabled={busy} onClick={() => { setPages(pages + 1); }}>{t`Show more`}</button>
       )}
       {data.checks.map((check) => <Check key={check.name} {...check} />)}
     </>

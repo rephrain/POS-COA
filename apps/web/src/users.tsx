@@ -7,7 +7,9 @@ import {
   type Role,
 } from '@pos/shared';
 import { z } from 'zod';
+import { capitalize } from './accounting-setup.tsx';
 import { api } from './api.ts';
+import { locale, t, term } from './language.ts';
 import { loadAll, useRecords } from './records.ts';
 
 const members = listResponseSchema(memberSchema);
@@ -39,7 +41,7 @@ function RoleSelect(props: {
       onChange={(event) => onChange?.(roleSchema.parse(event.target.value))}
     >
       {roleSchema.options.map((role) => (
-        <option key={role} value={role}>{role.charAt(0).toUpperCase() + role.slice(1)}</option>
+        <option key={role} value={role}>{capitalize(term(role))}</option>
       ))}
     </select>
   );
@@ -51,26 +53,26 @@ export function Users() {
     change(async () => {
       const body = { role, active, version, ...next };
       await api(`/users/${id}`, memberSchema, { method: 'PATCH', body });
-      return `Saved ${email}`;
+      return t`Saved ${email}`;
     });
   };
   const invite = (email: string, role: string) => {
     change(async () => {
       await api('/invitations', z.undefined(), { method: 'POST', body: { email, role } });
-      return `Invitation sent to ${email}`;
+      return t`Invitation sent to ${email}`;
     });
   };
   const cancel = ({ id, email }: Invitation) => {
     change(async () => {
       await api(`/invitations/${id}/cancel`, z.undefined(), { method: 'POST' });
-      return `Cancelled the invitation of ${email}`;
+      return t`Cancelled the invitation of ${email}`;
     });
   };
 
   return (
     <>
-      <h1>Users</h1>
-      <h2>Invite someone</h2>
+      <h1>{t`Users`}</h1>
+      <h2>{t`Invite someone`}</h2>
       <form
         className="row"
         onSubmit={(event) => {
@@ -81,22 +83,22 @@ export function Users() {
         }}
       >
         <label>
-          Email
+          {t`Email`}
           <input name="email" type="email" autoComplete="off" required />
         </label>
-        <RoleSelect label="Role" name="role" />
-        <button disabled={busy}>Send invitation</button>
+        <RoleSelect label={t`Role`} name="role" />
+        <button disabled={busy}>{t`Send invitation`}</button>
       </form>
       <p role="status">{notice}</p>
       {error && <p role="alert">{error}</p>}
 
-      <h2>People</h2>
+      <h2>{t`People`}</h2>
       <ul className="records" aria-busy={!people}>
         {people?.users.map((user) => (
           <li key={user.id}>
-            <span className="grow">{user.email}{!user.active && ' (deactivated)'}</span>
+            <span className="grow">{user.email}{!user.active && t` (deactivated)`}</span>
             <RoleSelect
-              label={`Role of ${user.email}`}
+              label={t`Role of ${user.email}`}
               value={user.role}
               disabled={busy}
               onChange={(role) => { update(user, { role }); }}
@@ -104,10 +106,10 @@ export function Users() {
             <button
               type="button"
               disabled={busy}
-              aria-label={`${user.active ? 'Deactivate' : 'Activate'} ${user.email}`}
+              aria-label={user.active ? t`Deactivate ${user.email}` : t`Activate ${user.email}`}
               onClick={() => { update(user, { active: !user.active }); }}
             >
-              {user.active ? 'Deactivate' : 'Activate'}
+              {user.active ? t`Deactivate` : t`Activate`}
             </button>
           </li>
         ))}
@@ -115,30 +117,30 @@ export function Users() {
 
       {people && people.invited.length > 0 && (
         <>
-          <h2>Waiting to join</h2>
+          <h2>{t`Waiting to join`}</h2>
           <ul className="records">
             {people.invited.map((invitation) => {
               const { id, email, role, expiresAt } = invitation;
               return (
                 <li key={id}>
                   <span className="grow">
-                    {email} as {role}, until {new Date(expiresAt).toLocaleDateString()}
+                    {t`${email} as ${term(role)}, until ${new Date(expiresAt).toLocaleDateString(locale)}`}
                   </span>
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Send again to ${email}`}
+                    aria-label={t`Send again to ${email}`}
                     onClick={() => { invite(email, role); }}
                   >
-                    Send again
+                    {t`Send again`}
                   </button>
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Cancel ${email}`}
+                    aria-label={t`Cancel ${email}`}
                     onClick={() => { cancel(invitation); }}
                   >
-                    Cancel
+                    {t`Cancel`}
                   </button>
                 </li>
               );

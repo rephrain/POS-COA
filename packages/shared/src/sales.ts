@@ -2,7 +2,9 @@ import { z } from 'zod';
 import { nonNegativeDecimalString, positiveDecimalString } from './decimal.ts';
 import { noteSchema } from './entries.ts';
 import { documentItem, stockDocumentSchema } from './inventory.ts';
+import { languageSchema } from './language.ts';
 import { Decimal, roundMoney, type Amount } from './money.ts';
+import { phoneSchema, taxNumberSchema } from './partners.ts';
 import { calculateTax, type Tax, type TaxRule } from './tax.ts';
 
 /** What every role needs to know about the company to work out a sale. */
@@ -15,12 +17,27 @@ export const companySettingsSchema = z.object({
   cashRoundingStep: z.string(),
   /** Days after its end that a month is closed by itself. Null means people close it. */
   periodLockDays: z.number().int().nullable(),
+  /** Of emails and receipts. */
+  language: languageSchema,
+  /** These are printed on receipts. Null leaves them out. */
+  address: z.string().nullable(),
+  phone: z.string().nullable(),
+  taxNumber: z.string().nullable(),
+  /** The last line of a receipt. Null prints a thank you. */
+  receiptNote: z.string().nullable(),
   version: z.number().int(),
 });
 export type CompanySettings = z.infer<typeof companySettingsSchema>;
+/** Can have several lines. */
+const receiptText = z.string().trim().min(1).max(300).nullable();
 export const updateCompanySettingsSchema = z.object({
   cashRoundingStep: nonNegativeDecimalString.optional(),
   periodLockDays: z.number().int().min(0).max(366).nullable().optional(),
+  language: languageSchema.optional(),
+  address: receiptText.optional(),
+  phone: phoneSchema.nullable().optional(),
+  taxNumber: taxNumberSchema.nullable().optional(),
+  receiptNote: receiptText.optional(),
   version: z.number().int(),
 });
 

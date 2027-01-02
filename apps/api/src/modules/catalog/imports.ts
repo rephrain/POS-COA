@@ -13,10 +13,13 @@ import {
   createCustomerSchema,
   createItemSchema,
   createSupplierSchema,
+  Decimal,
   idempotencyHeadersSchema,
   IMPORT_COLUMNS,
+  importNameIn,
   importResultSchema,
   importSchema,
+  itemKindSchema,
   MAX_ROWS,
   nonNegativeDecimalString,
   positiveDecimalString,
@@ -36,7 +39,7 @@ import { AppError, onDuplicate } from '../../errors.ts';
 import { runOnce } from '../../idempotency.ts';
 import { draftOpeningStock } from '../inventory/documents.ts';
 import { loadTenantSettings } from '../tenancy/settings.ts';
-import { parseCsv } from './csv.ts';
+import { parseCsv, separatorOf } from './csv.ts';
 
 /** Rows saved by one statement, which can have up to 65,535 values. */
 const BATCH = 1000;
@@ -51,6 +54,8 @@ interface Row {
   line: number;
   /** The text of a column. Empty if the cell or the column is missing. */
   get: (column: string) => string;
+  /** Excel with Indonesian settings wrote the file, so 25.000 is 25000 and a comma marks decimals. */
+  isIndonesian: boolean;
   fail: (column: string, message: string) => void;
 }
 
@@ -66,7 +71,12 @@ class ImportFile {
     const { required, optional }: { required: readonly string[]; optional: readonly string[] } =
       IMPORT_COLUMNS[kind];
     const [header, ...rows] = parseCsv(csv);
-    const names = header?.cells.map((name) => name.toLowerCase().replaceAll(' ', '_')) ?? [];
+    const known = new Map([...required, ...optional].map((name) => [importNameIn('id', name), name]));
+    const names = header?.cells.map((cell) => {
+      const name = cell.toLowerCase().replaceAll(' ', '_');
+      return known.get(name) ?? name;
+    }) ?? [];
+    const isIndonesian = separatorOf(csv) === ';';
     const missing = required.filter((name) => !names.includes(name));
     if (missing.length > 0) throw invalid(`The first line lacks the column ${missing.join(', ')}`);
     const unknown = names.filter((name) => ![...required, ...optional].includes(name));
@@ -88,7 +98,7 @@ class ImportFile {
       const get = (column: string) => cells[names.indexOf(column)] ?? '';
       if (cells.length > names.length) fail('', 'This row has more cells than the first line');
       for (const name of required) if (get(name) === '') fail(name, 'Fill this in');
-      return { line, get, fail };
+      return { line, get, isIndonesian, fail };
     });
   }
 
@@ -135,28 +145,45 @@ class ImportFile {
   }
 }
 
-/** A cell as a decimal, or null if it is empty. */
-function decimal(row: Row, column: string): string | null {
-  return row.get(column).replace(',', '.') || null;
+/** A number with this mark before its decimals, and the other one between its thousands. */
+function readNumber(text: string, mark: ',' | '.'): string | null {
+  const [decimals, thousands] = mark === ',' ? [',', String.raw`\.`] : [String.raw`\.`, ','];
+  if (!new RegExp(`^-?(\\d+|[1-9]\\d{0,2}(${thousands}\\d{3})+)(${decimals}\\d+)?$`).test(text)) return null;
+  return new Decimal(text.replaceAll(mark === ',' ? '.' : ',', '').replace(',', '.')).toFixed();
+}
+
+/**
+ * A cell as a decimal, or null if it is empty. A file with semicolons has Indonesian numbers. In
+ * another file "1.250" and "1,250" can be 1250 as well as 1.25, so they are refused, unless the
+ * company has too few decimals for the second. Anything that is no number is left to the schema.
+ */
+function decimal(row: Row, column: string, decimals = 4): string | null {
+  const text = row.get(column);
+  if (!text) return null;
+  const [withComma, withPoint] = [readNumber(text, ','), readNumber(text, '.')];
+  if (row.isIndonesian) {
+    if (withComma === null && withPoint !== null) {
+      row.fail(column, 'Write decimals with a comma, as in 12,5, because this file uses semicolons');
+      return null;
+    }
+    return withComma ?? text;
+  }
+  if (withComma !== null && withPoint !== null && withComma !== withPoint) {
+    const whole = text.replace(/[.,]/, '');
+    if (decimals < 3) return whole;
+    row.fail(column, `Write ${whole} or ${text.replace(',', '.')}0, because this can mean both`);
+    return null;
+  }
+  return withComma ?? withPoint ?? text;
 }
 
 /** An amount of money, with the decimals of the company. */
 function amount(row: Row, column: string, decimals: number): string | null {
-  const value = decimal(row, column);
+  const value = decimal(row, column, decimals);
   try {
     if (value) assertDecimals(value, decimals);
   } catch (error) {
     row.fail(column, (error as Error).message);
-    return null;
-  }
-  return value;
-}
-
-/** A quantity or unit cost. "1.250" is refused, because it can also mean 1250. */
-function quantity(row: Row, column: string): string | null {
-  const value = decimal(row, column);
-  if (value && /^[1-9]\d{0,2}\.\d{3}$/.test(value)) {
-    row.fail(column, `Write ${value.replace('.', '')} or ${value}0, because this can mean both`);
     return null;
   }
   return value;
@@ -266,8 +293,9 @@ async function importItems(tx: Transaction, auth: Auth, csv: string): Promise<nu
   await file.assertNew(tx, 'barcode', items, items.barcode, 'item');
 
   const records = file.rows.map((row) => {
-    const kind = row.get('kind').toLowerCase() || 'stock';
-    const [reorderPoint, reorderQty] = [quantity(row, 'reorder_point'), quantity(row, 'reorder_qty')];
+    const said = row.get('kind').toLowerCase().replaceAll(' ', '_') || 'stock';
+    const kind = itemKindSchema.options.find((name) => importNameIn('id', name) === said) ?? said;
+    const [reorderPoint, reorderQty] = [decimal(row, 'reorder_point'), decimal(row, 'reorder_qty')];
     if (kind !== 'stock') {
       for (const [column, value] of [['reorder_point', reorderPoint], ['reorder_qty', reorderQty]] as const) {
         if (value) row.fail(column, 'Only stock items can be reordered');
@@ -350,7 +378,7 @@ async function importOpeningStock(
     else if (item && item.kind !== 'stock') row.fail('sku', 'This item is not kept in stock');
     else if (sku && earlier) row.fail('sku', `The same as on line ${earlier}`);
     else seen.set(sku, row.line);
-    const fields = { qty: quantity(row, 'quantity') ?? '1', unitCost: quantity(row, 'unit_cost') ?? '0' };
+    const fields = { qty: decimal(row, 'quantity') ?? '1', unitCost: decimal(row, 'unit_cost') ?? '0' };
     const line = check(row, openingLineSchema, fields, { qty: 'quantity', unitCost: 'unit_cost' });
     return line && item && { ...line, itemId: item.id };
   });

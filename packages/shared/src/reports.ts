@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { accountTypeSchema } from './accounting.ts';
+import { languageSchema } from './language.ts';
 
 const accountName = { id: z.uuid(), code: z.string(), name: z.string() };
 /** Accounts with their part of a total. Contra accounts, such as returns, are negative. */
@@ -9,7 +10,9 @@ const reportSectionSchema = z.object({
 });
 export type ReportSection = z.infer<typeof reportSectionSchema>;
 
-const formatField = { format: z.enum(['json', 'csv']).default('json') };
+/** How a file is written: for Excel with Indonesian settings, or plain with commas and decimal points. */
+export const downloadQuerySchema = z.object({ language: languageSchema.default('en') });
+const formatField = { format: z.enum(['json', 'csv']).default('json'), ...downloadQuerySchema.shape };
 /** For reports of balances at the end of a day. */
 export const balancesQuerySchema = z.object({ to: z.iso.date(), ...formatField });
 const span = z.object({ from: z.iso.date(), to: z.iso.date(), ...formatField });

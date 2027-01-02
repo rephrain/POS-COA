@@ -1,5 +1,6 @@
 import {
   cashShifts,
+  customers,
   customerReceipts,
   items,
   paymentMethods,
@@ -593,8 +594,9 @@ async function undo(tx: Transaction, auth: Auth, id: string): Promise<Return> {
 async function withDetails(tx: Transaction, rows: Return[]) {
   const ids = rows.map(({ id }) => id);
   const sold = await tx
-    .select({ id: sales.id, number: sales.number })
+    .select({ id: sales.id, number: sales.number, customerName: customers.name })
     .from(sales)
+    .leftJoin(customers, eq(customers.id, sales.customerId))
     .where(inArray(sales.id, rows.map(({ saleId }) => saleId)));
   const shifts = await tx
     .select({ id: cashShifts.id, closedAt: cashShifts.closedAt, registerName: registers.name })
@@ -629,13 +631,15 @@ async function withDetails(tx: Transaction, rows: Return[]) {
     .innerJoin(paymentMethods, eq(paymentMethods.id, salesReturnRefunds.methodId))
     .where(inArray(salesReturnRefunds.parentId, ids))
     .orderBy(asc(salesReturnRefunds.lineNo));
-  const numbers = new Map(sold.map(({ id, number }) => [id, number]));
+  const saleOf = new Map(sold.map((sale) => [sale.id, sale]));
   const shiftOf = new Map(shifts.map((shift) => [shift.id, shift]));
   const linesOf = Map.groupBy(lines, ({ parentId }) => parentId);
   const refundsOf = Map.groupBy(refunds, ({ parentId }) => parentId);
   return rows.map((row) => ({
     ...row,
-    saleNumber: numbers.get(row.saleId) ?? '',
+    postedAt: row.postedAt?.toISOString() ?? null,
+    saleNumber: saleOf.get(row.saleId)?.number ?? '',
+    customerName: saleOf.get(row.saleId)?.customerName ?? null,
     registerName: shiftOf.get(row.shiftId)?.registerName ?? '',
     shiftOpen: shiftOf.get(row.shiftId)?.closedAt === null,
     lines: linesOf.get(row.id) ?? [],

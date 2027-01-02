@@ -27,7 +27,7 @@ afterAll(() => database.close());
 beforeEach(async () => {
   auth = { ...(await createTenant(database.db)), role: 'owner' };
   await inTenant(async (tx) => {
-    await createAccountingSetup(tx, auth);
+    await createAccountingSetup(tx, auth, 'en');
     await tx.insert(periods).values({
       tenantId: auth.tenantId,
       createdBy: auth.userId,
@@ -327,7 +327,7 @@ test('chosen accounts must fit the rule', async () => {
 test('an account of another company cannot be used', async () => {
   const theirCash = cash;
   auth = { ...(await createTenant(database.db)), role: 'owner' };
-  await inTenant((tx) => createAccountingSetup(tx, auth));
+  await inTenant((tx) => createAccountingSetup(tx, auth, 'en'));
   await expect(record('capital', { accountId: theirCash, amount: '1' })).rejects.toMatchObject({
     code: 'invalid_account',
   });

@@ -80,7 +80,7 @@ async function newCompany(): Promise<void> {
   ];
   shift = randomUUID();
   await inTenant(async (tx) => {
-    await createAccountingSetup(tx, auth);
+    await createAccountingSetup(tx, auth, 'en');
     await tx.insert(periods).values({ ...owned, startsOn: '2000-01-01', endsOn: '2099-12-31' });
     await tx.insert(taxCodes).values([
       { ...owned, id: plus10, name: 'plus10', rate: '10', inclusive: false },
@@ -511,6 +511,45 @@ test('every report can be exported, whole and safe to open in a spreadsheet', as
     expect((await csv(path)).body.split('\r\n').length).toBeGreaterThan(1);
   }
   expect((await send('GET', `reports/trial-balance?to=${today}&format=pdf`)).statusCode).toBe(400);
+  expect((await send('GET', `reports/trial-balance?to=${today}&format=csv&language=fr`)).statusCode).toBe(400);
+});
+
+test('a download for Excel with Indonesian settings has semicolons, decimal commas and Indonesian words', async () => {
+  const kopi = await addItem();
+  await query(`UPDATE items SET name = 'Kopi; 1,5 L', sku = 'K-1' WHERE id = '${kopi}'`);
+  await query(`UPDATE tenants SET decimals = 2`);
+  await sell([[kopi, '2.5', '1500.50']], [[cash, '3751.25']]);
+  const [account] = await query<{ id: string }>(`SELECT account_id AS id FROM account_roles WHERE role = 'SALES'`);
+  const days = `from=${today}&to=${today}`;
+  const lines = async (path: string) => {
+    const response = await send('GET', `reports/${path}&format=csv&language=id`);
+    expect(response.statusCode, response.body).toBe(200);
+    return response.body.trim().split('\r\n');
+  };
+  expect(await lines(`sales-summary?${days}`)).toEqual([
+    'SKU;Barang;Terjual;Diretur;Penjualan bersih;Harga pokok;Laba kotor',
+    'K-1;"Kopi; 1,5 L";2,5;0;3751,25;0;3751,25',
+    ';Total;;;3751,25;0;3751,25',
+  ]);
+  // Names of accounts are those of the company.
+  expect(await lines(`profit-and-loss?${days}`)).toEqual([
+    'Kode;Akun;Jumlah', ';Penjualan;', '4100;Sales Revenue;3751,25', ';Penjualan bersih;3751,25', ';Harga pokok penjualan;',
+    ';Total harga pokok penjualan;0', ';Laba kotor;3751,25', ';Pendapatan lain;', ';Total pendapatan lain;0', ';Beban;',
+    ';Total beban;0', ';Laba bersih;3751,25',
+  ]);
+  expect(await lines(`balance-sheet?to=${today}`)).toEqual([
+    'Kode;Akun;Jumlah', ';Aset;', '1100;Cash on Hand;3751,25', ';Total aset;3751,25', ';Liabilitas;', ';Total liabilitas;0', ';Ekuitas;',
+    ';"Laba tahun-tahun sebelumnya, belum ditutup";0', ';Laba tahun ini;3751,25', ';Total ekuitas;3751,25',
+    ';Total liabilitas dan ekuitas;3751,25',
+  ]);
+  expect((await lines(`trial-balance?to=${today}`)).slice(0, 2)).toEqual(['Kode;Akun;Debit;Kredit', '1100;Cash on Hand;3751,25;0']);
+  const ledger = await lines(`ledger?accountId=${account?.id ?? ''}&${days}`);
+  expect(ledger[0]).toBe('Tanggal;Transaksi;Nomor;Keterangan;Debit;Kredit;Saldo');
+  expect(ledger[1]).toBe(`${today};Saldo awal;;;;;0`);
+  expect(ledger[2]).toMatch(new RegExp(`^${today};Penjualan;;INV-[\\d-]+;0;3751,25;3751,25$`));
+  expect(ledger[3]).toBe(';Total dan saldo akhir;;;0;3751,25;3751,25');
+  expect((await lines(`journal?${days}`))[0]).toBe('Tanggal;Transaksi;Nomor;Keterangan;Kode;Akun;Debit;Kredit');
+  expect(await lines(`cash-flow?${days}`)).toContain('Diterima dari pelanggan;3751,25');
 });
 
 test('the journal and the stock card come in pages, without gaps', async () => {
@@ -806,6 +845,7 @@ test('what was refunded keeps its payment, and what was written off is not retur
   const sale = await sell([[item, '2', '1000']], [], '2000');
   const receipt = await receive({ [sale.id]: '2000' });
   const back = await giveBack(sale, '1');
+  expect(back.customerName).toBe('Budi');
   expect(result(await undo(receipt))).toEqual([422, 'refunded']);
   await ok(undoReturn(back));
   await ok(undo(receipt));

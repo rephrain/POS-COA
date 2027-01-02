@@ -16,7 +16,14 @@ export default defineConfig({
       },
       {
         extends: 'apps/web/vite.config.ts',
-        test: { name: 'web', root: 'apps/web', include: ['src/**/*.test.tsx'], environment: 'jsdom' },
+        test: {
+          name: 'web',
+          root: 'apps/web',
+          include: ['src/**/*.test.tsx'],
+          environment: 'jsdom',
+          // The tests read the English texts. language.test.tsx checks the Indonesian ones.
+          setupFiles: ['src/english.setup.ts'],
+        },
       },
     ],
   },

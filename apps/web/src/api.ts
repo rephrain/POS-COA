@@ -1,5 +1,6 @@
 import { API_PREFIX, errorSchema, IDEMPOTENCY_HEADER, type ApiError } from '@pos/shared';
 import type { z } from 'zod';
+import { t } from './language.ts';
 
 export class ApiRequestError extends Error {
   override readonly name = 'ApiRequestError';
@@ -41,7 +42,7 @@ export async function api<T extends z.ZodType>(
     const error = errorSchema.safeParse(data);
     throw new ApiRequestError(
       response.status,
-      error.data ?? { code: 'unavailable', message: 'The server is not available' },
+      error.data ?? { code: 'unavailable', message: t`The server is not available` },
     );
   }
   return schema.parse(data);

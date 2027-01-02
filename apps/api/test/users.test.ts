@@ -58,9 +58,9 @@ async function invited(email = newEmail(), role: Role = 'cashier') {
   expect((await invite(email, role)).statusCode).toBe(204);
   return { email, token: linkToken('accept-invitation') };
 }
-async function resetToken(email: string) {
+async function resetToken(email: string, language?: 'id' | 'en') {
   const sent = outbox.length;
-  expect((await send('POST', '/password-reset', { email })).statusCode).toBe(204);
+  expect((await send('POST', '/password-reset', { email, language })).statusCode).toBe(204);
   await vi.waitFor(() => { expect(outbox.length).toBe(sent + 1); });
   return linkToken('reset-password');
 }
@@ -71,6 +71,26 @@ const confirmReset = (token: string, password = NEW_PASSWORD) =>
 const expireTokens = () =>
   database.owner.query("UPDATE user_tokens SET expires_at = now() WHERE revoked_at IS NULL");
 const INVALID = { code: 'invalid_link' };
+
+test('invitations follow the language of the company, and password links that of the device', async () => {
+  const setLanguage = (language: string) =>
+    database.owner.query('UPDATE tenants SET language = $1', [language]);
+  await setLanguage('id');
+  try {
+    await invited(newEmail(), 'manager');
+  } finally {
+    await setLanguage('en');
+  }
+  expect(outbox.at(-1)?.subject).toBe('Bergabung dengan Test shop di POS');
+  expect(outbox.at(-1)?.text).toMatch(/sebagai manajer\.\n\n.*dalam 7 hari:\nhttps:/s);
+
+  const { email, token } = await invited();
+  await accept(token);
+  await resetToken(email);
+  expect(outbox.at(-1)?.subject).toBe('Atur ulang kata sandi Anda');
+  await resetToken(email, 'en');
+  expect(outbox.at(-1)?.subject).toBe('Reset your password');
+});
 
 test('an invited person chooses a password and joins with the offered role', async () => {
   const { email, token } = await invited(newEmail(), 'manager');

@@ -9,13 +9,13 @@ For everyone who works in the app. Read the part for your work:
 - [Owners](#set-up-the-company): setting up the company and inviting people
 - [Accountants](#money-and-month-end): bank, tax, closing months and reports
 
-Names of screens, fields and buttons are in **bold**, exactly as the app shows them. You never need to write journal entries for sales, purchases or stock: the app posts them by itself.
+Names of screens, fields and buttons are in **bold**, exactly as the app shows them in English. To switch, choose **English** at the top, or at the bottom of the sign-in page. Everyone chooses the language on their own device. You never need to write journal entries for sales, purchases or stock: the app posts them by itself.
 
 ## Three rules for everything
 
 1. **Draft, then post.** Most documents are first a draft. You can change a draft, and it does nothing to stock or to the books. **Post** makes it final.
 2. **Posted stays posted.** Nothing that was posted can be changed or deleted. If it was wrong, choose **Reverse** and enter it again. Both stay visible.
-3. **Amounts.** Type `25000`, without dots or commas for thousands.
+3. **Amounts.** Type `25000` or `25,000`. A point is only for decimals, such as `12.5`.
 
 ## Sign in
 
@@ -63,7 +63,7 @@ Everyone needs an account of their own. Otherwise nobody can tell whose drawer w
 ### A mistake, or goods that come back
 
 - **The sale is wrong and your shift is still open:** a manager or owner opens **Sales** and chooses **Void**. Give back what the screen says. Then enter the sale again.
-- **The customer brings something back:** open **Sales**, find the sale and choose **Return**. Enter how many come back, tick what is damaged, and choose **Save draft**. A manager or owner then chooses **Approve** under **Sales returns**. Only give the money back after that.
+- **The customer brings something back:** open **Sales**, find the sale and choose **Return**. Enter how many come back, tick what is damaged, and choose **Save draft**. A manager or owner then chooses **Approve** under **Sales returns**. Only give the money back after that. **Receipt** at the return prints a receipt for it.
 
 Damaged goods do not go back into stock. A shift must be open for a return. Cashiers see only their own sales, so a manager has to help with a sale by somebody else.
 
@@ -110,11 +110,11 @@ Open **Invoices** and choose **Receive payment**. Choose how it was paid under *
 
 Do this once, in this order. Your accountant can help with steps 2, 3 and 6.
 
-1. **Create the company.** On the sign-in page choose **Create a company** and open the link in the email. Time zone, currency and decimals cannot be changed later.
+1. **Create the company.** On the sign-in page choose **Create a company** and open the link in the email. The **Language** decides the names of the accounts you start with, and the language of emails and receipts. Time zone, currency and decimals cannot be changed later.
 2. **Tax.** If the company is PKP, enter the date under **Registered from** on **Tax codes** and choose **Save registration**. Then check the tax codes. A rate cannot be changed once added. If the rate is wrong, add a new code and deactivate the old one. Tick **Prices include this tax** if your shelf prices already hold the tax.
-3. **Company settings.** Choose if cash totals are rounded, such as to 100.
+3. **Company settings.** Choose if cash totals are rounded, such as to 100. Under **Receipts**, enter the address, phone number, NPWP and closing line that customers see. Changing the **Language** here changes new emails and receipts, not the names of accounts.
 4. **Shop.** Add **Units and categories**, then **Warehouses** and registers. Check the **Payment methods**.
-5. **Items, customers, suppliers.** Add them by hand, or many at once under **Import**. Choose what to import, download the empty file, fill it in and save it as CSV. If one row has an error, nothing is imported. Import only adds; it does not change what is there.
+5. **Items, customers, suppliers.** Add them by hand, or many at once under **Import**. Choose what to import, download the empty file, fill it in and save it as CSV UTF-8. Write numbers as your Excel does. If a number can mean two things, such as 1.250, the app asks you to write it in full. If one row has an error, nothing is imported. Import only adds; it does not change what is there.
 6. **Opening balances.** First save the **Go-live date**, the day you start with the app. Then enter what you had that day:
    - each cash and bank account, as a money entry of the kind **Opening balance**
    - each unpaid customer invoice and supplier bill
@@ -176,12 +176,11 @@ After December, do the same and then choose **Close year** under **Year-end**.
 | How much PPN? | **Tax** |
 | Everything, for the accountant | **Trial balance**, **General ledger**, **Journal** |
 
-Choose an account in a report to see what is behind it. **Download as CSV** is for a spreadsheet.
+Choose an account in a report to see what is behind it. **Download as CSV** is for a spreadsheet. If everything lands in one column, your Excel has other settings than the language of the app: switch the language at the top and download it again.
 
 ## What the app does not do yet
 
-- No receipt for a return. Write one by hand if the customer wants it.
-- Receipts are in English, without address, phone number or NPWP. They are not tax invoices (faktur pajak).
+- Receipts are not tax invoices (faktur pajak).
 - No payments to suppliers in advance.
 - It does not work without internet.
 - It does not move money, send orders or file tax.

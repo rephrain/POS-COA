@@ -28,13 +28,13 @@ import {
 } from '@pos/shared';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { z } from 'zod';
+import { showAmount, showMoney, toAmount, toPrice, trimAmount } from './amounts.ts';
 import { api, ApiRequestError } from './api.ts';
-import { showAmount, toAmount } from './entries.tsx';
+import { t } from './language.ts';
 import { PrintReceipt } from './receipt.tsx';
 import { loadAll, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 import { CloseShift, closeShift, describeCount, loadMyShift, OpenShift } from './shifts.tsx';
-import { showCost } from './stock-documents.tsx';
 
 const itemList = listResponseSchema(itemSchema);
 const registerList = listResponseSchema(registerSchema);
@@ -172,24 +172,24 @@ function settle(exact: Decimal, step: string, payments: (Payment & { method: Pay
   const typed = payments.map(({ amount }) => (amount.trim() === '' ? null : amountOf(amount)));
   const isCash = payments.map(({ method }) => method.kind === 'cash');
   let problem = payments.some(({ amount }, index) => amount.trim() !== '' && !typed[index])
-    ? 'Check the amounts of the payments.'
+    ? t`Check the amounts of the payments.`
     : null;
 
   const empty = payments.filter((_, index) => !isCash[index] && !typed[index]).length;
   if (empty > 1 || (empty === 1 && isCash.includes(true))) {
-    problem ??= 'Enter the amount of each payment that is not cash.';
+    problem ??= t`Enter the amount of each payment that is not cash.`;
   }
   const entered = Decimal.sum(0, ...typed.map((amount, index) => (isCash[index] ? none : amount ?? none)));
   const rest = exact.minus(entered);
   const cash = rest.gt(0) ? cashDue(rest, step) : none;
-  if (rest.isNegative()) problem ??= 'The payments are more than the total.';
-  if (rest.gt(0) && empty === 0 && !isCash.includes(true)) problem ??= `${showAmount(rest.toFixed())} is still to be paid.`;
+  if (rest.isNegative()) problem ??= t`The payments are more than the total.`;
+  if (rest.gt(0) && empty === 0 && !isCash.includes(true)) problem ??= t`${showAmount(rest.toFixed())} is still to be paid.`;
 
   const due = payments.map((_, index) =>
     isCash[index] ? cash : typed[index] ?? Decimal.max(rest, 0),
   );
   const received = typed.find((_, index) => isCash[index]) ?? cash;
-  if (received.lt(cash)) problem ??= `${showAmount(cash.minus(received).toFixed())} more cash is needed.`;
+  if (received.lt(cash)) problem ??= t`${showAmount(cash.minus(received).toFixed())} more cash is needed.`;
 
   const usesCash = isCash.includes(true) && rest.gt(0);
   return {
@@ -226,21 +226,21 @@ function settleWithCredit(
   const refuse = (problem: string) => ({ ...settle(exact, step, payments), credit: none, problem });
   if (credit.amount.trim() !== '') {
     const owed = amountOf(credit.amount);
-    if (!owed) return refuse('Check the amount on credit.');
-    if (owed.isZero()) return refuse('Nothing is left on credit. Remove the customer.');
-    if (owed.gt(exact)) return refuse('The amount on credit is more than the total.');
+    if (!owed) return refuse(t`Check the amount on credit.`);
+    if (owed.isZero()) return refuse(t`Nothing is left on credit. Remove the customer.`);
+    if (owed.gt(exact)) return refuse(t`The amount on credit is more than the total.`);
     const settled = settle(exact.minus(owed), step, payments);
     return { ...settled, total: settled.total.plus(owed), credit: owed };
   }
   const paid = payments.map(({ amount }) => (amount.trim() === '' ? null : amountOf(amount)));
-  if (paid.includes(null)) return refuse('Enter how much is paid now, and by which method.');
+  if (paid.includes(null)) return refuse(t`Enter how much is paid now, and by which method.`);
   if (payments.some(({ method }, index) => method.kind === 'cash' && !cashDue(paid[index] ?? none, step).eq(paid[index] ?? none))) {
-    return refuse(`Cash is taken in steps of ${showAmount(step)}.`);
+    return refuse(t`Cash is taken in steps of ${showAmount(step)}.`);
   }
   const now = Decimal.sum(0, ...paid.map((amount) => amount ?? none));
   const owed = exact.minus(now);
-  if (owed.isNegative()) return refuse('The payments are more than the total.');
-  if (owed.isZero()) return refuse('Nothing is left on credit. Remove the customer.');
+  if (owed.isNegative()) return refuse(t`The payments are more than the total.`);
+  if (owed.isZero()) return refuse(t`Nothing is left on credit. Remove the customer.`);
   return { ...settle(now, step, payments), total: exact, credit: owed };
 }
 
@@ -250,7 +250,7 @@ const findByCode = async (code: string) =>
 const asLine = (item: Item): CartLine => ({
   item,
   quantity: '1',
-  price: showCost(item.price),
+  price: trimAmount(item.price),
   discount: '',
 });
 
@@ -260,8 +260,8 @@ const refresh = (lines: CartLine[]) =>
     lines.map(async (line) => {
       const found = (await findByCode(line.item.sku)).find(({ id }) => id === line.item.id);
       if (!found) return line;
-      const typed = line.price !== showCost(line.item.price);
-      return { ...line, item: found, price: typed ? line.price : showCost(found.price) };
+      const typed = line.price !== trimAmount(line.item.price);
+      return { ...line, item: found, price: typed ? line.price : trimAmount(found.price) };
     }),
   );
 
@@ -319,14 +319,14 @@ export function Sell() {
     const item = exact.find(({ barcode }) => barcode === wanted) ?? exact[0];
     if (item) {
       if (item.active) add(item);
-      else miss(`${item.name} is no longer sold.`);
+      else miss(t`${item.name} is no longer sold.`);
       return;
     }
     // Part of a code or name is never added without asking, because it can be another item.
     const path = `/items?limit=${MATCHES}&q=${encodeURIComponent(wanted)}`;
     const found = (await api(path, itemList)).items.filter(({ active }) => active);
     if (found.length > 0) setChoices(found);
-    else miss(`No item found for ${wanted}.`);
+    else miss(t`No item found for ${wanted}.`);
   };
   /** Takes the code at once, so the next scan can start, and looks codes up in order. */
   const scan = () => {
@@ -338,7 +338,7 @@ export function Sell() {
     setSearching((n) => n + 1);
     queue.current = queue.current
       .then(() => lookUp(wanted))
-      .catch(() => { miss(`Could not look up ${wanted}. Try it again.`); })
+      .catch(() => { miss(t`Could not look up ${wanted}. Try it again.`); })
       .finally(() => { setSearching((n) => n - 1); });
   };
 
@@ -348,9 +348,9 @@ export function Sell() {
     api(`/customers/choices?q=${encodeURIComponent(wanted)}`, customerChoicesSchema).then(
       ({ items }) => {
         setBuyers(items);
-        if (items.length === 0) miss(`No customer found for ${wanted}.`);
+        if (items.length === 0) miss(t`No customer found for ${wanted}.`);
       },
-      () => { miss(`Could not look up ${wanted}. Try it again.`); },
+      () => { miss(t`Could not look up ${wanted}. Try it again.`); },
     );
   };
   const chooseBuyer = (customer: CustomerChoice) => {
@@ -398,15 +398,14 @@ export function Sell() {
     });
   };
 
-  if (!setup) return <><h1>Sell</h1>{error && <p role="alert">{error}</p>}</>;
+  if (!setup) return <><h1>{t`Sell`}</h1>{error && <p role="alert">{error}</p>}</>;
   const top = (
     <>
       {sold && (
         <div className="sold">
           <div role="status">
-            Sold {sold.sale.number} for {showAmount(sold.sale.total)}.
-            {sold.sale.customerName && ` ${sold.sale.customerName} owes ${showAmount(sold.sale.credit)}.`}
-            {sold.cash && <strong>Change: {showAmount(sold.cash.change)}</strong>}
+            {t`Sold ${sold.sale.number} for ${showMoney(sold.sale.total, setup.settings.currency)}.${sold.sale.customerName && t` ${sold.sale.customerName} owes ${showAmount(sold.sale.credit)}.`}`}
+            {sold.cash && <strong>{t`Change: ${showMoney(sold.cash.change, setup.settings.currency)}`}</strong>}
           </div>
           <PrintReceipt
             sale={sold.sale}
@@ -420,10 +419,9 @@ export function Sell() {
       {sent && !busy && (
         <div role="alert" className="row">
           <span>
-            It is not known yet whether this sale was saved. Do not enter it again. Sending it
-            again never sells it twice.
+            {t`It is not known yet whether this sale was saved. Do not enter it again. Sending it again never sells it twice.`}
           </span>
-          <button type="button" onClick={() => { send(sent, true); }}>Send again</button>
+          <button type="button" onClick={() => { send(sent, true); }}>{t`Send again`}</button>
         </div>
       )}
     </>
@@ -433,8 +431,8 @@ export function Sell() {
   if (!shift || !firstMethod) {
     return (
       <>
-        <h1>Sell</h1>
-        {closed && <p role="status">Shift closed. {describeCount(closed)}</p>}
+        <h1>{t`Sell`}</h1>
+        {closed && <p role="status">{t`Shift closed. ${describeCount(closed)}`}</p>}
         {top}
         {/* A sale without an answer comes first, because it may belong to the last shift. */}
         {!sent && (
@@ -472,7 +470,7 @@ export function Sell() {
   const settled = settleWithCredit(
     sum(({ due }) => due), setup.settings.cashRoundingStep, paying, credit,
   );
-  const problem = complete.length < lines.length ? 'Check the marked items.' : settled.problem;
+  const problem = complete.length < lines.length ? t`Check the marked items.` : settled.problem;
   const tax = sum((line) => line.tax);
 
   const edit = (id: string, change: Partial<CartLine>) => {
@@ -494,7 +492,7 @@ export function Sell() {
       lines: lines.map(({ item, quantity, price, discount }) => ({
         itemId: item.id,
         qty: toAmount(quantity),
-        price: toAmount(price),
+        price: toPrice(price),
         discount: toAmount(discount || '0'),
       })),
       payments: settled.payments,
@@ -516,7 +514,7 @@ export function Sell() {
 
   return (
     <>
-      <h1>Sell</h1>
+      <h1>{t`Sell`}</h1>
       <div className="row">
         <span>{shift.registerName}</span>
         {!closing && (
@@ -525,7 +523,7 @@ export function Sell() {
             disabled={locked || lines.length > 0 || searching > 0}
             onClick={() => { setClosing(true); }}
           >
-            Close shift
+            {t`Close shift`}
           </button>
         )}
       </div>
@@ -545,13 +543,13 @@ export function Sell() {
       )}
       {top}
       <fieldset className="pos" disabled={locked || closing} onKeyDown={onEnter}>
-        <section aria-label="Items">
+        <section aria-label={t`Items`}>
           <div className="row">
             <label className="grow">
-              Scan a barcode, or type a SKU or name
+              {t`Scan a barcode, or type a SKU or name`}
               <input ref={scanner} type="search" autoComplete="off" />
             </label>
-            <button type="button" onClick={() => { scan(); scanner.current?.focus(); }}>Add</button>
+            <button type="button" onClick={() => { scan(); scanner.current?.focus(); }}>{t`Add`}</button>
           </div>
           {misses.length > 0 && (
             <div role="alert" className="row">
@@ -560,12 +558,12 @@ export function Sell() {
                 type="button"
                 onClick={() => { setMisses([]); scanner.current?.focus(); }}
               >
-                OK
+                {t`OK`}
               </button>
             </div>
           )}
           {choices.length > 0 && (
-            <div className="row" role="group" aria-label="Items found">
+            <div className="row" role="group" aria-label={t`Items found`}>
               {choices.map((item) => (
                 <button
                   key={item.id}
@@ -575,10 +573,10 @@ export function Sell() {
                   {item.sku} {item.name}, {showAmount(item.price)}
                 </button>
               ))}
-              {choices.length === MATCHES && <small>Type more to narrow this down.</small>}
+              {choices.length === MATCHES && <small>{t`Type more to narrow this down.`}</small>}
             </div>
           )}
-          {lines.length === 0 && <p>No items yet.</p>}
+          {lines.length === 0 && <p>{t`No items yet.`}</p>}
           <ul className="records cart">
             {lines.map(({ item, quantity, price, discount }, index) => {
               const due = priced[index]?.due;
@@ -586,12 +584,12 @@ export function Sell() {
                 <li key={item.id}>
                   <span className="grow">
                     <strong>{item.name}</strong>{' '}
-                    <small>{item.sku}{!mayChangePrice && `, ${showAmount(item.price)} each`}</small>
+                    <small>{item.sku}{!mayChangePrice && t`, ${showAmount(item.price)} each`}</small>
                   </span>
                   <label>
-                    Quantity
+                    {t`Quantity`}
                     <input
-                      aria-label={`Quantity of ${item.name}`}
+                      aria-label={t`Quantity of ${item.name}`}
                       inputMode="decimal"
                       value={quantity}
                       onChange={({ target }) => { edit(item.id, { quantity: target.value }); }}
@@ -600,18 +598,18 @@ export function Sell() {
                   {mayChangePrice && (
                     <>
                       <label>
-                        Price
+                        {t`Price`}
                         <input
-                          aria-label={`Price of ${item.name}`}
+                          aria-label={t`Price of ${item.name}`}
                           inputMode="decimal"
                           value={price}
                           onChange={({ target }) => { edit(item.id, { price: target.value }); }}
                         />
                       </label>
                       <label>
-                        Discount
+                        {t`Discount`}
                         <input
-                          aria-label={`Discount on ${item.name}, for the whole line`}
+                          aria-label={t`Discount on ${item.name}, for the whole line`}
                           inputMode="decimal"
                           placeholder="0"
                           value={discount}
@@ -621,31 +619,31 @@ export function Sell() {
                     </>
                   )}
                   <span className="amount">
-                    {due ? showAmount(due.toFixed()) : 'Check this item'}
+                    {due ? showAmount(due.toFixed()) : t`Check this item`}
                   </span>
                   <button
                     type="button"
-                    aria-label={`Remove ${item.name}`}
+                    aria-label={t`Remove ${item.name}`}
                     onClick={() => {
                       setLines((now) => now.filter((line) => line.item.id !== item.id));
                       scanner.current?.focus();
                     }}
                   >
-                    Remove
+                    {t`Remove`}
                   </button>
                 </li>
               );
             })}
           </ul>
         </section>
-        <section aria-label="Payment">
+        <section aria-label={t`Payment`}>
           <dl>
-            {!tax.isZero() && <><dt>Tax in the total</dt><dd>{showAmount(tax.toFixed())}</dd></>}
+            {!tax.isZero() && <><dt>{t`Tax in the total`}</dt><dd>{showAmount(tax.toFixed())}</dd></>}
             {!settled.rounding.isZero() && (
-              <><dt>Cash rounding</dt><dd>{showAmount(settled.rounding.toFixed())}</dd></>
+              <><dt>{t`Cash rounding`}</dt><dd>{showAmount(settled.rounding.toFixed())}</dd></>
             )}
-            <dt className="total">Total</dt>
-            <dd className="total">{showAmount(settled.total.toFixed())}</dd>
+            <dt className="total">{t`Total`}</dt>
+            <dd className="total">{showMoney(settled.total.toFixed(), setup.settings.currency)}</dd>
           </dl>
           {paying.map(({ id, method, amount, reference }, index) => {
             const nth = paying.length > 1 ? ` ${index + 1}` : '';
@@ -653,7 +651,7 @@ export function Sell() {
             return (
               <div key={id} className="row">
                 <label>
-                  Payment method{nth}
+                  {t`Payment method${nth}`}
                   <select
                     value={method.id}
                     onChange={({ target }) => {
@@ -666,7 +664,7 @@ export function Sell() {
                   </select>
                 </label>
                 <label>
-                  {isCash ? 'Cash received' : 'Amount'}{nth}
+                  {isCash ? t`Cash received` : t`Amount`}{nth}
                   <input
                     inputMode="decimal"
                     autoComplete="off"
@@ -677,7 +675,7 @@ export function Sell() {
                 </label>
                 {!isCash && (
                   <label>
-                    Reference{nth}
+                    {t`Reference${nth}`}
                     <input
                       autoComplete="off"
                       maxLength={100}
@@ -689,10 +687,10 @@ export function Sell() {
                 {paying.length > 1 && (
                   <button
                     type="button"
-                    aria-label={`Remove payment${nth}`}
+                    aria-label={t`Remove payment${nth}`}
                     onClick={() => { setPayments((now) => now.filter((other) => other.id !== id)); }}
                   >
-                    Remove
+                    {t`Remove`}
                   </button>
                 )}
               </div>
@@ -709,13 +707,13 @@ export function Sell() {
                 ]);
               }}
             >
-              {payments.length === 0 ? 'Add a payment' : 'Split the payment'}
+              {payments.length === 0 ? t`Add a payment` : t`Split the payment`}
             </button>
           )}
           {credit && (
             <div className="row">
               <label>
-                On credit to {credit.customer.name}
+                {t`On credit to ${credit.customer.name}`}
                 <input
                   inputMode="decimal"
                   autoComplete="off"
@@ -726,30 +724,30 @@ export function Sell() {
               </label>
               <button
                 type="button"
-                aria-label={`Remove ${credit.customer.name}`}
+                aria-label={t`Remove ${credit.customer.name}`}
                 onClick={() => {
                   setCredit(null);
                   setPayments((now) => (now.length > 0 ? now : [newPayment()]));
                 }}
               >
-                Remove
+                {t`Remove`}
               </button>
             </div>
           )}
           {!credit && !buyers && (
-            <button type="button" onClick={() => { setBuyers([]); }}>Sell on credit</button>
+            <button type="button" onClick={() => { setBuyers([]); }}>{t`Sell on credit`}</button>
           )}
           {!credit && buyers && (
             <>
               <div className="row">
                 <label className="grow">
-                  Customer code or name
+                  {t`Customer code or name`}
                   <input ref={buyerSearch} type="search" autoComplete="off" />
                 </label>
-                <button type="button" onClick={findBuyer}>Find</button>
-                <button type="button" onClick={() => { setBuyers(null); }}>Cancel</button>
+                <button type="button" onClick={findBuyer}>{t`Find`}</button>
+                <button type="button" onClick={() => { setBuyers(null); }}>{t`Cancel`}</button>
               </div>
-              <div className="row" role="group" aria-label="Customers found">
+              <div className="row" role="group" aria-label={t`Customers found`}>
                 {buyers.map((customer) => (
                   <button key={customer.id} type="button" onClick={() => { chooseBuyer(customer); }}>
                     {customer.code} {customer.name}
@@ -759,7 +757,7 @@ export function Sell() {
             </>
           )}
           {settled.change.gt(0) && !problem && lines.length > 0 && (
-            <p className="total">Change: {showAmount(settled.change.toFixed())}</p>
+            <p className="total">{t`Change: ${showMoney(settled.change.toFixed(), setup.settings.currency)}`}</p>
           )}
           {lines.length > 0 && problem && <p>{problem}</p>}
           <button
@@ -768,7 +766,7 @@ export function Sell() {
             disabled={lines.length === 0 || problem !== null || searching > 0}
             onClick={sell}
           >
-            Complete sale
+            {t`Complete sale`}
           </button>
         </section>
       </fieldset>

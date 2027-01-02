@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { languageSchema } from './language.ts';
 
 export const roleSchema = z.enum(['owner', 'accountant', 'manager', 'cashier']);
 
@@ -48,7 +49,9 @@ export const emailSchema = loginSchema.shape.email;
 export const newPasswordSchema = z.string().min(12, 'Use at least 12 characters').max(200);
 const linkTokenSchema = z.string().min(1).max(200);
 
-export const requestPasswordResetSchema = z.object({ email: emailSchema });
+/** In what language to write, for emails to someone who may not be in a company yet. */
+const linkRequest = z.object({ email: emailSchema, language: languageSchema.default('id') });
+export const requestPasswordResetSchema = linkRequest;
 export const resetPasswordSchema = z.object({ token: linkTokenSchema, password: newPasswordSchema });
 
 export const inviteSchema = z.object({ email: emailSchema, role: roleSchema });
@@ -85,7 +88,7 @@ export const updateMemberSchema = z.object({
   version: z.number().int(),
 });
 
-export const requestSignupSchema = z.object({ email: emailSchema });
+export const requestSignupSchema = linkRequest;
 export const lookUpSignupSchema = z.object({ token: linkTokenSchema });
 export const signupDetailsSchema = z.object({ email: z.string(), needsPassword: z.boolean() });
 
@@ -96,6 +99,8 @@ export const companySchema = z.object({
   currency: z.string().regex(/^[A-Z]{3}$/),
   /** Decimals used in amounts, such as 0 for rupiah. */
   decimals: z.number().int().min(0).max(4),
+  /** Of its emails, its receipts and the names it starts with. */
+  language: languageSchema.default('id'),
 });
 export const completeSignupSchema = z.object({
   token: linkTokenSchema,

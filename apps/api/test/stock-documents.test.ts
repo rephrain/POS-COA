@@ -42,7 +42,7 @@ async function newCompany(): Promise<void> {
   const owned = { tenantId: auth.tenantId, createdBy: auth.userId };
   [taxCodeId, shop, store] = [randomUUID(), randomUUID(), randomUUID()];
   await inTenant(async (tx) => {
-    await createAccountingSetup(tx, auth);
+    await createAccountingSetup(tx, auth, 'en');
     await tx.insert(periods).values({ ...owned, startsOn: '2000-01-01', endsOn: '2099-12-31' });
     await tx.insert(taxCodes).values({ ...owned, id: taxCodeId, name: 'x', rate: '0', inclusive: false });
     await tx.insert(warehouses).values([

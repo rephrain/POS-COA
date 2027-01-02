@@ -3,6 +3,7 @@ import { idempotencyKeys, withTenant, type Database, type Transaction } from '@p
 import { ALERT_ACCESS, type AlertKind } from '@pos/shared';
 import { sql } from 'drizzle-orm';
 import type { Auth } from '../app.ts';
+import { alertMail } from '../mail-texts.ts';
 import type { Mailer } from '../mail.ts';
 import { lockMonths, openMonths } from '../modules/accounting/period-jobs.ts';
 import { closeFinishedYears } from '../modules/accounting/year-closes.ts';
@@ -121,17 +122,6 @@ export async function reportFailure(db: Database, { tenantId, job }: DailyJob, q
   });
 }
 
-const SUBJECT: Record<AlertKind, string> = {
-  mismatch: 'The books do not agree',
-  job_failed: 'Nightly work did not finish',
-  reorder: 'Items are low and could not be ordered',
-};
-const MEANING: Record<AlertKind, string> = {
-  mismatch: 'The nightly check compared the ledger with the documents and found a difference. This is a mistake in the app, not in your work. Nothing was corrected. Tell the people who run the app.',
-  job_failed: 'Work that the app does every night did not finish.',
-  reorder: 'These items are at or below their reorder point, but the app could not draft an order for them.',
-};
-
 /** Emails the alerts that are still open, to one person who may still see them. */
 export async function sendAlertMail(
   db: Database,
@@ -145,7 +135,6 @@ export async function sendAlertMail(
   if (!mail || mail.messages.length === 0) return;
   await mailer.send({
     to: mail.email,
-    subject: `${SUBJECT[kind]} at ${mail.company}`,
-    text: [MEANING[kind], mail.messages.map((message) => `- ${message}`).join('\n'), `See ${publicUrl}/alerts`].join('\n\n'),
+    ...alertMail(mail.language, { kind, company: mail.company, messages: mail.messages, link: `${publicUrl}/alerts` }),
   });
 }

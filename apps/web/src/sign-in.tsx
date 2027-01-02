@@ -5,6 +5,7 @@ import { encode } from 'uqr';
 import type { z } from 'zod';
 import { api } from './api.ts';
 import { Page, useAction } from './form.tsx';
+import { rich, t } from './language.ts';
 
 interface Step {
   onDone: (session: SessionState) => void;
@@ -16,7 +17,7 @@ function SignOutButton({ onSignOut }: Pick<Step, 'onSignOut'>) {
   return (
     <>
       <button type="button" className="plain" disabled={busy} onClick={() => void run(onSignOut)}>
-        Use another account
+        {t`Use another account`}
       </button>
       {error && <p role="alert">{error}</p>}
     </>
@@ -31,7 +32,7 @@ export function Login({ onDone }: Pick<Step, 'onDone'>) {
       onDone(await api('/login', sessionSchema, { method: 'POST', body }));
     });
   return (
-    <Page title="Sign in" error={error}>
+    <Page title={t`Sign in`} error={error}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -39,17 +40,17 @@ export function Login({ onDone }: Pick<Step, 'onDone'>) {
         }}
       >
         <label>
-          Email
+          {t`Email`}
           <input name="email" type="email" autoComplete="username" required autoFocus />
         </label>
         <label>
-          Password
+          {t`Password`}
           <input name="password" type="password" autoComplete="current-password" required />
         </label>
-        <button disabled={busy}>Sign in</button>
+        <button disabled={busy}>{t`Sign in`}</button>
       </form>
-      <Link to="/forgot-password">Forgot your password?</Link>
-      <Link to="/signup">Create a company</Link>
+      <Link to="/forgot-password">{t`Forgot your password?`}</Link>
+      <Link to="/signup">{t`Create a company`}</Link>
     </Page>
   );
 }
@@ -69,13 +70,13 @@ function CodeForm({ label, onDone }: { label: string } & Pick<Step, 'onDone'>) {
       }}
     >
       <label>
-        6-digit code
+        {t`6-digit code`}
         <input
           name="code"
           inputMode="numeric"
           autoComplete="one-time-code"
           pattern="[0-9 ]{6,7}"
-          title="6 digits"
+          title={t`6 digits`}
           required
           autoFocus
         />
@@ -101,10 +102,10 @@ function RecoveryForm({ onDone }: Pick<Step, 'onDone'>) {
       }}
     >
       <label>
-        Recovery code
+        {t`Recovery code`}
         <input name="code" autoComplete="off" autoCapitalize="characters" required autoFocus />
       </label>
-      <button disabled={busy}>Continue</button>
+      <button disabled={busy}>{t`Continue`}</button>
       {error && <p role="alert">{error}</p>}
     </form>
   );
@@ -113,20 +114,20 @@ function RecoveryForm({ onDone }: Pick<Step, 'onDone'>) {
 export function TwoFactor({ onDone, onSignOut }: Step) {
   const [recovering, setRecovering] = useState(false);
   return (
-    <Page title="Two-factor sign-in" error={null}>
+    <Page title={t`Two-factor sign-in`} error={null}>
       {recovering ? (
         <>
-          <p>Enter one of your saved recovery codes. You will then set up a new authenticator.</p>
+          <p>{t`Enter one of your saved recovery codes. You will then set up a new authenticator.`}</p>
           <RecoveryForm onDone={onDone} />
         </>
       ) : (
         <>
-          <p>Enter the current code from your authenticator app.</p>
-          <CodeForm label="Continue" onDone={onDone} />
+          <p>{t`Enter the current code from your authenticator app.`}</p>
+          <CodeForm label={t`Continue`} onDone={onDone} />
         </>
       )}
       <button type="button" className="plain" onClick={() => { setRecovering(!recovering); }}>
-        {recovering ? 'Use the authenticator app' : 'Lost your authenticator?'}
+        {recovering ? t`Use the authenticator app` : t`Lost your authenticator?`}
       </button>
       <SignOutButton onSignOut={onSignOut} />
     </Page>
@@ -139,7 +140,7 @@ function QrCode({ text }: { text: string }) {
     .flatMap((row, y) => row.map((dark, x) => (dark ? `M${x} ${y}h1v1h-1z` : '')))
     .join('');
   return (
-    <svg className="qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label="QR code for setup">
+    <svg className="qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={t`QR code for setup`}>
       <path d={path} />
     </svg>
   );
@@ -154,12 +155,11 @@ export function SetUpTwoFactor({ onDone, onSignOut }: Step) {
       setSetup(await api('/totp', totpSetupSchema, { method: 'POST' }));
     });
   return (
-    <Page title="Set up two-factor sign-in" error={error}>
+    <Page title={t`Set up two-factor sign-in`} error={error}>
       {setup && !saved && (
         <>
           <p>
-            Save these recovery codes somewhere safe. If you lose your phone, each one lets you in
-            once. They are not shown again.
+            {t`Save these recovery codes somewhere safe. If you lose your phone, each one lets you in once. They are not shown again.`}
           </p>
           <ul className="codes">
             {setup.recoveryCodes.map((code) => (
@@ -168,23 +168,23 @@ export function SetUpTwoFactor({ onDone, onSignOut }: Step) {
               </li>
             ))}
           </ul>
-          <button type="button" onClick={() => { setSaved(true); }}>I have saved them</button>
+          <button type="button" onClick={() => { setSaved(true); }}>{t`I have saved them`}</button>
         </>
       )}
       {setup && saved && (
         <>
-          <p>Scan this with your authenticator app, then enter the code it shows.</p>
+          <p>{t`Scan this with your authenticator app, then enter the code it shows.`}</p>
           <QrCode text={setup.uri} />
           <p>
-            Cannot scan? Enter this key: <code>{setup.secret.match(/.{1,4}/g)?.join(' ')}</code>
+            {rich`Cannot scan? Enter this key: ${<code>{setup.secret.match(/.{1,4}/g)?.join(' ')}</code>}`}
           </p>
-          <CodeForm label="Turn on" onDone={onDone} />
+          <CodeForm label={t`Turn on`} onDone={onDone} />
         </>
       )}
       {!setup && (
         <>
-          <p>Your account needs a second step at sign-in. You need an authenticator app on your phone.</p>
-          <button type="button" disabled={busy} onClick={() => void start()}>Start setup</button>
+          <p>{t`Your account needs a second step at sign-in. You need an authenticator app on your phone.`}</p>
+          <button type="button" disabled={busy} onClick={() => void start()}>{t`Start setup`}</button>
         </>
       )}
       <SignOutButton onSignOut={onSignOut} />
@@ -204,11 +204,10 @@ export function ChooseCompany({
       onDone(await api('/session/tenant', sessionSchema, { method: 'PUT', body: { tenantId } }));
     });
   return (
-    <Page title="Choose a company" error={error}>
+    <Page title={t`Choose a company`} error={error}>
       {tenants.length === 0 && (
         <p>
-          Your account has no company. Ask an owner to invite you, or{' '}
-          <Link to="/signup">create a company</Link>.
+          {rich`Your account has no company. Ask an owner to invite you, or ${<Link to="/signup">{t`create a company`}</Link>}.`}
         </p>
       )}
       {tenants.map(({ id, name }) => (
@@ -216,7 +215,7 @@ export function ChooseCompany({
           {name}
         </button>
       ))}
-      {platformAdmin && <p><Link to="/platform">Manage all companies</Link></p>}
+      {platformAdmin && <p><Link to="/platform">{t`Manage all companies`}</Link></p>}
       <SignOutButton onSignOut={onSignOut} />
     </Page>
   );

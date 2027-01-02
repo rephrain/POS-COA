@@ -20,6 +20,7 @@ import { idParams, requireAuth } from '../../access.ts';
 import { writeAudit } from '../../audit.ts';
 import { AppError, assertVersion } from '../../errors.ts';
 import { toPage } from '../../list.ts';
+import { invitationMail } from '../../mail-texts.ts';
 import { activateUser } from './password.ts';
 import { RateLimiter, visitor } from './rate-limit.ts';
 import type { IdentityOptions } from './routes.ts';
@@ -190,7 +191,7 @@ export function registerUsers(
       const { email, role } = request.body;
       invitesPerTenant.hit(auth.tenantId);
 
-      const { token, company } = await withTenant(db, auth.tenantId, async (tx) => {
+      const { token, company, language } = await withTenant(db, auth.tenantId, async (tx) => {
         await tx.insert(users).values({ email, status: 'invited' }).onConflictDoNothing();
         const [user] = await tx.select().from(users).where(eq(users.email, email)).for('update');
         const [tenant] = await tx.select().from(tenants).where(eq(tenants.id, auth.tenantId));
@@ -220,18 +221,13 @@ export function registerUsers(
           entityId: issued.id,
           after: { email, role },
         });
-        return { token: issued.token, company: tenant.name };
+        return { token: issued.token, company: tenant.name, language: tenant.language };
       });
 
       try {
         await mailer.send({
           to: email,
-          subject: `Join ${company} on POS`,
-          text: [
-            `You are invited to join ${company} on POS as ${role}.`,
-            `To accept, open this link within 7 days:\n${publicUrl}/accept-invitation#${token}`,
-            'If you did not expect this, ignore this email.',
-          ].join('\n\n'),
+          ...invitationMail(language, { company, role, link: `${publicUrl}/accept-invitation#${token}` }),
         });
       } catch (error) {
         request.log.error(error, 'Invitation email failed');

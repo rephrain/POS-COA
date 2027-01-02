@@ -90,6 +90,14 @@ T36	Production Compose, tunnel, secrets	Database port is not reachable
 T37	Backup, WAL archiving, restore	Recovery targets are met in a drill
 T38	Monitoring, load and security tests	No open high-severity findings
 T39	User guide, runbook, pilot tenant	An accountant signs off a trial week
+Phase 8: Indonesia
+Indonesian is the default and each person can switch to English on their own device. Not included: e-Faktur and Coretax files, and QRIS payments that confirm themselves.
+ID	Task	Passes when
+T40	Language and numbers	Every screen and server message has an Indonesian text, and 25.000 is read as 25000
+T41	Receipts in Indonesian, with address, phone, NPWP and a closing line; a receipt for returns	A sale and a return print with the details of the company
+T42	Language per company: emails and the accounts of new companies	A new Indonesian company has Indonesian accounts and emails; existing accounts keep their names
+T43	Files for Excel with Indonesian settings	A download opens in columns with real numbers, and an import reads 25.000 as 25000
+T44	Indonesian guide and practice week	The practice week in Indonesian gives the same figures
 Golden scenario
 The agent must reproduce these numbers exactly. The tax rate is 10% for illustration, and prices exclude tax.
 Step	Event	Stock after	Average cost

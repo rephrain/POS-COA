@@ -4,21 +4,22 @@ import { codeWithin } from './catalog.ts';
 import { nonNegativeDecimalString } from './decimal.ts';
 import { emailSchema } from './identity.ts';
 
+export const phoneSchema = z
+  .string()
+  .trim()
+  .regex(/^\+?[0-9][0-9 ().-]{2,28}$/, 'Use digits, with an optional + in front');
+/** Such as an NPWP, with or without dots. */
+export const taxNumberSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9 ./-]{0,39}$/, 'Use letters, digits, dots, dashes or slashes');
+
 const partnerFields = {
   code: codeWithin(20),
   name: nameSchema,
-  phone: z
-    .string()
-    .trim()
-    .regex(/^\+?[0-9][0-9 ().-]{2,28}$/, 'Use digits, with an optional + in front')
-    .nullable(),
+  phone: phoneSchema.nullable(),
   email: emailSchema.nullable(),
-  /** Such as an NPWP, with or without dots. */
-  taxNumber: z
-    .string()
-    .trim()
-    .regex(/^[A-Za-z0-9][A-Za-z0-9 ./-]{0,39}$/, 'Use letters, digits, dots, dashes or slashes')
-    .nullable(),
+  taxNumber: taxNumberSchema.nullable(),
   /** Days until an invoice or bill is due. 0 means at once. */
   paymentTermsDays: z.number().int().min(0).max(365),
 };

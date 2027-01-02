@@ -14,18 +14,12 @@ import {
 } from '@pos/shared';
 import { useEffect, useMemo, useState } from 'react';
 import type { z } from 'zod';
-import { accountsUnder, capitalize, loadAccounts, Messages, text } from './accounting-setup.tsx';
+import { accountsUnder, eventName, loadAccounts, Messages, text } from './accounting-setup.tsx';
+import { AMOUNT_PATTERN, AMOUNT_TITLE, showAmount, showDate, SIGNED_PATTERN, toAmount, today } from './amounts.ts';
 import { api } from './api.ts';
-import {
-  AMOUNT_PATTERN,
-  AMOUNT_TITLE,
-  confirmReversal,
-  showAmount,
-  showDate,
-  toAmount,
-  today,
-} from './entries.tsx';
+import { confirmReversal } from './entries.tsx';
 import { useAction } from './form.tsx';
+import { noteText, rich, t } from './language.ts';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 
 const settlementList = listResponseSchema(settlementSchema);
@@ -85,11 +79,11 @@ function ChoiceTable(props: {
                   checked={all}
                   onChange={() => { onChange(new Set(all ? [] : choices.map(({ id }) => id))); }}
                 />
-                All {what}
+                {t`All ${what}`}
               </label>
             </th>
-            <th>Date</th>
-            <th>Amount</th>
+            <th>{t`Date`}</th>
+            <th>{t`Amount`}</th>
           </tr>
         </thead>
         <tbody>
@@ -126,7 +120,7 @@ function BankSelect(props: { accounts: Account[]; value: string; onChange: (id: 
   const { accounts, value, onChange } = props;
   return (
     <label>
-      Bank account
+      {t`Bank account`}
       <select value={value} onChange={({ target }) => { onChange(target.value); }}>
         {accounts.map(({ id, code, name }) => <option key={id} value={id}>{code} {name}</option>)}
       </select>
@@ -178,7 +172,7 @@ function SettlementForm(props: {
     >
       <div className="row">
         <label>
-          Payment method
+          {t`Payment method`}
           <select
             value={methodId}
             onChange={({ target }) => { setMethodId(target.value); setChosen(new Set()); }}
@@ -188,7 +182,7 @@ function SettlementForm(props: {
         </label>
         <BankSelect accounts={banks} value={bankAccountId} onChange={setBank} />
         <label>
-          Arrived on
+          {t`Arrived on`}
           <input
             type="date"
             value={date}
@@ -197,25 +191,24 @@ function SettlementForm(props: {
           />
         </label>
         <label>
-          Note
+          {t`Note`}
           <input name="note" maxLength={500} />
         </label>
       </div>
       {error && <p role="alert">{error}</p>}
       {data && choices.length === 0 && (
         <p>
-          No payments by {methods.find(({ id }) => id === methodId)?.name} up to this date are waiting
-          for a payout.
+          {t`No payments by ${methods.find(({ id }) => id === methodId)?.name} up to this date are waiting for a payout.`}
         </p>
       )}
-      {data?.hasMore && <p>Only the oldest {data.items.length} payments are listed. Settle these first.</p>}
+      {data?.hasMore && <p>{t`Only the oldest ${data.items.length} payments are listed. Settle these first.`}</p>}
       {choices.length > 0 && (
         <>
-          <ChoiceTable what="payments" choices={choices} chosen={chosen} onChange={setChosen} />
+          <ChoiceTable what={t`payments`} choices={choices} chosen={chosen} onChange={setChosen} />
           <div className="row">
-            <p>Chosen: <strong>{show(gross)}</strong></p>
+            <p>{rich`Chosen: ${<strong>{show(gross)}</strong>}`}</p>
             <label>
-              Amount that arrived
+              {t`Amount that arrived`}
               <input
                 inputMode="decimal"
                 autoComplete="off"
@@ -227,10 +220,10 @@ function SettlementForm(props: {
               />
             </label>
             {fee && chosen.size > 0 && (
-              <p>{fee.isNegative() ? `${show(fee.negated())} more than the payments` : `Fee: ${show(fee)}`}</p>
+              <p>{fee.isNegative() ? t`${show(fee.negated())} more than the payments` : t`Fee: ${show(fee)}`}</p>
             )}
           </div>
-          <button disabled={busy || gross.lte(0) || !fee || fee.isNegative()}>Post settlement</button>
+          <button disabled={busy || gross.lte(0) || !fee || fee.isNegative()}>{t`Post settlement`}</button>
         </>
       )}
     </form>
@@ -262,15 +255,14 @@ export function Settlements() {
   const done = () => { setSaves((n) => n + 1); };
   return (
     <>
-      <h1>Settlements</h1>
+      <h1>{t`Settlements`}</h1>
       <p>
-        When a card, e-wallet or QR provider pays out, choose the payments it covers and enter what
-        arrived at the bank. The difference is posted as a fee.
+        {t`When a card, e-wallet or QR provider pays out, choose the payments it covers and enter what arrived at the bank. The difference is posted as a fee.`}
       </p>
-      {data?.methods.length === 0 && <p>Add a card, e-wallet or QR payment method first.</p>}
+      {data?.methods.length === 0 && <p>{t`Add a card, e-wallet or QR payment method first.`}</p>}
       {data && data.methods.length > 0 && (
         <>
-          <h2>New settlement</h2>
+          <h2>{t`New settlement`}</h2>
           <SettlementForm
             key={saves}
             methods={data.methods}
@@ -283,7 +275,7 @@ export function Settlements() {
                   body,
                   idempotencyKey: crypto.randomUUID(),
                 });
-                return `Posted ${number ?? ''}`;
+                return t`Posted ${number ?? ''}`;
               }, done);
             }}
           />
@@ -297,15 +289,15 @@ export function Settlements() {
             <li key={id}>
               <span className="grow">
                 <strong>{number}</strong>{' '}
-                {[methodName, `to ${data.accounts.get(bankAccountId) ?? ''}`, note].filter(Boolean).join(', ')}
+                {[methodName, t`to ${data.accounts.get(bankAccountId) ?? ''}`, noteText(note)].filter(Boolean).join(', ')}
               </span>
-              <small>{showDate(docDate)}{status === 'reversed' && ', reversed'}</small>
-              <span>{showAmount(gross)} less {showAmount(fee)} fee: <strong>{showAmount(net)}</strong></span>
+              <small>{showDate(docDate)}{status === 'reversed' && t`, reversed`}</small>
+              <span>{rich`${showAmount(gross)} less ${showAmount(fee)} fee: ${<strong>{showAmount(net)}</strong>}`}</span>
               {status === 'posted' && !settlement.reversesId && (
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={`Reverse ${number ?? ''}`}
+                  aria-label={t`Reverse ${number ?? ''}`}
                   onClick={() => {
                     if (!confirmReversal()) return;
                     change(async () => {
@@ -314,11 +306,11 @@ export function Settlements() {
                         body: {},
                         idempotencyKey: `reverse-${id}`,
                       });
-                      return `Posted ${reversal.number ?? ''}`;
+                      return t`Posted ${reversal.number ?? ''}`;
                     }, done);
                   }}
                 >
-                  Reverse
+                  {t`Reverse`}
                 </button>
               )}
             </li>
@@ -327,7 +319,7 @@ export function Settlements() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>
@@ -336,7 +328,6 @@ export function Settlements() {
 
 // --- Bank reconciliation
 
-const SIGNED_PATTERN = String.raw`\s*-?\d{1,15}([.,]\d{1,4})?\s*`;
 
 function ReconciliationForm(props: {
   banks: Account[];
@@ -354,7 +345,7 @@ function ReconciliationForm(props: {
 
   const choices = (data?.items ?? []).map(({ id, sourceType, number, memo, date: day, amount }) => ({
     id,
-    label: [capitalize(sourceType.replaceAll('_', ' ')), number, memo].filter(Boolean).join(' '),
+    label: [eventName(sourceType), number, noteText(memo)].filter(Boolean).join(' '),
     date: day,
     amount,
   }));
@@ -376,7 +367,7 @@ function ReconciliationForm(props: {
           onChange={(id) => { onAccount(id); setChosen(new Set()); }}
         />
         <label>
-          Statement date
+          {t`Statement date`}
           <input
             type="date"
             value={date}
@@ -385,11 +376,11 @@ function ReconciliationForm(props: {
           />
         </label>
         <label>
-          Balance on the statement
+          {t`Balance on the statement`}
           <input
             autoComplete="off"
             pattern={SIGNED_PATTERN}
-            title={`${AMOUNT_TITLE}. Start with - if the account is overdrawn`}
+            title={t`${AMOUNT_TITLE}. Start with - if the account is overdrawn`}
             value={typed}
             required
             onChange={({ target }) => { setTyped(target.value); }}
@@ -397,21 +388,21 @@ function ReconciliationForm(props: {
         </label>
       </div>
       {error && <p role="alert">{error}</p>}
-      {data && choices.length === 0 && <p>All entries up to this date were on an earlier statement.</p>}
+      {data && choices.length === 0 && <p>{t`All entries up to this date were on an earlier statement.`}</p>}
       {data?.hasMore && (
-        <p>Only the oldest {data.items.length} entries are listed. Start with an earlier statement.</p>
+        <p>{t`Only the oldest ${data.items.length} entries are listed. Start with an earlier statement.`}</p>
       )}
       {data && choices.length > 0 && (
         <>
-          <ChoiceTable what="entries" choices={choices} chosen={chosen} onChange={setChosen} />
+          <ChoiceTable what={t`entries`} choices={choices} chosen={chosen} onChange={setChosen} />
           <dl className="sums">
-            <dt>On earlier statements{data.lastDate && `, up to ${showDate(data.lastDate)}`}</dt>
+            <dt>{t`On earlier statements${data.lastDate && t`, up to ${showDate(data.lastDate)}`}`}</dt>
             <dd>{showAmount(data.reconciled)}</dd>
-            <dt>Ticked now</dt><dd>{show(ticked)}</dd>
-            <dt><strong>Still different from the statement</strong></dt>
+            <dt>{t`Ticked now`}</dt><dd>{show(ticked)}</dd>
+            <dt><strong>{t`Still different from the statement`}</strong></dt>
             <dd><strong>{difference ? show(difference) : '?'}</strong></dd>
           </dl>
-          <button disabled={busy || lineIds.length === 0 || !difference?.isZero()}>Save reconciliation</button>
+          <button disabled={busy || lineIds.length === 0 || !difference?.isZero()}>{t`Save reconciliation`}</button>
         </>
       )}
     </form>
@@ -439,11 +430,9 @@ export function BankReconciliation() {
     .reduce<Reconciliation | null>((a, b) => (a && a.statementDate >= b.statementDate ? a : b), null);
   return (
     <>
-      <h1>Bank reconciliation</h1>
+      <h1>{t`Bank reconciliation`}</h1>
       <p>
-        Tick every entry that is on the bank statement, until nothing is different. If the statement
-        has something that is not listed, such as a bank fee, enter it first as a money entry or
-        journal. This changes no balances.
+        {t`Tick every entry that is on the bank statement, until nothing is different. If the statement has something that is not listed, such as a bank fee, enter it first as a money entry or journal. This changes no balances.`}
       </p>
       {data && data.banks.length > 0 && (
         <ReconciliationForm
@@ -459,39 +448,39 @@ export function BankReconciliation() {
                 body,
                 idempotencyKey: crypto.randomUUID(),
               });
-              return 'Saved. The entries match the statement';
+              return t`Saved. The entries match the statement`;
             }, done);
           }}
         />
       )}
       <Messages notice={notice} error={error} />
-      <h2>Statements</h2>
-      {data?.items.length === 0 && <p>No statement of this account was reconciled yet.</p>}
+      <h2>{t`Statements`}</h2>
+      {data?.items.length === 0 && <p>{t`No statement of this account was reconciled yet.`}</p>}
       <ul className="records" aria-busy={!data}>
         {data?.items.map(({ id, statementDate, statementBalance, undoneAt, lineCount }) => (
           <li key={id}>
             <span className="grow">
-              <strong>{showDate(statementDate)}</strong> {lineCount} {lineCount === 1 ? 'entry' : 'entries'}
-              {undoneAt && ', undone'}
+              <strong>{showDate(statementDate)}</strong> {lineCount} {lineCount === 1 ? t`entry` : t`entries`}
+              {undoneAt && t`, undone`}
             </span>
             <strong>{showAmount(statementBalance)}</strong>
             {id === last?.id && (
               <button
                 type="button"
                 disabled={busy}
-                aria-label={`Undo ${showDate(statementDate)}`}
+                aria-label={t`Undo ${showDate(statementDate)}`}
                 onClick={() => {
-                  if (!window.confirm('Undo this reconciliation? Its entries can then be ticked again.')) return;
+                  if (!window.confirm(t`Undo this reconciliation? Its entries can then be ticked again.`)) return;
                   change(async () => {
                     await api(`/bank-reconciliations/${id}/undo`, reconciliationSchema, {
                       method: 'POST',
                       idempotencyKey: `undo-${id}`,
                     });
-                    return 'The reconciliation was undone';
+                    return t`The reconciliation was undone`;
                   }, done);
                 }}
               >
-                Undo
+                {t`Undo`}
               </button>
             )}
           </li>
@@ -499,7 +488,7 @@ export function BankReconciliation() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>

@@ -73,7 +73,7 @@ async function newCompany(): Promise<void> {
   };
   const ppn = { rate: '12', baseNumerator: 11, baseDenominator: 12 };
   await inTenant(async (tx) => {
-    await createAccountingSetup(tx, auth);
+    await createAccountingSetup(tx, auth, 'en');
     await tx.insert(periods).values({ ...owned, startsOn: '2000-01-01', endsOn: '2099-12-31' });
     await tx.insert(taxCodes).values([
       { ...owned, id: codes.plus10, name: 'plus10', rate: '10', inclusive: false },
@@ -559,6 +559,39 @@ test('the owner sets the cash rounding, and every role can read it', async () =>
   expect(await get()).toMatchObject({ cashRoundingStep: '0.0000' });
 });
 
+test('the owner sets what is on receipts, and every role can read it', async () => {
+  const get = async () => (await send('GET', 'company-settings')).json<object>();
+  const put = (change: object, version: number) => send('PUT', 'company-settings', { ...change, version });
+  const empty = { address: null, phone: null, taxNumber: null, receiptNote: null };
+  const details = {
+    address: 'Jl. Merdeka 1\nBandung', phone: '+62 22-1234567', taxNumber: '01.234.567.8-901.000', receiptNote: 'Terima kasih',
+  };
+  expect(await get()).toMatchObject({ ...empty, version: 1 });
+  expect((await put(details, 1)).json()).toMatchObject({ ...details, version: 2 });
+  // Other settings stay when one changes.
+  expect((await put({ cashRoundingStep: '100' }, 2)).json()).toMatchObject({ ...details, cashRoundingStep: '100.0000' });
+  for (const wrong of [
+    { address: '' }, { address: 'x'.repeat(301) }, { receiptNote: 'x'.repeat(301) }, { phone: 'telepon' }, { taxNumber: '<b>' },
+  ]) {
+    expect((await put(wrong, 3)).statusCode).toBe(400);
+  }
+  for (const role of ['accountant', 'manager', 'cashier'] as const) {
+    await as(role, async () => {
+      expect(await get()).toMatchObject(details);
+      expect((await put(empty, 3)).statusCode).toBe(403);
+    });
+  }
+  expect((await put(empty, 3)).json()).toMatchObject({ ...empty, cashRoundingStep: '100.0000' });
+  for (const language of ['id', 'en']) {
+    expect((await put({ language }, language === 'id' ? 4 : 5)).json()).toMatchObject({ language });
+  }
+  expect((await put({ language: 'fr' }, 6)).statusCode).toBe(400);
+  // Another company is not affected.
+  await put(details, 6);
+  await newCompany();
+  expect(await get()).toMatchObject(empty);
+});
+
 // --- Shifts and voids
 
 const openShift = (openingCash: string, registerId = till, methodId = cash) =>
@@ -1022,8 +1055,9 @@ test('golden step 4: goods come back at the cost they left with', async () => {
   const back = await giveBack(sale, [[0, '1']]);
   expect(back).toMatchObject({
     status: 'posted', saleNumber: sale.number, registerName: 'Kasir 1', subtotal: '20000.0000', tax: '2000.0000',
-    rounding: '0.0000', total: '22000.0000',
+    rounding: '0.0000', total: '22000.0000', customerName: null,
   });
+  expect(Date.parse(back.postedAt ?? '')).toBeGreaterThan(0);
   expect(back.number).toMatch(/^RET-\d{4}-000001$/);
   expect(refundsOf(back)).toEqual([['Laci', '22000']]);
   expect(await stock()).toBe('16 @ 176000');

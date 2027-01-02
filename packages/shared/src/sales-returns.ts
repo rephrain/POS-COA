@@ -31,6 +31,8 @@ export const updateSalesReturnSchema = fields.extend(versionSchema.shape);
 export const salesReturnSchema = stockDocumentSchema.extend({
   saleId: z.uuid(),
   saleNumber: z.string(),
+  customerName: z.string().nullable(),
+  postedAt: z.string().nullable(),
   shiftId: z.uuid(),
   registerName: z.string(),
   /** A return can be approved and reversed only while its shift is open. */

@@ -6,14 +6,18 @@ export interface CsvRow {
   cells: string[];
 }
 
+const clean = (text: string) => text.replace(/^\uFEFF/, '');
 /**
- * Reads CSV text, with quoted cells as in RFC 4180. The separator is the first comma, semicolon or
- * tab of the header, because Excel uses semicolons where the comma marks decimals. Empty lines are
- * left out.
+ * The first comma, semicolon or tab of the header. Excel uses semicolons where the comma marks
+ * decimals, as in Indonesia.
  */
+export const separatorOf = (text: string): string =>
+  /[,;\t]/.exec(clean(text).split(/\r?\n/, 1)[0] ?? '')?.[0] ?? ',';
+
+/** Reads CSV text, with quoted cells as in RFC 4180. Empty lines are left out. */
 export function parseCsv(text: string): CsvRow[] {
-  const source = text.replace(/^\uFEFF/, '');
-  const separator = /[,;\t]/.exec(source.split(/\r?\n/, 1)[0] ?? '')?.[0] ?? ',';
+  const source = clean(text);
+  const separator = separatorOf(text);
   const rows: CsvRow[] = [];
   let cells: string[] = [];
   let cell = '';

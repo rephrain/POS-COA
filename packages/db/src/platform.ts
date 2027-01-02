@@ -36,6 +36,12 @@ export const tenants = pgTable('tenants', {
   taxRegisteredFrom: date('tax_registered_from'),
   taxRegisteredUntil: date('tax_registered_until'),
   periodLockDays: integer('period_lock_days'),
+  language: text({ enum: ['id', 'en'] }).notNull().default('id'),
+  address: text(),
+  phone: text(),
+  taxNumber: text('tax_number'),
+  /** Closes a receipt, such as the rules for returns. */
+  receiptNote: text('receipt_note'),
   /** Set by a trigger when the status changes. */
   suspendedAt: timestamp('suspended_at', { withTimezone: true }),
   exportedAt: timestamp('exported_at', { withTimezone: true }),

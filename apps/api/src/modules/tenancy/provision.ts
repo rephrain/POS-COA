@@ -44,8 +44,8 @@ export async function provisionTenant(tx: Transaction, auth: Auth, company: Comp
     .insert(tenants)
     .values({ id: tenantId, slug: newSlug(company.name, tenantId), ...company });
   await tx.insert(memberships).values({ tenantId, userId, createdBy: userId, role: 'owner' });
-  await createAccountingSetup(tx, auth);
-  await createCatalogSetup(tx, auth);
+  await createAccountingSetup(tx, auth, company.language);
+  await createCatalogSetup(tx, auth, company.language);
 
   const { today } = await loadTenantSettings(tx, tenantId);
   await tx.insert(periods).values({

@@ -14,16 +14,9 @@ import {
 import { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Messages, text } from './accounting-setup.tsx';
+import { AMOUNT_PATTERN, AMOUNT_TITLE, isAmount, showAmount, showDate, toAmount, today, trimAmount } from './amounts.ts';
 import { api } from './api.ts';
-import {
-  AMOUNT_PATTERN,
-  AMOUNT_TITLE,
-  showAmount,
-  showDate,
-  toAmount,
-  today,
-  trimAmount,
-} from './entries.tsx';
+import { noteText, rich, t } from './language.ts';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 
@@ -43,9 +36,9 @@ export const loadOpenInvoices = async (): Promise<Invoice[]> =>
 
 function stateOf({ openAmount, total, dueDate }: Invoice): string {
   const open = new Decimal(openAmount);
-  if (open.isZero()) return 'nothing open';
-  const partly = open.lt(total) ? ` of ${showAmount(total)}` : '';
-  return `${showAmount(openAmount)}${partly} open, ${dueDate < today() ? 'overdue since' : 'due'} ${showDate(dueDate)}`;
+  if (open.isZero()) return t`nothing open`;
+  const partly = open.lt(total) ? t` of ${showAmount(total)}` : '';
+  return t`${showAmount(openAmount)}${partly} open, ${dueDate < today() ? t`overdue since` : t`due`} ${showDate(dueDate)}`;
 }
 
 /** Sales on credit. */
@@ -61,8 +54,8 @@ export function Invoices() {
   const { busy, error, data } = useRecords(load);
   return (
     <>
-      <h1>Invoices</h1>
-      <p>Sales on credit. To sell on credit, choose the customer on the Sell screen.</p>
+      <h1>{t`Invoices`}</h1>
+      <p>{t`Sales on credit. To sell on credit, choose the customer on the Sell screen.`}</p>
       <form
         className="row"
         role="search"
@@ -73,29 +66,29 @@ export function Invoices() {
         }}
       >
         <label>
-          Find by number, note or customer
+          {t`Find by number, note or customer`}
           <input name="q" type="search" />
         </label>
-        <button>Find</button>
+        <button>{t`Find`}</button>
         <label className="check">
           <input type="checkbox" checked={all} onChange={({ target }) => { setAll(target.checked); }} />
-          Also show what is not open
+          {t`Also show what is not open`}
         </label>
       </form>
       {error && <p role="alert">{error}</p>}
-      {data?.items.length === 0 && <p>{q ? `Nothing found for “${q}”.` : 'No invoices are open.'}</p>}
+      {data?.items.length === 0 && <p>{q ? t`Nothing found for “${q}”.` : t`No invoices are open.`}</p>}
       <ul className="records" aria-busy={!data}>
         {data?.items.map((invoice) => (
           <li key={invoice.id}>
-            <span className="grow"><strong>{invoice.number}</strong> {invoice.customerName} {invoice.note}</span>
+            <span className="grow"><strong>{invoice.number}</strong> {invoice.customerName} {noteText(invoice.note)}</span>
             <small>{showDate(invoice.docDate)}</small>
             <span>{stateOf(invoice)}</span>
             {can(tenant.role, 'receive_payments') && /[1-9]/.test(invoice.openAmount) && (
               <Link
                 to={`/customer-receipts?customer=${invoice.customerId}`}
-                aria-label={`Receive a payment for ${invoice.number}`}
+                aria-label={t`Receive a payment for ${invoice.number}`}
               >
-                Receive payment
+                {t`Receive payment`}
               </Link>
             )}
           </li>
@@ -103,7 +96,7 @@ export function Invoices() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>
@@ -115,7 +108,7 @@ export function Invoices() {
 /** Adds up what is typed. Null while something is not an amount yet. */
 function addUp(typed: string[]): Decimal | null {
   const amounts = typed.map(toAmount).filter(Boolean);
-  if (amounts.some((amount) => !new RegExp(`^${AMOUNT_PATTERN}$`).test(amount))) return null;
+  if (amounts.some((amount) => !isAmount(amount))) return null;
   return Decimal.sum(0, ...amounts);
 }
 
@@ -158,25 +151,25 @@ function ReceiptForm(props: {
     >
       <div className="row">
         <label>
-          Customer
+          {t`Customer`}
           <select
             value={customerId}
             required
             onChange={({ target }) => { setCustomerId(target.value); setPaid({}); }}
           >
-            <option value="">Choose a customer</option>
+            <option value="">{t`Choose a customer`}</option>
             {customers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         </label>
         <label>
-          Received by
+          {t`Received by`}
           <select value={methodId} onChange={({ target }) => { setMethodId(target.value); }}>
             {methods.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select>
         </label>
         {drawers.length > 0 ? (
           <label>
-            Into the drawer of
+            {t`Into the drawer of`}
             <select
               key={methodId}
               name="shiftId"
@@ -189,32 +182,32 @@ function ReceiptForm(props: {
           </label>
         ) : (
           <label>
-            Date
+            {t`Date`}
             <input name="docDate" type="date" defaultValue={today()} required />
           </label>
         )}
         <label>
-          Note
+          {t`Note`}
           <input name="note" maxLength={500} />
         </label>
       </div>
-      {customerId && theirs.length === 0 && <p>This customer owes nothing.</p>}
+      {customerId && theirs.length === 0 && <p>{t`This customer owes nothing.`}</p>}
       {theirs.length > 0 && (
         <div className="scroll">
           <table className="lines">
             <thead>
-              <tr><th>Invoice</th><th>Open</th><th>Paid</th><td /></tr>
+              <tr><th>{t`Invoice`}</th><th>{t`Open`}</th><th>{t`Paid`}</th><td /></tr>
             </thead>
             <tbody>
               {theirs.map(({ id, number, dueDate, openAmount }) => (
                 <tr key={id}>
                   <td>
-                    {number} <small>{dueDate < today() ? 'overdue since' : 'due'} {showDate(dueDate)}</small>
+                    {number} <small>{dueDate < today() ? t`overdue since` : t`due`} {showDate(dueDate)}</small>
                   </td>
                   <td>{showAmount(openAmount)}</td>
                   <td>
                     <input
-                      aria-label={`Paid for ${number}`}
+                      aria-label={t`Paid for ${number}`}
                       inputMode="decimal"
                       pattern={AMOUNT_PATTERN}
                       title={AMOUNT_TITLE}
@@ -225,10 +218,10 @@ function ReceiptForm(props: {
                   <td>
                     <button
                       type="button"
-                      aria-label={`${number} was paid in full`}
+                      aria-label={t`${number} was paid in full`}
                       onClick={() => { setPaid({ ...paid, [id]: trimAmount(openAmount) }); }}
                     >
-                      In full
+                      {t`In full`}
                     </button>
                   </td>
                 </tr>
@@ -236,7 +229,7 @@ function ReceiptForm(props: {
             </tbody>
             <tfoot>
               <tr>
-                <th>Received</th>
+                <th>{t`Received`}</th>
                 <td />
                 <td>{total ? showAmount(total.toFixed()) : '?'}</td>
                 <td />
@@ -245,7 +238,7 @@ function ReceiptForm(props: {
           </table>
         </div>
       )}
-      <button disabled={busy || !total?.gt(0)}>Record payment</button>
+      <button disabled={busy || !total?.gt(0)}>{t`Record payment`}</button>
     </form>
   );
 }
@@ -286,27 +279,26 @@ export function CustomerReceipts() {
       drawers.find((shift) => shift.id === shiftId) ??
       drawers.find(({ userEmail }) => userEmail === email) ??
       drawers[0];
-    const from = drawer ? ` The money comes out of the drawer of ${drawer.registerName}, ${drawer.userEmail}.` : '';
-    if (!window.confirm(`Reverse ${number ?? ''}? Its invoices are then open again.${from}`)) return;
+    const from = drawer ? t` The money comes out of the drawer of ${drawer.registerName}, ${drawer.userEmail}.` : '';
+    if (!window.confirm(t`Reverse ${number ?? ''}? Its invoices are then open again.${from}`)) return;
     change(async () => {
       const reversal = await api(`/customer-receipts/${id}/reverse`, customerReceiptSchema, {
         method: 'POST',
         body: { shiftId: drawer?.id ?? null },
         idempotencyKey: `reverse-${id}-${version}-${drawer?.id ?? ''}`,
       });
-      return `Posted ${reversal.number ?? ''}`;
+      return t`Posted ${reversal.number ?? ''}`;
     });
   };
   return (
     <>
-      <h1>Customer payments</h1>
+      <h1>{t`Customer payments`}</h1>
       {canReceive && data && (
         <>
           <p>
-            Record what a customer pays of <Link to="/invoices">invoices</Link>. If something will
-            never be paid, write it off under Money entries as a bad debt.
+            {rich`Record what a customer pays of ${<Link to="/invoices">{t`invoices`}</Link>}. If something will never be paid, write it off under Money entries as a bad debt.`}
           </p>
-          {data.methods.length === 0 && <p>Add a cash or bank payment method first.</p>}
+          {data.methods.length === 0 && <p>{t`Add a cash or bank payment method first.`}</p>}
           <ReceiptForm
             key={saves}
             invoices={data.invoices}
@@ -324,39 +316,38 @@ export function CustomerReceipts() {
                   idempotencyKey: sent.current.key,
                 });
                 sent.current = { body: '', key: '' };
-                return `Posted ${number ?? ''}`;
+                return t`Posted ${number ?? ''}`;
               }, () => { setSaves((n) => n + 1); });
             }}
           />
         </>
       )}
       <Messages notice={notice} error={error} />
-      {data?.items.length === 0 && <p>There are no customer payments yet.</p>}
+      {data?.items.length === 0 && <p>{t`There are no customer payments yet.`}</p>}
       <ul className="records" aria-busy={!data}>
         {data?.items.map((receipt) => (
           <li key={receipt.id}>
             <span className="grow">
               <strong>{receipt.number}</strong>{' '}
-              {[receipt.customerName, receipt.methodName, receipt.note].filter(Boolean).join(', ')}
+              {[receipt.customerName, receipt.methodName, noteText(receipt.note)].filter(Boolean).join(', ')}
               {receipt.allocations.length > 0 && (
                 <small>
-                  {' for '}
-                  {receipt.allocations
+                  {t` for ${receipt.allocations
                     .map(({ saleNumber, amount }) => `${saleNumber ?? ''}: ${showAmount(amount)}`)
-                    .join(', ')}
+                    .join(', ')}`}
                 </small>
               )}
             </span>
-            <small>{showDate(receipt.docDate)}{receipt.status === 'reversed' && ', reversed'}</small>
+            <small>{showDate(receipt.docDate)}{receipt.status === 'reversed' && t`, reversed`}</small>
             <strong>{showAmount(receipt.amount)}</strong>
             {canReceive && receipt.status === 'posted' && !receipt.reversesId && (
               <button
                 type="button"
                 disabled={busy}
-                aria-label={`Reverse ${receipt.number ?? ''}`}
+                aria-label={t`Reverse ${receipt.number ?? ''}`}
                 onClick={() => { reverse(receipt); }}
               >
-                Reverse
+                {t`Reverse`}
               </button>
             )}
           </li>
@@ -364,7 +355,7 @@ export function CustomerReceipts() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>
