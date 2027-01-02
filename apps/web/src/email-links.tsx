@@ -19,7 +19,7 @@ function RequestLink(props: { title: string; path: string; intro?: string; sent:
     return (
       <Page title={t`Check your email`} error={null}>
         <p>{sent(sentTo)}</p>
-        <Link to="/">{t`Back to sign in`}</Link>
+        <Link to="/sign-in">{t`Back to sign in`}</Link>
       </Page>
     );
   }
@@ -42,7 +42,7 @@ function RequestLink(props: { title: string; path: string; intro?: string; sent:
         </label>
         <button disabled={busy}>{t`Send link`}</button>
       </form>
-      <Link to="/">{t`Back to sign in`}</Link>
+      <Link to="/sign-in">{t`Back to sign in`}</Link>
     </Page>
   );
 }
@@ -110,7 +110,7 @@ export function ResetPassword() {
     return (
       <Page title={t`Password changed`} error={null}>
         <p>{t`You are signed out on all devices.`}</p>
-        <Link to="/">{t`Sign in`}</Link>
+        <Link to="/sign-in">{t`Sign in`}</Link>
       </Page>
     );
   }
@@ -151,13 +151,13 @@ export function AcceptInvitation() {
   const { busy, error, run } = useAction();
   const [done, setDone] = useState(false);
 
-  if (problem) return <Page title={t`Invitation`} error={problem}><Link to="/">{t`Sign in`}</Link></Page>;
+  if (problem) return <Page title={t`Invitation`} error={problem}><Link to="/sign-in">{t`Sign in`}</Link></Page>;
   if (!details) return <main aria-busy="true" />;
   const { company, email, needsPassword } = details;
   if (done) {
     return (
       <Page title={t`You joined ${company}`} error={null}>
-        <Link to="/">{t`Sign in as ${email}`}</Link>
+        <Link to="/sign-in">{t`Sign in as ${email}`}</Link>
       </Page>
     );
   }
@@ -221,7 +221,7 @@ export function CreateCompany() {
     return (
       <Page title={t`${created} is ready`} error={null}>
         <p>{t`Owners sign in with a second step. Have an authenticator app ready on your phone.`}</p>
-        <Link to="/">{t`Sign in as ${email}`}</Link>
+        <Link to="/sign-in">{t`Sign in as ${email}`}</Link>
       </Page>
     );
   }

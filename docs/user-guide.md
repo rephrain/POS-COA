@@ -19,7 +19,7 @@ Names of screens, fields and buttons are in **bold**, exactly as the app shows t
 
 ## Sign in
 
-Open the address you got from the owner. Enter your email and password, then **Sign in**.
+Open the address you got from the owner and choose **Sign in**. Save that page as a bookmark, so you get there at once. Enter your email and password, then **Sign in**.
 
 - **First time:** open the link in the invitation email. It works for 7 days. Choose a password of at least 12 characters, then **Join**.
 - **Forgotten password:** choose **Forgot your password?**. The link in the email works for 1 hour.
@@ -110,7 +110,7 @@ Open **Invoices** and choose **Receive payment**. Choose how it was paid under *
 
 Do this once, in this order. Your accountant can help with steps 2, 3 and 6.
 
-1. **Create the company.** On the sign-in page choose **Create a company** and open the link in the email. The **Language** decides the names of the accounts you start with, and the language of emails and receipts. Time zone, currency and decimals cannot be changed later.
+1. **Create the company.** On the start page choose **Start your business** and open the link in the email. The **Language** decides the names of the accounts you start with, and the language of emails and receipts. Time zone, currency and decimals cannot be changed later.
 2. **Tax.** If the company is PKP, enter the date under **Registered from** on **Tax codes** and choose **Save registration**. Then check the tax codes. A rate cannot be changed once added. If the rate is wrong, add a new code and deactivate the old one. Tick **Prices include this tax** if your shelf prices already hold the tax.
 3. **Company settings.** Choose if cash totals are rounded, such as to 100. Under **Receipts**, enter the address, phone number, NPWP and closing line that customers see. Changing the **Language** here changes new emails and receipts, not the names of accounts.
 4. **Shop.** Add **Units and categories**, then **Warehouses** and registers. Check the **Payment methods**.

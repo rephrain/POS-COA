@@ -35,7 +35,7 @@ const click = async (name: string) => fireEvent.click(await screen.findByRole('b
 
 test('signs in, shows a wrong password, then opens the company', async () => {
   const fetch = open(
-    '/',
+    '/sign-in',
     failure(401, 'Sign in to continue'),
     failure(401, 'Email or password is incorrect'),
     Response.json(ready),

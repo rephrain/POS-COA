@@ -11,7 +11,7 @@ Needs only Docker. Opens on http://localhost:3000.
 docker compose -f deploy/compose.yaml up --build --detach --wait
 ```
 
-Emails are not sent; read them at http://localhost:8025. To start, choose **Create a company** on the sign-in page and open the link in that email. Set `APP_PORT` or `MAIL_PORT` if a port is taken. `docker compose -f deploy/compose.yaml down` stops it and keeps the data.
+Emails are not sent; read them at http://localhost:8025. To start, choose **Start your business** and open the link in that email. Set `APP_PORT` or `MAIL_PORT` if a port is taken. `docker compose -f deploy/compose.yaml down` stops it and keeps the data.
 
 ## Run it for real
 

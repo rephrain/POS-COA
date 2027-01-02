@@ -1,5 +1,5 @@
 import type { Language } from '@pos/shared';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ApiRequestError } from './api.ts';
 import { language, serverText, switchLanguage, t } from './language.ts';
 
@@ -41,6 +41,7 @@ export function LanguageSwitch() {
 }
 
 export function Page({ title, error, children }: { title: string; error: string | null; children: ReactNode }) {
+  useEffect(() => { document.title = title; }, [title]);
   return (
     <main className="narrow">
       <h1>{title}</h1>

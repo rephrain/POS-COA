@@ -19,7 +19,7 @@ Nama layar, kolom, dan tombol ditulis **tebal**, persis seperti di aplikasi. Jik
 
 ## Masuk
 
-Buka alamat yang diberikan pemilik. Isi email dan kata sandi, lalu pilih **Masuk**.
+Buka alamat yang diberikan pemilik dan pilih **Masuk**. Simpan halaman itu sebagai bookmark supaya bisa langsung dibuka. Isi email dan kata sandi, lalu pilih **Masuk**.
 
 - **Pertama kali:** buka tautan di email undangan. Tautan berlaku 7 hari. Buat kata sandi minimal 12 karakter, lalu pilih **Bergabung**.
 - **Lupa kata sandi:** pilih **Lupa kata sandi?**. Tautan di email berlaku 1 jam.
@@ -110,7 +110,7 @@ Buka **Faktur** dan pilih **Terima pembayaran**. Pilih cara bayarnya di **Diteri
 
 Lakukan sekali, sesuai urutan ini. Akuntan Anda bisa membantu di langkah 2, 3, dan 6.
 
-1. **Buat perusahaan.** Di halaman masuk, pilih **Buat perusahaan** dan buka tautan di email. **Bahasa** menentukan nama akun awal serta bahasa email dan struk. Zona waktu, mata uang, dan jumlah desimal tidak bisa diubah lagi.
+1. **Buat perusahaan.** Di halaman awal, pilih **Mulai untuk usaha Anda** dan buka tautan di email. **Bahasa** menentukan nama akun awal serta bahasa email dan struk. Zona waktu, mata uang, dan jumlah desimal tidak bisa diubah lagi.
 2. **Pajak.** Jika perusahaan adalah PKP, isi tanggalnya di **PKP sejak** pada layar **Kode pajak**, lalu pilih **Simpan status PKP**. Kemudian periksa kode pajaknya. Tarif tidak bisa diubah setelah ditambahkan. Jika tarifnya salah, tambahkan kode baru dan nonaktifkan yang lama. Centang **Harga sudah termasuk pajak ini** jika harga jual Anda sudah termasuk pajak.
 3. **Pengaturan perusahaan.** Tentukan apakah total tunai dibulatkan, misalnya ke 100. Di **Struk**, isi alamat, nomor telepon, NPWP, dan kalimat penutup yang dilihat pelanggan. Mengubah **Bahasa** di sini mengubah bahasa email dan struk berikutnya, bukan nama akun.
 4. **Toko.** Tambahkan satuan dan kategori di **Satuan dan kategori**, lalu gudang dan mesin kasir di **Gudang**. Periksa **Cara bayar**.

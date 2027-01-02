@@ -98,6 +98,10 @@ T41	Receipts in Indonesian, with address, phone, NPWP and a closing line; a rece
 T42	Language per company: emails and the accounts of new companies	A new Indonesian company has Indonesian accounts and emails; existing accounts keep their names
 T43	Files for Excel with Indonesian settings	A download opens in columns with real numbers, and an import reads 25.000 as 25000
 T44	Indonesian guide and practice week	The practice week in Indonesian gives the same figures
+Phase 9: Public page
+ID	Task	Passes when
+T45	Landing page for visitors, in both languages; signing in moves to /sign-in	Visitors see the page, people who are signed in see their company, and every example entry on it balances
+T46	New design of the landing page: the week of a shop as one picture	Every entry of the week balances and the balances at its end are those of docs/pilot.md
 Golden scenario
 The agent must reproduce these numbers exactly. The tax rate is 10% for illustration, and prices exclude tax.
 Step	Event	Stock after	Average cost

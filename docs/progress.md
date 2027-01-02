@@ -73,6 +73,11 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T43 Excel files
 - [x] T44 Guide and rehearsal
 
+## Phase 9: Public page
+
+- [x] T45 Landing page
+- [x] T46 New design of the landing page
+
 ## Notes
 
 - **T03**: CI passes on GitHub. Still open: make the `check` and `image` jobs required on `main`. Until then nothing blocks a merge.
@@ -346,6 +351,16 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T44**: the user guide and the pilot with its practice week are in both languages, each with the button names of its own language. Change both files together. `language.test.tsx` fails if a button in an English guide is missing under its Indonesian name in the other.
 - **T44**: the practice week was entered in a real browser in a new Indonesian company, with Indonesian buttons and amounts such as 2.000.000. Every figure is the same as in English.
 - **T40, open**: the accountant must check the Indonesian terms before the pilot, such as Penyelesaian PPN, Pencairan, Balik, Liabilitas and Prive.
+- **T45, spec changed**: people who are not signed in see a public page at `/`, and sign in at `/sign-in`. Every other address still asks them to sign in, as before. After signing out the sign-in form stays.
+- **T45**: the browser remembers under `signed-in` that somebody is signed in, only so that the public page does not flash before their company. It gives no access.
+- **T45**: every figure on the page is from the practice week in `docs/pilot.md`, and the accounts are those of `template.ts`. If a posting rule or a name there changes, change `landing-week.ts` too (`landing.tsx` before T46). `landing.test.tsx` checks that the examples balance.
+- **T45**: the content policy now allows fonts from our own address (`font-src 'self'`). The page has its own font, Host Grotesk (SIL Open Font License), in `apps/web/src/fonts`.
+- **T45**: the title and description that search engines read first are in `apps/web/index.html`, in Indonesian, the default language.
+- **T45, open**: the app does not serve the user guide, so the page has no link to it.
+- **T46**: the page was designed again. `landing-week.ts` holds the 15 events of the practice week. The balances that the page shows after each event are added up from them, and the test compares the end with `docs/pilot.md`. `apps/web/DESIGN.md` describes the design.
+- **T46**: `landing-seal.tsx` draws the line patterns from the amounts of an entry. They are decoration, so this is the only place where an amount becomes a floating point number.
+- **T46**: two more fonts, Hedvig Letters Serif and Spline Sans Mono (both SIL Open Font License), in `apps/web/src/fonts`. Only the public page loads them.
+- **T46**: the button that leads to signing up is now “Start your business” (“Mulai untuk usaha Anda”), also in the guides.
 - **Scripts in `deploy`**: Docker on a Mac hides who owns a file. On Linux, a container that runs as root leaves files the caller cannot remove, and one that runs as `node` cannot read the folder with secrets. Because of this the image scan passed on a Mac and failed in CI, and the load test would have.
 - **Random tests**: a test that expects every kind of step to happen needs a fixed example with all of them. Random steps miss one now and then.
 - **Web tests**: what an effect or the router changes (focus, `setParams`) can come a moment after the text a test waited for, when the computer is busy. Wait for it with `waitFor`. Two tests in `pos.test.tsx` and `sales-returns.test.tsx` did not.
