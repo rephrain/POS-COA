@@ -24,6 +24,7 @@ import {
   WarehouseSelect,
   type StockDocumentKind,
 } from './stock-documents.tsx';
+import { Empty, Find, More, PageHead, Status, type Tone } from './ui.tsx';
 
 const orderList = listResponseSchema(purchaseOrderSchema);
 const supplierList = listResponseSchema(supplierSchema);
@@ -38,6 +39,7 @@ const STATUS: Record<OrderStatus, string> = {
   closed: term('closed'),
   cancelled: term('cancelled'),
 };
+const TONES: Record<OrderStatus, Tone> = { draft: 'warn', approved: 'warn', partial: 'warn', closed: 'good', cancelled: 'quiet' };
 
 export function SupplierSelect(props: {
   selected: string | undefined;
@@ -144,8 +146,7 @@ export function PurchaseOrders() {
 
   return (
     <>
-      <h1>{t`Purchase orders`}</h1>
-      <p><Link to="/goods-receipts">{t`Goods receipts`}</Link></p>
+      <PageHead title={t`Purchase orders`}><Link to="/goods-receipts">{t`Goods receipts`}</Link></PageHead>
       {canEdit && (
         <>
           <h2>{draft ? t`Edit the draft` : t`New purchase order`}</h2>
@@ -195,72 +196,56 @@ export function PurchaseOrders() {
         </>
       )}
       <Messages notice={notice} error={error} />
-      <form
-        className="row"
-        role="search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setCount(PAGE);
-          setQ(text(new FormData(event.currentTarget), 'q').trim());
-        }}
-      >
-        <label>
-          {t`Find by number, supplier or note`}
-          <input name="q" type="search" />
-        </label>
-        <button>{t`Find`}</button>
-      </form>
-      {data?.items.length === 0 && (
-        <p>{q ? t`Nothing found for “${q}”.` : t`There are no purchase orders yet.`}</p>
-      )}
-      <ul className="records" aria-busy={!data}>
+      <Find label={t`Find by number, supplier or note`} onFind={(wanted) => { setCount(PAGE); setQ(wanted); }} />
+      {data?.items.length === 0 && <Empty>{q ? t`Nothing found for “${q}”.` : t`There are no purchase orders yet.`}</Empty>}
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map((order) => {
           const { id, number, status, docDate, supplierName, note } = order;
           const name = number ?? t`draft for ${supplierName}`;
           return (
             <li key={id}>
               <span className="grow">
-                <strong>{number ?? t`Draft`}</strong>{' '}
+                {number && <strong>{number}</strong>}{' '}
                 {[supplierName, noteText(note)].filter(Boolean).join(', ')}
               </span>
-              <small>{showDate(docDate)}{status !== 'draft' && `, ${STATUS[status]}`}</small>
+              <small>{showDate(docDate)}</small>
+              <Status tone={TONES[status]}>{STATUS[status]}</Status>
               <strong>{showAmount(orderTotal(order))}</strong>
-              {canEdit && status === 'draft' && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={t`Edit ${name}`}
-                  onClick={() => { setDraft(order); }}
-                >
-                  {t`Edit`}
-                </button>
-              )}
-              {canEdit && (status === 'approved' || status === 'partial') && (
-                <Link to={`/goods-receipts?order=${id}`} aria-label={t`Receive goods of ${name}`}>
-                  {t`Receive goods`}
-                </Link>
-              )}
-              {canEdit && actionsFor(status).map((action) => (
-                <button
-                  key={action}
-                  type="button"
-                  disabled={busy}
-                  aria-label={`${ACTIONS[action].label}: ${name}`}
-                  onClick={() => { act(order, action); }}
-                >
-                  {ACTIONS[action].label}
-                </button>
-              ))}
+              <span className="actions">
+                {canEdit && status === 'draft' && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={t`Edit ${name}`}
+                    onClick={() => { setDraft(order); }}
+                  >
+                    {t`Edit`}
+                  </button>
+                )}
+                {canEdit && (status === 'approved' || status === 'partial') && (
+                  <Link to={`/goods-receipts?order=${id}`} aria-label={t`Receive goods of ${name}`}>
+                    {t`Receive goods`}
+                  </Link>
+                )}
+                {canEdit && actionsFor(status).map((action) => (
+                  <button
+                    key={action}
+                    type="button"
+                    className={action === 'approve' ? 'next' : 'undo'}
+                    disabled={busy}
+                    aria-label={`${ACTIONS[action].label}: ${name}`}
+                    onClick={() => { act(order, action); }}
+                  >
+                    {ACTIONS[action].label}
+                  </button>
+                ))}
+              </span>
               <OrderLines order={order} />
             </li>
           );
         })}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          {t`Show more`}
-        </button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }
@@ -375,8 +360,7 @@ export function GoodsReceipts() {
   );
   return (
     <>
-      <h1>{RECEIPTS.title}</h1>
-      <p><Link to="/purchase-orders">{t`Purchase orders`}</Link></p>
+      <PageHead title={RECEIPTS.title}><Link to="/purchase-orders">{t`Purchase orders`}</Link></PageHead>
       {error && <p role="alert">{error}</p>}
       <StockDocuments
         kind={RECEIPTS}

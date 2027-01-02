@@ -25,6 +25,7 @@ Open the address you got from the owner and choose **Sign in**. Save that page a
 - **Forgotten password:** choose **Forgot your password?**. The link in the email works for 1 hour.
 - **Owners** also enter a 6-digit code from an authenticator app on their phone. At setup the app shows recovery codes. Print them or keep them in a password manager. Each one works once, through **Lost your authenticator?**
 - You stay signed in for 12 hours. Choose **Sign out** on a computer that others use.
+- After signing in you see the **Overview**. What needs attention stands first. The menu is in groups: choose one to open or close it. On a phone or tablet, open the menu with the button at the top left.
 
 Everyone needs an account of their own. Otherwise nobody can tell whose drawer was short.
 

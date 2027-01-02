@@ -74,6 +74,7 @@ Documents are posted with POST /{resource}/{id}/post and reversed with /reverse.
 Screens
 Area	Screens
 Public	Landing page, at the start address for people who are not signed in
+Overview	The start page after signing in: what needs attention, and for those who see reports the result of the month, sales of the last 7 days and the balance
 Access	Signup, login, password reset, two-factor, users
 Setup	Company settings, opening balances, accounts, tax codes, payment methods, periods, warehouses, registers
 Catalog	Items, partners, CSV import

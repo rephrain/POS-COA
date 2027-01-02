@@ -1,5 +1,5 @@
 import type { CompanySettings, Role, Sale, SessionState } from '@pos/shared';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { App } from './app.tsx';
@@ -164,7 +164,7 @@ test('sales are found by number, and a reversed sale has no receipt', async () =
   const reversal = sale({ number: 'VOID-2026-000001', note: 'Void of INV-2026-000003', shiftOpen: true, reversesId: reversed.id });
   openWith('manager', reversal, reversed);
   await screen.findByText('INV-2026-000003');
-  expect(screen.getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
+  expect(within(screen.getByRole('main')).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
     'VOID-2026-000001 Void of INV-2026-000003Dec 31, 2026, Kasir 10',
     'INV-2026-000003 Dec 31, 2026, Kasir 1, voided0',
   ]);

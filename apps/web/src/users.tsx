@@ -7,7 +7,7 @@ import {
   type Role,
 } from '@pos/shared';
 import { z } from 'zod';
-import { capitalize } from './accounting-setup.tsx';
+import { capitalize, Messages } from './accounting-setup.tsx';
 import { api } from './api.ts';
 import { locale, t, term } from './language.ts';
 import { loadAll, useRecords } from './records.ts';
@@ -89,8 +89,7 @@ export function Users() {
         <RoleSelect label={t`Role`} name="role" />
         <button disabled={busy}>{t`Send invitation`}</button>
       </form>
-      <p role="status">{notice}</p>
-      {error && <p role="alert">{error}</p>}
+      <Messages notice={notice} error={error} />
 
       <h2>{t`People`}</h2>
       <ul className="records" aria-busy={!people}>
@@ -105,6 +104,7 @@ export function Users() {
             />
             <button
               type="button"
+              className="undo"
               disabled={busy}
               aria-label={user.active ? t`Deactivate ${user.email}` : t`Activate ${user.email}`}
               onClick={() => { update(user, { active: !user.active }); }}
@@ -136,6 +136,7 @@ export function Users() {
                   </button>
                   <button
                     type="button"
+                    className="undo"
                     disabled={busy}
                     aria-label={t`Cancel ${email}`}
                     onClick={() => { cancel(invitation); }}

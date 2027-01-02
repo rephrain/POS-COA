@@ -242,3 +242,8 @@ test('saves the price and quantities of an item that were typed in Indonesian', 
   expect((await screen.findByRole('alert')).textContent).toBe('Barang lain sudah memakai SKU atau barcode ini');
   expect(sent).toMatchObject({ price: '25000', reorderPoint: '1000', reorderQty: '12.5' });
 });
+
+test('every status of a document has an Indonesian word', async () => {
+  const [{ term }, { documentStatusSchema }] = await Promise.all([indonesian(), import('@pos/shared')]);
+  expect(documentStatusSchema.options.map(term)).toEqual(['draf', 'diposting', 'dibalik']);
+});

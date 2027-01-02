@@ -19,6 +19,7 @@ import { noteText, t } from './language.ts';
 import { SupplierSelect } from './purchasing.tsx';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
+import { DocumentState, Empty, More } from './ui.tsx';
 
 const paymentList = listResponseSchema(supplierPaymentSchema);
 const methodList = listResponseSchema(paymentMethodSchema);
@@ -250,8 +251,8 @@ export function SupplierPayments() {
         </>
       )}
       <Messages notice={notice} error={error} />
-      {data?.items.length === 0 && <p>{t`There are no supplier payments yet.`}</p>}
-      <ul className="records" aria-busy={!data}>
+      {data?.items.length === 0 && <Empty>{t`There are no supplier payments yet.`}</Empty>}
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map((payment) => {
           const { id, number, status, docDate, supplierName, methodId, amount, note } = payment;
           const name = number ?? t`draft for ${supplierName}`;
@@ -259,41 +260,46 @@ export function SupplierPayments() {
           return (
             <li key={id}>
               <span className="grow">
-                <strong>{number ?? t`Draft`}</strong>{' '}
+                {number && <strong>{number}</strong>}{' '}
                 {[supplierName, methodId && names.get(methodId), noteText(note)].filter(Boolean).join(', ')}
               </span>
-              <small>{showDate(docDate)}{status === 'reversed' && t`, reversed`}</small>
+              <small>{showDate(docDate)}</small>
+              <DocumentState status={status} />
               <strong>{showAmount(amount)}</strong>
-              {canPay && status === 'draft' && (
-                <>
+              <span className="actions">
+                {canPay && status === 'draft' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={t`Edit ${name}`}
+                      onClick={() => { setDraft(payment); }}
+                    >
+                      {t`Edit`}
+                    </button>
+                    <button
+                      type="button"
+                      className="next"
+                      disabled={busy}
+                      aria-label={t`Post ${name}`}
+                      onClick={() => { act(payment, 'post'); }}
+                    >
+                      {t`Post`}
+                    </button>
+                  </>
+                )}
+                {canPay && status === 'posted' && !payment.reversesId && (
                   <button
                     type="button"
+                    className="undo"
                     disabled={busy}
-                    aria-label={t`Edit ${name}`}
-                    onClick={() => { setDraft(payment); }}
+                    aria-label={t`Reverse ${name}`}
+                    onClick={() => { if (confirmReversal()) act(payment, 'reverse'); }}
                   >
-                    {t`Edit`}
+                    {t`Reverse`}
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={t`Post ${name}`}
-                    onClick={() => { act(payment, 'post'); }}
-                  >
-                    {t`Post`}
-                  </button>
-                </>
-              )}
-              {canPay && status === 'posted' && !payment.reversesId && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={t`Reverse ${name}`}
-                  onClick={() => { if (confirmReversal()) act(payment, 'reverse'); }}
-                >
-                  {t`Reverse`}
-                </button>
-              )}
+                )}
+              </span>
               {payment.allocations.length > 0 && (
                 <table className="lines">
                   <tbody>
@@ -316,11 +322,7 @@ export function SupplierPayments() {
           );
         })}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          {t`Show more`}
-        </button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }

@@ -11,13 +11,15 @@ import {
   type ReportTable,
   type ReportSection,
 } from '@pos/shared';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { eventName, loadAccounts, text } from './accounting-setup.tsx';
 import { showAmount, showDate, today } from './amounts.ts';
 import { api } from './api.ts';
+import { Icon } from './icons.tsx';
 import { language, noteText, serverText, t } from './language.ts';
 import { useRecords } from './records.ts';
+import { Empty, More } from './ui.tsx';
 
 const PAGE = 200;
 /** Reports that the server gives as a table. The others have a layout of their own. */
@@ -51,18 +53,26 @@ function useDays(firstDay: string) {
 }
 
 function Frame(props: { title: string; children: ReactNode }) {
+  const choice = useRef<HTMLElement>(null);
+  // On a phone the names go past the edge. Shows the one of this report.
+  useEffect(() => {
+    const here = choice.current?.querySelector<HTMLElement>('[aria-current]');
+    if (here && choice.current) choice.current.scrollLeft = here.offsetLeft - choice.current.offsetLeft - 16;
+  }, [props.title]);
   return (
-    <>
-      <nav className="row" aria-label={t`Reports`}>
+    <div className="reports">
+      <nav ref={choice} aria-label={t`Reports`}>
         {REPORTS.map(([path, name]) =>
           name === props.title
             ? <span key={path} aria-current="page">{name}</span>
             : <Link key={path} to={path}>{name}</Link>,
         )}
       </nav>
-      <h1>{props.title}</h1>
-      {props.children}
-    </>
+      <div className="sheet">
+        <h1>{props.title}</h1>
+        {props.children}
+      </div>
+    </div>
   );
 }
 
@@ -95,7 +105,7 @@ function Days(props: { from?: string; to: string; onShow: (form: FormData) => vo
 }
 
 const Export = ({ path }: { path: string }) => (
-  <p><a href={`${API_PREFIX}${path}&format=csv&language=${language}`} download>{t`Download as CSV`}</a></p>
+  <a className="save" href={`${API_PREFIX}${path}&format=csv&language=${language}`} download><Icon name="download" />{t`Download as CSV`}</a>
 );
 
 /** Loads one report. Key it by its path, so an old report never stands under new dates. */
@@ -105,11 +115,11 @@ function Report<T>(props: { load: () => Promise<T>; children: (data: T) => React
   return data ? props.children(data) : <p aria-busy>{t`Loading…`}</p>;
 }
 
-const ledgerPath = (id: string, from: string, to: string) =>
+export const ledgerPath = (id: string, from: string, to: string) =>
   `/reports/ledger?${new URLSearchParams({ accountId: id, from, to }).toString()}`;
 
-function Section(props: { title: string; section: ReportSection; total: string; from: string; to: string }) {
-  const { title, section, total, from, to } = props;
+function Section(props: { title: string; section: ReportSection; total: string; from: string; to: string; end?: boolean }) {
+  const { title, section, total, from, to, end = false } = props;
   return (
     <>
       <tr><th colSpan={2}>{title}</th></tr>
@@ -119,12 +129,13 @@ function Section(props: { title: string; section: ReportSection; total: string; 
           <td>{showAmount(amount)}</td>
         </tr>
       ))}
-      <Total name={total} amount={section.total} />
+      <Total name={total} amount={section.total} end={end} />
     </>
   );
 }
-const Total = ({ name, amount }: { name: string; amount: string }) => (
-  <tr className="sum"><th>{name}</th><td>{showAmount(amount)}</td></tr>
+/** The result of a whole report stands on a double rule. */
+const Total = ({ name, amount, end }: { name: string; amount: string; end?: boolean }) => (
+  <tr className={end ? 'sum end' : 'sum'}><th>{name}</th><td>{showAmount(amount)}</td></tr>
 );
 const isSet = (amount: string) => /[1-9]/.test(amount);
 
@@ -134,8 +145,10 @@ export function ProfitAndLossReport() {
   const load = useMemo(() => () => api(path, profitAndLossSchema), [path]);
   return (
     <Frame title={t`Profit and loss`}>
-      <Days from={from} to={to} onShow={(form) => { setParams({ from: text(form, 'from'), to: text(form, 'to') }); }} />
-      <Export path={path} />
+      <div className="period">
+        <Days from={from} to={to} onShow={(form) => { setParams({ from: text(form, 'from'), to: text(form, 'to') }); }} />
+        <Export path={path} />
+      </div>
       <Report key={path} load={load}>
         {({ netSales, costOfSales, grossProfit, otherIncome, expenses, netProfit }) => (
           <table className="lines report">
@@ -147,7 +160,7 @@ export function ProfitAndLossReport() {
                 <Section title={t`Other income`} section={otherIncome} total={t`Total other income`} from={from} to={to} />
               )}
               <Section title={t`Expenses`} section={expenses} total={t`Total expenses`} from={from} to={to} />
-              <Total name={netProfit.startsWith('-') ? t`Net loss` : t`Net profit`} amount={netProfit} />
+              <Total name={netProfit.startsWith('-') ? t`Net loss` : t`Net profit`} amount={netProfit} end />
             </tbody>
           </table>
         )}
@@ -163,13 +176,15 @@ export function BalanceSheetReport() {
   const from = `${to.slice(0, 4)}-01-01`;
   return (
     <Frame title={t`Balance sheet`}>
-      <Days to={to} onShow={(form) => { setParams({ to: text(form, 'to') }); }} />
-      <Export path={path} />
+      <div className="period">
+        <Days to={to} onShow={(form) => { setParams({ to: text(form, 'to') }); }} />
+        <Export path={path} />
+      </div>
       <Report key={path} load={load}>
         {(sheet) => (
           <table className="lines report">
             <tbody>
-              <Section title={t`Assets`} section={sheet.assets} total={t`Total assets`} from={from} to={to} />
+              <Section title={t`Assets`} section={sheet.assets} total={t`Total assets`} from={from} to={to} end />
               <Section title={t`Liabilities`} section={sheet.liabilities} total={t`Total liabilities`} from={from} to={to} />
               <tr><th colSpan={2}>{t`Equity`}</th></tr>
               {sheet.equity.accounts.map(({ id, code, name, amount }) => (
@@ -190,7 +205,7 @@ export function BalanceSheetReport() {
                 <td>{showAmount(sheet.currentYearEarnings)}</td>
               </tr>
               <Total name={t`Total equity`} amount={sheet.totalEquity} />
-              <Total name={t`Total liabilities and equity`} amount={sheet.totalLiabilitiesAndEquity} />
+              <Total name={t`Total liabilities and equity`} amount={sheet.totalLiabilitiesAndEquity} end />
             </tbody>
           </table>
         )}
@@ -205,8 +220,10 @@ export function TrialBalanceReport() {
   const load = useMemo(() => () => api(path, trialBalanceSchema), [path]);
   return (
     <Frame title={t`Trial balance`}>
-      <Days to={to} onShow={(form) => { setParams({ to: text(form, 'to') }); }} />
-      <Export path={path} />
+      <div className="period">
+        <Days to={to} onShow={(form) => { setParams({ to: text(form, 'to') }); }} />
+        <Export path={path} />
+      </div>
       <Report key={path} load={load}>
         {({ accounts, debit, credit }) => (
           <div className="scroll">
@@ -222,7 +239,7 @@ export function TrialBalanceReport() {
                     <td>{isSet(account.credit) && showAmount(account.credit)}</td>
                   </tr>
                 ))}
-                <tr className="sum"><th>{t`Total`}</th><td>{showAmount(debit)}</td><td>{showAmount(credit)}</td></tr>
+                <tr className="sum end"><th>{t`Total`}</th><td>{showAmount(debit)}</td><td>{showAmount(credit)}</td></tr>
               </tbody>
             </table>
           </div>
@@ -263,7 +280,7 @@ function LedgerTable({ path, from }: { path: string; from: string }) {
                 <td>{showAmount(balance)}</td>
               </tr>
             ))}
-            <tr className="sum">
+            <tr className="sum end">
               <th colSpan={2}>{t`Total and closing balance`}</th>
               <td>{showAmount(data.debit)}</td><td>{showAmount(data.credit)}</td><td>{showAmount(data.closing)}</td>
             </tr>
@@ -273,7 +290,7 @@ function LedgerTable({ path, from }: { path: string; from: string }) {
       {data.hasMore && (
         <>
           <p>{t`The totals include entries that are not shown yet.`}</p>
-          <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>{t`Show more`}</button>
+          <More show busy={busy} onMore={() => { setCount(count + PAGE); }} />
         </>
       )}
     </>
@@ -286,21 +303,23 @@ function LedgerChoice({ accounts }: { accounts: Account[] }) {
   const path = `/reports/ledger?${new URLSearchParams({ accountId, from, to }).toString()}`;
   return (
     <>
-      <Days
-        from={from}
-        to={to}
-        onShow={(form) => {
-          setParams({ accountId: text(form, 'accountId'), from: text(form, 'from'), to: text(form, 'to') });
-        }}
-      >
-        <label>
-          {t`Account`}
-          <select key={accountId} name="accountId" defaultValue={accountId}>
-            {accounts.map(({ id, code, name }) => <option key={id} value={id}>{code} {name}</option>)}
-          </select>
-        </label>
-      </Days>
-      <Export path={path} />
+      <div className="period">
+        <Days
+          from={from}
+          to={to}
+          onShow={(form) => {
+            setParams({ accountId: text(form, 'accountId'), from: text(form, 'from'), to: text(form, 'to') });
+          }}
+        >
+          <label>
+            {t`Account`}
+            <select key={accountId} name="accountId" defaultValue={accountId}>
+              {accounts.map(({ id, code, name }) => <option key={id} value={id}>{code} {name}</option>)}
+            </select>
+          </label>
+        </Days>
+        <Export path={path} />
+      </div>
       <LedgerTable key={path} path={path} from={from} />
     </>
   );
@@ -315,7 +334,7 @@ export const LedgerReport = () => (
 
 function Check({ name, report, ledger }: ReportTable['checks'][number]) {
   return report === ledger
-    ? <p>{t`The same as in the ledger: ${serverText(name)} ${showAmount(ledger)}.`}</p>
+    ? <p className="agrees"><Icon name="check" />{t`The same as in the ledger: ${serverText(name)} ${showAmount(ledger)}.`}</p>
     : (
       <p role="alert">
         {t`${serverText(name)} is ${showAmount(ledger)} in the ledger, but ${showAmount(report)} here. This is a mistake in the app, not in your books. Please report it.`}
@@ -340,7 +359,7 @@ function TableRows({ table, from, to }: { table: ReportTable; from: string; to: 
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <tr key={index} className={row.kind === 'total' ? 'sum' : row.kind === 'heading' ? 'head' : undefined}>
+            <tr key={index} className={row.kind === 'total' ? 'sum' : row.kind === 'heading' ? 'heading' : undefined}>
               {row.cells.map((cell, at) => (
                 <td key={at} className={columns[at]?.type}>
                   {row.itemId && at === 0 ? (
@@ -372,10 +391,8 @@ function TableReport({ path, from, to }: { path: string; from: string; to: strin
   return (
     <>
       {data.subject && <h2>{data.subject}</h2>}
-      {data.rows.length === 0 ? <p>{t`Nothing was posted on these days.`}</p> : <TableRows table={data} from={from} to={to} />}
-      {data.nextCursor && (
-        <button type="button" disabled={busy} onClick={() => { setPages(pages + 1); }}>{t`Show more`}</button>
-      )}
+      {data.rows.length === 0 ? <Empty>{t`Nothing was posted on these days.`}</Empty> : <TableRows table={data} from={from} to={to} />}
+      <More show={data.nextCursor !== null} busy={busy} onMore={() => { setPages(pages + 1); }} />
       {data.checks.map((check) => <Check key={check.name} {...check} />)}
     </>
   );
@@ -393,12 +410,14 @@ export function OtherReport() {
   return (
     <Frame title={title}>
       <p>{about}</p>
-      <Days
-        {...(hasFrom && { from })}
-        to={to}
-        onShow={(form) => { setParams({ ...fixed, ...(hasFrom && { from: text(form, 'from') }), to: text(form, 'to') }); }}
-      />
-      <Export path={path} />
+      <div className="period">
+        <Days
+          {...(hasFrom && { from })}
+          to={to}
+          onShow={(form) => { setParams({ ...fixed, ...(hasFrom && { from: text(form, 'from') }), to: text(form, 'to') }); }}
+        />
+        <Export path={path} />
+      </div>
       <TableReport key={path} path={path} from={hasFrom ? from : `${to.slice(0, 4)}-01-01`} to={to} />
     </Frame>
   );

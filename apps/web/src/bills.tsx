@@ -28,6 +28,7 @@ import { SupplierSelect } from './purchasing.tsx';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 import { AddItem, WarehouseSelect } from './stock-documents.tsx';
+import { DocumentState, Empty, Find, More, PageHead, Status } from './ui.tsx';
 
 const billList = listResponseSchema(supplierBillSchema);
 const taxCodeList = listResponseSchema(taxCodeSchema);
@@ -323,6 +324,7 @@ function BillForm(props: {
                     <td>
                       <button
                         type="button"
+                        className="undo"
                         aria-label={t`Remove ${of}`}
                         onClick={() => {
                           setLines(lines.filter((line) => line.key !== key));
@@ -376,15 +378,22 @@ function BillLines({ bill: { lines, total, taxCreditable } }: { bill: SupplierBi
   );
 }
 
-function describeOpen(bill: SupplierBill): string {
+/** What is still to be paid of a bill, and by when. */
+function BillState({ bill }: { bill: SupplierBill }) {
   const { status, reversesId, methodId, dueDate, total, openAmount } = bill;
-  if (status === 'reversed') return t`, reversed`;
-  if (reversesId) return '';
-  if (methodId) return status === 'posted' ? t`, paid` : t`, paid when posted`;
+  if (status === 'reversed' || reversesId) return <DocumentState status={status} />;
+  if (methodId) return status === 'posted' ? <Status tone="good">{t`paid`}</Status> : <Status tone="warn">{t`draft, paid when posted`}</Status>;
   const open = new Decimal(openAmount);
-  if (status === 'posted' && open.isZero()) return t`, settled`;
-  const due = t`, due ${showDate(dueDate)}`;
-  return status === 'posted' && open.lt(total) ? t`${due}, ${showAmount(openAmount)} open` : due;
+  if (open.isZero()) return <Status tone="good">{t`settled`}</Status>;
+  if (status === 'draft') {
+    return <><DocumentState status={status} /><small className="about">{t`due ${showDate(dueDate)}`}</small></>;
+  }
+  const due = dueDate && dueDate < today() ? t`overdue since ${showDate(dueDate)}` : t`due ${showDate(dueDate)}`;
+  return (
+    <Status tone={dueDate && dueDate < today() ? 'bad' : 'warn'}>
+      {open.lt(total) ? t`${due}, ${showAmount(openAmount)} open` : due}
+    </Status>
+  );
 }
 
 export function SupplierBills() {
@@ -429,8 +438,7 @@ export function SupplierBills() {
 
   return (
     <>
-      <h1>{t`Supplier bills`}</h1>
-      <p><Link to="/purchase-returns">{t`Purchase returns`}</Link></p>
+      <PageHead title={t`Supplier bills`}><Link to="/purchase-returns">{t`Purchase returns`}</Link></PageHead>
       {canEdit && data && (
         <>
           <p>
@@ -461,25 +469,9 @@ export function SupplierBills() {
         </>
       )}
       <Messages notice={notice} error={error} />
-      <form
-        className="row"
-        role="search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setCount(PAGE);
-          setQ(text(new FormData(event.currentTarget), 'q').trim());
-        }}
-      >
-        <label>
-          {t`Find by number, supplier or note`}
-          <input name="q" type="search" />
-        </label>
-        <button>{t`Find`}</button>
-      </form>
-      {data?.items.length === 0 && (
-        <p>{q ? t`Nothing found for “${q}”.` : t`There are no supplier bills yet.`}</p>
-      )}
-      <ul className="records" aria-busy={!data}>
+      <Find label={t`Find by number, supplier or note`} onFind={(wanted) => { setCount(PAGE); setQ(wanted); }} />
+      {data?.items.length === 0 && <Empty>{q ? t`Nothing found for “${q}”.` : t`There are no supplier bills yet.`}</Empty>}
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map((bill) => {
           const { id, number, status, docDate, supplierName, supplierRef, note } = bill;
           const name = number ?? t`draft for ${supplierName}`;
@@ -487,62 +479,60 @@ export function SupplierBills() {
           return (
             <li key={id}>
               <span className="grow">
-                <strong>{number ?? t`Draft`}</strong>{' '}
+                {number && <strong>{number}</strong>}{' '}
                 {[supplierName, supplierRef, noteText(note)].filter(Boolean).join(', ')}
               </span>
-              <small>
-                {showDate(docDate)}
-                {describeOpen(bill)}
-              </small>
+              <small>{showDate(docDate)}</small>
+              <BillState bill={bill} />
               <strong>{showAmount(bill.total)}</strong>
-              {canEdit && status === 'draft' && (
-                <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={t`Edit ${name}`}
-                    onClick={() => { setDraft(bill); }}
-                  >
-                    {t`Edit`}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy || !mayAct}
-                    aria-label={t`Post ${name}`}
-                    title={mayAct ? undefined : t`Someone who may pay suppliers has to post this`}
-                    onClick={() => { act(bill, 'post'); }}
-                  >
-                    {t`Post`}
-                  </button>
-                </>
-              )}
-              {canEdit && status === 'posted' && !bill.reversesId && (
-                <>
-                  {bill.lines.some(({ receiptLineId }) => receiptLineId) && (
-                    <Link to={`/purchase-returns?bill=${id}`} aria-label={t`Return goods of ${name}`}>
-                      {t`Return goods`}
-                    </Link>
-                  )}
-                  <button
-                    type="button"
-                    disabled={busy || !mayAct}
-                    aria-label={t`Reverse ${name}`}
-                    onClick={() => { if (confirmReversal()) act(bill, 'reverse'); }}
-                  >
-                    {t`Reverse`}
-                  </button>
-                </>
-              )}
+              <span className="actions">
+                {canEdit && status === 'draft' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={t`Edit ${name}`}
+                      onClick={() => { setDraft(bill); }}
+                    >
+                      {t`Edit`}
+                    </button>
+                    <button
+                      type="button"
+                      className="next"
+                      disabled={busy || !mayAct}
+                      aria-label={t`Post ${name}`}
+                      title={mayAct ? undefined : t`Someone who may pay suppliers has to post this`}
+                      onClick={() => { act(bill, 'post'); }}
+                    >
+                      {t`Post`}
+                    </button>
+                  </>
+                )}
+                {canEdit && status === 'posted' && !bill.reversesId && (
+                  <>
+                    {bill.lines.some(({ receiptLineId }) => receiptLineId) && (
+                      <Link to={`/purchase-returns?bill=${id}`} aria-label={t`Return goods of ${name}`}>
+                        {t`Return goods`}
+                      </Link>
+                    )}
+                    <button
+                      type="button"
+                      className="undo"
+                      disabled={busy || !mayAct}
+                      aria-label={t`Reverse ${name}`}
+                      onClick={() => { if (confirmReversal()) act(bill, 'reverse'); }}
+                    >
+                      {t`Reverse`}
+                    </button>
+                  </>
+                )}
+              </span>
               {bill.lines.length > 0 && <BillLines bill={bill} />}
             </li>
           );
         })}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          {t`Show more`}
-        </button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }

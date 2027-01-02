@@ -30,11 +30,13 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { z } from 'zod';
 import { showAmount, showMoney, toAmount, toPrice, trimAmount } from './amounts.ts';
 import { api, ApiRequestError } from './api.ts';
+import { Icon } from './icons.tsx';
 import { t } from './language.ts';
 import { PrintReceipt } from './receipt.tsx';
 import { loadAll, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 import { CloseShift, closeShift, describeCount, loadMyShift, OpenShift } from './shifts.tsx';
+import { Empty, Status } from './ui.tsx';
 
 const itemList = listResponseSchema(itemSchema);
 const registerList = listResponseSchema(registerSchema);
@@ -476,6 +478,14 @@ export function Sell() {
   const edit = (id: string, change: Partial<CartLine>) => {
     setLines((now) => now.map((line) => (line.item.id === id ? { ...line, ...change } : line)));
   };
+  /** Goes back to the scanner, so that the Enter of a scan does not press the button again. */
+  const step = (id: string, by: 1 | -1) => {
+    setLines((now) => now.map((line) => {
+      const next = amountOf(line.quantity)?.plus(by);
+      return line.item.id === id ? { ...line, quantity: next?.gt(0) ? next.toFixed() : '1' } : line;
+    }));
+    scanner.current?.focus();
+  };
   const editPayment = (id: string, change: Partial<Payment>) => {
     setPayments((now) => now.map((payment) => (payment.id === id ? { ...payment, ...change } : payment)));
   };
@@ -514,18 +524,20 @@ export function Sell() {
 
   return (
     <>
-      <h1>{t`Sell`}</h1>
-      <div className="row">
-        <span>{shift.registerName}</span>
-        {!closing && (
-          <button
-            type="button"
-            disabled={locked || lines.length > 0 || searching > 0}
-            onClick={() => { setClosing(true); }}
-          >
-            {t`Close shift`}
-          </button>
-        )}
+      <div className="head">
+        <h1>{t`Sell`}</h1>
+        <div className="drawer">
+          <Status tone="good">{shift.registerName}</Status>
+          {!closing && (
+            <button
+              type="button"
+              disabled={locked || lines.length > 0 || searching > 0}
+              onClick={() => { setClosing(true); }}
+            >
+              {t`Close shift`}
+            </button>
+          )}
+        </div>
       </div>
       {closing && (
         <CloseShift
@@ -544,10 +556,13 @@ export function Sell() {
       {top}
       <fieldset className="pos" disabled={locked || closing} onKeyDown={onEnter}>
         <section aria-label={t`Items`}>
-          <div className="row">
+          <div className="row keep scan">
             <label className="grow">
               {t`Scan a barcode, or type a SKU or name`}
-              <input ref={scanner} type="search" autoComplete="off" />
+              <span className="with-icon">
+                <Icon name="search" />
+                <input ref={scanner} type="search" autoComplete="off" />
+              </span>
             </label>
             <button type="button" onClick={() => { scan(); scanner.current?.focus(); }}>{t`Add`}</button>
           </div>
@@ -563,20 +578,20 @@ export function Sell() {
             </div>
           )}
           {choices.length > 0 && (
-            <div className="row" role="group" aria-label={t`Items found`}>
+            <div className="found" role="group" aria-label={t`Items found`}>
               {choices.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => { add(item); setChoices([]); scanner.current?.focus(); }}
                 >
-                  {item.sku} {item.name}, {showAmount(item.price)}
+                  <span>{item.sku} {item.name}<span className="unseen">,</span></span>{' '}<span>{showAmount(item.price)}</span>
                 </button>
               ))}
               {choices.length === MATCHES && <small>{t`Type more to narrow this down.`}</small>}
             </div>
           )}
-          {lines.length === 0 && <p>{t`No items yet.`}</p>}
+          {lines.length === 0 && <Empty>{t`No items yet.`}</Empty>}
           <ul className="records cart">
             {lines.map(({ item, quantity, price, discount }, index) => {
               const due = priced[index]?.due;
@@ -586,15 +601,28 @@ export function Sell() {
                     <strong>{item.name}</strong>{' '}
                     <small>{item.sku}{!mayChangePrice && t`, ${showAmount(item.price)} each`}</small>
                   </span>
-                  <label>
+                  <div className="field">
                     {t`Quantity`}
-                    <input
-                      aria-label={t`Quantity of ${item.name}`}
-                      inputMode="decimal"
-                      value={quantity}
-                      onChange={({ target }) => { edit(item.id, { quantity: target.value }); }}
-                    />
-                  </label>
+                    <span className="stepper">
+                      <button
+                        type="button"
+                        aria-label={t`One less of ${item.name}`}
+                        disabled={!amountOf(quantity)?.gt(1)}
+                        onClick={() => { step(item.id, -1); }}
+                      >
+                        <Icon name="minus" />
+                      </button>
+                      <input
+                        aria-label={t`Quantity of ${item.name}`}
+                        inputMode="decimal"
+                        value={quantity}
+                        onChange={({ target }) => { edit(item.id, { quantity: target.value }); }}
+                      />
+                      <button type="button" aria-label={t`One more of ${item.name}`} onClick={() => { step(item.id, 1); }}>
+                        <Icon name="plus" />
+                      </button>
+                    </span>
+                  </div>
                   {mayChangePrice && (
                     <>
                       <label>
@@ -623,6 +651,7 @@ export function Sell() {
                   </span>
                   <button
                     type="button"
+                    className="undo"
                     aria-label={t`Remove ${item.name}`}
                     onClick={() => {
                       setLines((now) => now.filter((line) => line.item.id !== item.id));
@@ -636,8 +665,8 @@ export function Sell() {
             })}
           </ul>
         </section>
-        <section aria-label={t`Payment`}>
-          <dl>
+        <section className="pay" aria-label={t`Payment`}>
+          <dl className="due">
             {!tax.isZero() && <><dt>{t`Tax in the total`}</dt><dd>{showAmount(tax.toFixed())}</dd></>}
             {!settled.rounding.isZero() && (
               <><dt>{t`Cash rounding`}</dt><dd>{showAmount(settled.rounding.toFixed())}</dd></>
@@ -687,6 +716,7 @@ export function Sell() {
                 {paying.length > 1 && (
                   <button
                     type="button"
+                    className="undo"
                     aria-label={t`Remove payment${nth}`}
                     onClick={() => { setPayments((now) => now.filter((other) => other.id !== id)); }}
                   >
@@ -724,6 +754,7 @@ export function Sell() {
               </label>
               <button
                 type="button"
+                className="undo"
                 aria-label={t`Remove ${credit.customer.name}`}
                 onClick={() => {
                   setCredit(null);
@@ -757,7 +788,7 @@ export function Sell() {
             </>
           )}
           {settled.change.gt(0) && !problem && lines.length > 0 && (
-            <p className="total">{t`Change: ${showMoney(settled.change.toFixed(), setup.settings.currency)}`}</p>
+            <p className="change">{t`Change: ${showMoney(settled.change.toFixed(), setup.settings.currency)}`}</p>
           )}
           {lines.length > 0 && problem && <p>{problem}</p>}
           <button

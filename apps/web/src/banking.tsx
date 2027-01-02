@@ -21,6 +21,7 @@ import { confirmReversal } from './entries.tsx';
 import { useAction } from './form.tsx';
 import { noteText, rich, t } from './language.ts';
 import { loadAll, loadFirst, useRecords } from './records.ts';
+import { DocumentState, Empty, More, Status } from './ui.tsx';
 
 const settlementList = listResponseSchema(settlementSchema);
 const methodList = listResponseSchema(paymentMethodSchema);
@@ -282,7 +283,7 @@ export function Settlements() {
         </>
       )}
       <Messages notice={notice} error={error} />
-      <ul className="records" aria-busy={!data}>
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map((settlement) => {
           const { id, number, status, docDate, methodName, bankAccountId, gross, fee, net, note } = settlement;
           return (
@@ -291,37 +292,37 @@ export function Settlements() {
                 <strong>{number}</strong>{' '}
                 {[methodName, t`to ${data.accounts.get(bankAccountId) ?? ''}`, noteText(note)].filter(Boolean).join(', ')}
               </span>
-              <small>{showDate(docDate)}{status === 'reversed' && t`, reversed`}</small>
-              <span>{rich`${showAmount(gross)} less ${showAmount(fee)} fee: ${<strong>{showAmount(net)}</strong>}`}</span>
-              {status === 'posted' && !settlement.reversesId && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={t`Reverse ${number ?? ''}`}
-                  onClick={() => {
-                    if (!confirmReversal()) return;
-                    change(async () => {
-                      const reversal = await api(`/settlements/${id}/reverse`, settlementSchema, {
-                        method: 'POST',
-                        body: {},
-                        idempotencyKey: `reverse-${id}`,
-                      });
-                      return t`Posted ${reversal.number ?? ''}`;
-                    }, done);
-                  }}
-                >
-                  {t`Reverse`}
-                </button>
-              )}
+              <small>{showDate(docDate)}</small>
+              <DocumentState status={status} />
+              <span className="amount">{rich`${showAmount(gross)} less ${showAmount(fee)} fee: ${<strong>{showAmount(net)}</strong>}`}</span>
+              <span className="actions">
+                {status === 'posted' && !settlement.reversesId && (
+                  <button
+                    type="button"
+                    className="undo"
+                    disabled={busy}
+                    aria-label={t`Reverse ${number ?? ''}`}
+                    onClick={() => {
+                      if (!confirmReversal()) return;
+                      change(async () => {
+                        const reversal = await api(`/settlements/${id}/reverse`, settlementSchema, {
+                          method: 'POST',
+                          body: {},
+                          idempotencyKey: `reverse-${id}`,
+                        });
+                        return t`Posted ${reversal.number ?? ''}`;
+                      }, done);
+                    }}
+                  >
+                    {t`Reverse`}
+                  </button>
+                )}
+              </span>
             </li>
           );
         })}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          {t`Show more`}
-        </button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }
@@ -455,42 +456,41 @@ export function BankReconciliation() {
       )}
       <Messages notice={notice} error={error} />
       <h2>{t`Statements`}</h2>
-      {data?.items.length === 0 && <p>{t`No statement of this account was reconciled yet.`}</p>}
-      <ul className="records" aria-busy={!data}>
+      {data?.items.length === 0 && <Empty>{t`No statement of this account was reconciled yet.`}</Empty>}
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map(({ id, statementDate, statementBalance, undoneAt, lineCount }) => (
           <li key={id}>
             <span className="grow">
-              <strong>{showDate(statementDate)}</strong> {lineCount} {lineCount === 1 ? t`entry` : t`entries`}
-              {undoneAt && t`, undone`}
+              <strong className="words">{showDate(statementDate)}</strong> {lineCount} {lineCount === 1 ? t`entry` : t`entries`}
             </span>
+            {undoneAt && <Status>{t`undone`}</Status>}
             <strong>{showAmount(statementBalance)}</strong>
-            {id === last?.id && (
-              <button
-                type="button"
-                disabled={busy}
-                aria-label={t`Undo ${showDate(statementDate)}`}
-                onClick={() => {
-                  if (!window.confirm(t`Undo this reconciliation? Its entries can then be ticked again.`)) return;
-                  change(async () => {
-                    await api(`/bank-reconciliations/${id}/undo`, reconciliationSchema, {
-                      method: 'POST',
-                      idempotencyKey: `undo-${id}`,
-                    });
-                    return t`The reconciliation was undone`;
-                  }, done);
-                }}
-              >
-                {t`Undo`}
-              </button>
-            )}
+            <span className="actions">
+              {id === last?.id && (
+                <button
+                  type="button"
+                  className="undo"
+                  disabled={busy}
+                  aria-label={t`Undo ${showDate(statementDate)}`}
+                  onClick={() => {
+                    if (!window.confirm(t`Undo this reconciliation? Its entries can then be ticked again.`)) return;
+                    change(async () => {
+                      await api(`/bank-reconciliations/${id}/undo`, reconciliationSchema, {
+                        method: 'POST',
+                        idempotencyKey: `undo-${id}`,
+                      });
+                      return t`The reconciliation was undone`;
+                    }, done);
+                  }}
+                >
+                  {t`Undo`}
+                </button>
+              )}
+            </span>
           </li>
         ))}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          {t`Show more`}
-        </button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }

@@ -25,6 +25,7 @@ Buka alamat yang diberikan pemilik dan pilih **Masuk**. Simpan halaman itu sebag
 - **Lupa kata sandi:** pilih **Lupa kata sandi?**. Tautan di email berlaku 1 jam.
 - **Pemilik** juga memasukkan kode 6 angka dari aplikasi autentikator di ponsel. Saat penyiapan, aplikasi menampilkan kode pemulihan. Cetak kode itu atau simpan di pengelola kata sandi. Setiap kode berlaku satu kali, lewat **Kehilangan autentikator?**
 - Anda tetap masuk selama 12 jam. Pilih **Keluar** di komputer yang dipakai bersama.
+- Setelah masuk, Anda melihat **Ringkasan**. Yang perlu perhatian ada paling atas. Menunya berkelompok: pilih sebuah kelompok untuk membuka atau menutupnya. Di ponsel atau tablet, buka menu dengan tombol di kiri atas.
 
 Setiap orang harus punya akun sendiri. Kalau tidak, tidak ada yang tahu laci siapa yang kurang.
 

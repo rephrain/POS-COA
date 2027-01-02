@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { Messages, text } from './accounting-setup.tsx';
 import { api } from './api.ts';
 import { LanguageSwitch } from './form.tsx';
+import { Logo } from './icons.tsx';
 import { locale, t } from './language.ts';
 import { loadAll, useRecords } from './records.ts';
 
@@ -30,9 +31,9 @@ interface Props {
 export function Platform({ email, platformAdmin, signOut }: Props) {
   const [failed, setFailed] = useState(false);
   return (
-    <>
-      <header>
-        <Link to="/platform" className="brand">{t`Platform`}</Link>
+    <div className="app">
+      <header className="platform">
+        <Link to="/platform" className="brand"><Logo />{t`Platform`}</Link>
         <Link to="/">{t`My company`}</Link>
         <span>{email}</span>
         <LanguageSwitch />
@@ -45,7 +46,7 @@ export function Platform({ email, platformAdmin, signOut }: Props) {
         <h1>{t`Companies`}</h1>
         {platformAdmin ? <Companies /> : <p>{t`Only platform administrators can manage companies.`}</p>}
       </main>
-    </>
+    </div>
   );
 }
 
@@ -117,6 +118,7 @@ function Companies() {
               ) : (
                 <button
                   type="button"
+                  className="undo"
                   disabled={busy}
                   aria-label={t`Suspend ${name}`}
                   onClick={() => {
@@ -137,6 +139,7 @@ function Companies() {
               {deletable && deleting !== id && (
                 <button
                   type="button"
+                  className="undo"
                   disabled={busy}
                   aria-label={t`Delete ${name}`}
                   onClick={() => { setDeleting(id); }}

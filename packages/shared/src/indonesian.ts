@@ -22,6 +22,8 @@ export const TERMS: Record<string, string> = {
   open: 'terbuka',
   closed: 'ditutup',
   draft: 'draf',
+  posted: 'diposting',
+  reversed: 'dibalik',
   cancelled: 'dibatalkan',
   customers: 'pelanggan',
   suppliers: 'pemasok',

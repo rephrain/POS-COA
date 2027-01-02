@@ -102,6 +102,9 @@ Phase 9: Public page
 ID	Task	Passes when
 T45	Landing page for visitors, in both languages; signing in moves to /sign-in	Visitors see the page, people who are signed in see their company, and every example entry on it balances
 T46	New design of the landing page: the week of a shop as one picture	Every entry of the week balances and the balances at its end are those of docs/pilot.md
+Phase 10: One design
+ID	Task	Passes when
+T47	The design of the landing page in the whole app: shared tokens and components, a new menu and an overview	Every screen uses them in light and dark, on phone, tablet and PC, and nothing changes in what the app does
 Golden scenario
 The agent must reproduce these numbers exactly. The tax rate is 10% for illustration, and prices exclude tax.
 Step	Event	Stock after	Average cost

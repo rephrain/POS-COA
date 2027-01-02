@@ -51,8 +51,9 @@ export const text = (form: FormData, name: string) => z.string().parse(form.get(
 export function Messages({ notice, error }: { notice: string | null; error: string | null }) {
   return (
     <>
-      <p role="status">{notice}</p>
-      {error && <p role="alert">{error}</p>}
+      {/* Keyed, so that the same message shows again. */}
+      <p key={notice} role="status" className="done">{notice}</p>
+      {error && <p role="alert" className="failed">{error}</p>}
     </>
   );
 }
@@ -97,6 +98,7 @@ export function Row(props: {
         {canDeactivate && (
           <button
             type="button"
+            className="undo"
             disabled={busy}
             aria-label={active ? t`Deactivate ${name}` : t`Activate ${name}`}
             onClick={(event) => {

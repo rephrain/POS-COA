@@ -47,7 +47,8 @@ test('signs in, shows a wrong password, then opens the company', async () => {
   expect((await screen.findByRole('alert')).textContent).toBe('Email or password is incorrect');
   await click('Sign in');
   expect(await screen.findByRole('heading', { name: 'Shop A' })).toBeTruthy();
-  expect(fetch.mock.lastCall?.[1].body).toBe('{"email":"a@example.com","password":"secret"}');
+  const sent = fetch.mock.calls.filter(([address]) => address === '/api/v1/login').at(-1);
+  expect(sent?.[1].body).toBe('{"email":"a@example.com","password":"secret"}');
 });
 
 test('sets up two-factor with a QR code and a key to type', async () => {
@@ -101,7 +102,8 @@ test('lets the user choose a company', async () => {
 });
 
 test('signs out', async () => {
-  open('/', Response.json(ready), new Response(null, { status: 204 }));
+  // A page that asks for nothing else.
+  open('/nope', Response.json(ready), new Response(null, { status: 204 }));
   await click('Sign out');
   expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
 });
@@ -799,7 +801,8 @@ test('adds a customer, edits the credit limit and deactivates them', async () =>
   await click('Save customer');
   expect(await screen.findByText('pays at once, no credit')).toBeTruthy();
   await click('Deactivate Budi');
-  expect(await screen.findByText('pays at once, no credit, inactive')).toBeTruthy();
+  expect(await screen.findByText('pays at once, no credit')).toBeTruthy();
+  expect(screen.getByText('inactive')).toBeTruthy();
 
   const fields = {
     code: 'C1',
@@ -862,7 +865,8 @@ test('lists stock per warehouse, and opens the stock card', async () => {
     balanceValue: '25000.0000',
   };
   const fetch = open('/stock', Response.json(ready), list(stock, empty), list(sold));
-  expect(await screen.findByText('12.5 pcs, worth 125,000, average cost 10,000')).toBeTruthy();
+  expect(await screen.findByText('12.5 pcs')).toBeTruthy();
+  expect(screen.getByText('worth 125,000, average cost 10,000')).toBeTruthy();
   expect(screen.getByText('none in stock')).toBeTruthy();
   expect(screen.getByRole('row', { name: 'Toko 2.5 25,000' })).toBeTruthy();
   fireEvent.click(screen.getByRole('link', { name: 'Stock card of Kopi' }));
@@ -1270,7 +1274,8 @@ test('bills received goods, corrects the price and posts', async () => {
   await click('Save draft');
   expect(await screen.findByText(/the bill also says 133,200/)).toBeTruthy();
   expect(screen.getByRole('row', { name: 'Tax, part of the cost 13,200' })).toBeTruthy();
-  expect(screen.getByText('Dec 31, 2026, due Jan 14, 2027')).toBeTruthy();
+  expect(screen.getByText('Dec 31, 2026')).toBeTruthy();
+  expect(screen.getByText('due Jan 14, 2027')).toBeTruthy();
   await click('Post draft for PT Jaya');
   expect(await screen.findByText('Posted BILL-2026-000001')).toBeTruthy();
   const [create, post] = requests(fetch);

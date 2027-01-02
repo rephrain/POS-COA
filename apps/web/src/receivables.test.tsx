@@ -69,8 +69,9 @@ const click = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 
 test('invoices show what is open and overdue, and lead to the payment', async () => {
   openWith('accountant', '/invoices');
-  expect(await screen.findByText('39,600 of 50,000 open, overdue since Dec 15, 2026')).toBeTruthy();
-  expect(screen.getByText('50,000 open, due Jan 1, 2099')).toBeTruthy();
+  expect(await screen.findByText('39,600 open, overdue since Dec 15, 2026')).toBeTruthy();
+  expect(screen.getByText('due Jan 1, 2099')).toBeTruthy();
+  expect(screen.getAllByText('50,000')).toHaveLength(2);
   expect(screen.queryByText('INV-0')).toBeNull();
   fireEvent.click(screen.getByLabelText('Also show what is not open'));
   expect(await screen.findByText('nothing open')).toBeTruthy();

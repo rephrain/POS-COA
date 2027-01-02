@@ -19,6 +19,7 @@ import { api } from './api.ts';
 import { noteText, rich, t } from './language.ts';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
+import { DocumentState, Empty, Find, More, Status } from './ui.tsx';
 
 const invoiceList = listResponseSchema(invoiceSchema);
 const receiptList = listResponseSchema(customerReceiptSchema);
@@ -34,11 +35,16 @@ export const loadOpenInvoices = async (): Promise<Invoice[]> =>
 
 // --- Invoices
 
-function stateOf({ openAmount, total, dueDate }: Invoice): string {
+/** What is still open of an invoice, and since when it should have been paid. */
+function InvoiceState({ openAmount, total, dueDate }: Invoice) {
   const open = new Decimal(openAmount);
-  if (open.isZero()) return t`nothing open`;
-  const partly = open.lt(total) ? t` of ${showAmount(total)}` : '';
-  return t`${showAmount(openAmount)}${partly} open, ${dueDate < today() ? t`overdue since` : t`due`} ${showDate(dueDate)}`;
+  if (open.isZero()) return <Status tone="good">{t`nothing open`}</Status>;
+  const late = dueDate < today();
+  return (
+    <Status tone={late ? 'bad' : 'warn'}>
+      {open.lt(total) && t`${showAmount(openAmount)} open, `}{late ? t`overdue since` : t`due`} {showDate(dueDate)}
+    </Status>
+  );
 }
 
 /** Sales on credit. */
@@ -56,49 +62,35 @@ export function Invoices() {
     <>
       <h1>{t`Invoices`}</h1>
       <p>{t`Sales on credit. To sell on credit, choose the customer on the Sell screen.`}</p>
-      <form
-        className="row"
-        role="search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setCount(PAGE);
-          setQ(text(new FormData(event.currentTarget), 'q').trim());
-        }}
-      >
-        <label>
-          {t`Find by number, note or customer`}
-          <input name="q" type="search" />
-        </label>
-        <button>{t`Find`}</button>
+      <Find label={t`Find by number, note or customer`} onFind={(wanted) => { setCount(PAGE); setQ(wanted); }}>
         <label className="check">
           <input type="checkbox" checked={all} onChange={({ target }) => { setAll(target.checked); }} />
           {t`Also show what is not open`}
         </label>
-      </form>
+      </Find>
       {error && <p role="alert">{error}</p>}
-      {data?.items.length === 0 && <p>{q ? t`Nothing found for “${q}”.` : t`No invoices are open.`}</p>}
-      <ul className="records" aria-busy={!data}>
+      {data?.items.length === 0 && <Empty>{q ? t`Nothing found for “${q}”.` : t`No invoices are open.`}</Empty>}
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map((invoice) => (
           <li key={invoice.id}>
             <span className="grow"><strong>{invoice.number}</strong> {invoice.customerName} {noteText(invoice.note)}</span>
             <small>{showDate(invoice.docDate)}</small>
-            <span>{stateOf(invoice)}</span>
-            {can(tenant.role, 'receive_payments') && /[1-9]/.test(invoice.openAmount) && (
-              <Link
-                to={`/customer-receipts?customer=${invoice.customerId}`}
-                aria-label={t`Receive a payment for ${invoice.number}`}
-              >
-                {t`Receive payment`}
-              </Link>
-            )}
+            <InvoiceState {...invoice} />
+            <strong>{showAmount(invoice.total)}</strong>
+            <span className="actions">
+              {can(tenant.role, 'receive_payments') && /[1-9]/.test(invoice.openAmount) && (
+                <Link
+                  to={`/customer-receipts?customer=${invoice.customerId}`}
+                  aria-label={t`Receive a payment for ${invoice.number}`}
+                >
+                  {t`Receive payment`}
+                </Link>
+              )}
+            </span>
           </li>
         ))}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          {t`Show more`}
-        </button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }
@@ -323,8 +315,8 @@ export function CustomerReceipts() {
         </>
       )}
       <Messages notice={notice} error={error} />
-      {data?.items.length === 0 && <p>{t`There are no customer payments yet.`}</p>}
-      <ul className="records" aria-busy={!data}>
+      {data?.items.length === 0 && <Empty>{t`There are no customer payments yet.`}</Empty>}
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map((receipt) => (
           <li key={receipt.id}>
             <span className="grow">
@@ -338,26 +330,26 @@ export function CustomerReceipts() {
                 </small>
               )}
             </span>
-            <small>{showDate(receipt.docDate)}{receipt.status === 'reversed' && t`, reversed`}</small>
+            <small>{showDate(receipt.docDate)}</small>
+            <DocumentState status={receipt.status} />
             <strong>{showAmount(receipt.amount)}</strong>
-            {canReceive && receipt.status === 'posted' && !receipt.reversesId && (
-              <button
-                type="button"
-                disabled={busy}
-                aria-label={t`Reverse ${receipt.number ?? ''}`}
-                onClick={() => { reverse(receipt); }}
-              >
-                {t`Reverse`}
-              </button>
-            )}
+            <span className="actions">
+              {canReceive && receipt.status === 'posted' && !receipt.reversesId && (
+                <button
+                  type="button"
+                  className="undo"
+                  disabled={busy}
+                  aria-label={t`Reverse ${receipt.number ?? ''}`}
+                  onClick={() => { reverse(receipt); }}
+                >
+                  {t`Reverse`}
+                </button>
+              )}
+            </span>
           </li>
         ))}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          {t`Show more`}
-        </button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }
