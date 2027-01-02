@@ -227,7 +227,7 @@ test('receivable and payable lines name their partner, also when reversed', asyn
       await reverse(tx, auth, type, id);
     });
   await withTenant(database.db, auth.tenantId, async (tx) => {
-    await createAccountingSetup(tx, auth);
+    await createAccountingSetup(tx, auth, 'en');
     const owned = { tenantId: auth.tenantId, createdBy: auth.userId };
     await tx.insert(periods).values({ ...owned, startsOn: '2000-01-01', endsOn: '2099-12-31' });
   });
@@ -247,7 +247,7 @@ test('receivable and payable lines name their partner, also when reversed', asyn
 
   await newCompany();
   await withTenant(database.db, auth.tenantId, async (tx) => {
-    await createAccountingSetup(tx, auth);
+    await createAccountingSetup(tx, auth, 'en');
     const owned = { tenantId: auth.tenantId, createdBy: auth.userId };
     await tx.insert(periods).values({ ...owned, startsOn: '2000-01-01', endsOn: '2099-12-31' });
   });

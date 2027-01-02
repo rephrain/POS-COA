@@ -1,14 +1,21 @@
-import { Decimal } from '@pos/shared';
-import { language, locale, t } from './language.ts';
+import { Decimal, LOCALES, type Language } from '@pos/shared';
+import { language, t } from './language.ts';
 
-/** Exact, because the amount stays a string. */
-const amountFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 4 });
-export const showAmount = (amount: string) => amountFormat.format(amount as Intl.StringNumericLiteral);
-/** With the currency in front, for the sums that customers hear: Rp25.000. */
-export const showMoney = (amount: string, currency: string) =>
-  language === 'id' && currency === 'IDR' ? `Rp${showAmount(amount)}` : showAmount(amount);
-const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
-export const showDate = (date: string) => dateFormat.format(new Date(date));
+/** How a language writes amounts and dates. */
+export function formatsIn(to: Language) {
+  const amountFormat = new Intl.NumberFormat(LOCALES[to], { maximumFractionDigits: 4 });
+  const dateFormat = new Intl.DateTimeFormat(LOCALES[to], { dateStyle: 'medium', timeZone: 'UTC' });
+  /** Exact, because the amount stays a string. */
+  const showAmount = (amount: string) => amountFormat.format(amount as Intl.StringNumericLiteral);
+  return {
+    showAmount,
+    /** With the currency in front, for the sums that customers hear: Rp25.000. */
+    showMoney: (amount: string, currency: string) =>
+      to === 'id' && currency === 'IDR' ? `Rp${showAmount(amount)}` : showAmount(amount),
+    showDate: (date: string) => dateFormat.format(new Date(date)),
+  };
+}
+export const { showAmount, showMoney, showDate } = formatsIn(language);
 /** 2027-03-10 for today, as date inputs need it. */
 export const today = () => new Intl.DateTimeFormat('en-CA').format();
 

@@ -16,6 +16,7 @@ import { idParams, requireAuth } from '../../access.ts';
 import type { Downloads } from '../../downloads.ts';
 import { AppError } from '../../errors.ts';
 import { toPage } from '../../list.ts';
+import { downloadMail } from '../../mail-texts.ts';
 import type { Mailer } from '../../mail.ts';
 import { RateLimiter } from '../identity/rate-limit.ts';
 import { requireSession } from '../identity/routes.ts';
@@ -161,7 +162,7 @@ export function registerPlatform(root: FastifyInstance, { db, mailer, publicUrl,
       const { userId } = requireSession(request);
       const { id } = request.params;
       const [company] = await db
-        .select({ ...columns, ifAskedNow: time(sql`now() + suspension_period()`) })
+        .select({ ...columns, language: tenants.language, ifAskedNow: time(sql`now() + suspension_period()`) })
         .from(tenants)
         .where(eq(tenants.id, id));
       if (!company) throw new AppError('not_found', 'Company not found');
@@ -170,14 +171,11 @@ export function registerPlatform(root: FastifyInstance, { db, mailer, publicUrl,
         for (const email of company.owners) {
           await mailer.send({
             to: email,
-            subject: `Download the data of ${company.name}`,
-            text: [
-              `Please download all data of ${company.name} and keep it. The law can require you to keep your books for years.`,
-              `Sign in and choose Download all data:\n${publicUrl}/company-settings`,
-              ...(company.suspendedAt
-                ? [`The company is suspended. It can be deleted for good, with all its data, from ${deletable}, or earlier once an owner has downloaded the data.`]
-                : []),
-            ].join('\n\n'),
+            ...downloadMail(company.language, {
+              company: company.name,
+              link: `${publicUrl}/company-settings`,
+              deletable: company.suspendedAt && deletable,
+            }),
           });
         }
       } catch (error) {

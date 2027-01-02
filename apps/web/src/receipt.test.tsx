@@ -34,7 +34,7 @@ function openWith(role: Role, ...sales: Sale[]) {
     if (url.includes('/company-settings')) {
       return Promise.resolve(Response.json({
         name: 'Toko Demo', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: '0', periodLockDays: null,
-        address: null, phone: null, taxNumber: null, receiptNote: null, version: 1, ...details,
+        language: 'en', address: null, phone: null, taxNumber: null, receiptNote: null, version: 1, ...details,
       }));
     }
     return Promise.resolve(Response.json({ items: sales, nextCursor: null }));
@@ -124,6 +124,19 @@ test('the address, phone, NPWP and closing line of the company are on the receip
     /^Toko DemoJl\. Merdeka 1\nBandungPhone 022-123NPWP 01\.234\.567\.8-901\.000INV-.*Barang tidak bisa ditukar$/s,
   );
   expect(receipt.textContent).not.toContain('Thank you');
+});
+
+test('a receipt is in the language of the company, on a device in another one', async () => {
+  details = { language: 'id', phone: '022-123' };
+  openWith('cashier', sale({
+    total: '33000', tax: '3000',
+    lines: [line('Kopi', { qty: '1.5000', price: '22000', netAmount: '30000', taxAmount: '3000' })],
+    payments: [paid('Tunai', '33000')],
+  }));
+  const receipt = await openReceipt();
+  expect(rows(receipt)).toEqual(['1,5 × 22.000 | 33.000', 'Total | Rp33.000', 'Tunai | 33.000']);
+  expect(receipt.textContent).toMatch(/Telp\. 022-123INV-2026-00000131 Des 2026, 10\.05.*Harga sudah termasuk pajak 3\.000Terima kasih$/s);
+  expect(screen.getByRole('button', { name: 'Print receipt' })).toBeTruthy();
 });
 
 test('prints one copy on the chosen paper, and remembers it', async () => {

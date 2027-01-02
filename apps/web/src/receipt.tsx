@@ -1,8 +1,8 @@
-import { Decimal, roundMoney, type CompanySettings, type Sale, type SalesReturn } from '@pos/shared';
+import { Decimal, LOCALES, roundMoney, type CompanySettings, type Sale, type SalesReturn } from '@pos/shared';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { showAmount, showDate, showMoney } from './amounts.ts';
-import { locale, t } from './language.ts';
+import { formatsIn } from './amounts.ts';
+import { t, translator } from './language.ts';
 
 /** The paper in millimetres. Printers leave a border, so the text is narrower. */
 const PAPERS = { 58: 48, 80: 72 } as const;
@@ -22,9 +22,13 @@ interface Props {
 }
 type PaperProps = { preview?: boolean; onPrinted?: () => void };
 
-const show = (amount: Decimal) => showAmount(amount.toFixed());
-const showTime = (time: string, timeZone: string) =>
-  new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(time));
+// A receipt is for the customer, so it is in the language of the company and not of the device.
+const WORDS = {
+  id: { t: translator('id'), ...formatsIn('id') },
+  en: { t: translator('en'), ...formatsIn('en') },
+};
+const showTime = (time: string, { language, timezone }: CompanySettings) =>
+  new Intl.DateTimeFormat(LOCALES[language], { dateStyle: 'medium', timeStyle: 'short', timeZone: timezone }).format(new Date(time));
 
 /** Splits the tax in what was added to the prices and what they contained already. */
 function amountsOf({ lines, tax }: Sale, decimals: number) {
@@ -43,7 +47,8 @@ function amountsOf({ lines, tax }: Sale, decimals: number) {
 }
 
 /** The company as it is now, also on a reprint. */
-function Head({ name, address, phone, taxNumber }: CompanySettings) {
+function Head({ name, address, phone, taxNumber, language }: CompanySettings) {
+  const { t } = WORDS[language];
   return (
     <>
       <h2>{name}</h2>
@@ -53,7 +58,8 @@ function Head({ name, address, phone, taxNumber }: CompanySettings) {
     </>
   );
 }
-function Total({ amount, currency }: { amount: string; currency: string }) {
+function Total({ amount, settings: { currency, language } }: { amount: string; settings: CompanySettings }) {
+  const { t, showAmount, showMoney } = WORDS[language];
   const shown = showMoney(amount, currency);
   return (
     <>
@@ -63,9 +69,14 @@ function Total({ amount, currency }: { amount: string; currency: string }) {
     </>
   );
 }
-const Foot = ({ receiptNote }: CompanySettings) => <p className="text">{receiptNote ?? t`Thank you`}</p>;
+function Foot({ receiptNote, language }: CompanySettings) {
+  const { t } = WORDS[language];
+  return <p className="text">{receiptNote ?? t`Thank you`}</p>;
+}
 
 function Receipt({ sale, settings, cash }: Props) {
+  const { t, showAmount, showDate } = WORDS[settings.language];
+  const show = (amount: Decimal) => showAmount(amount.toFixed());
   const { lines, subtotal, added, included } = amountsOf(sale, settings.decimals);
   const rounding = new Decimal(sale.rounding);
   return (
@@ -73,7 +84,7 @@ function Receipt({ sale, settings, cash }: Props) {
       <Head {...settings} />
       <p className="facts">
         {sale.number}<br />
-        {sale.postedAt && showTime(sale.postedAt, settings.timezone)}<br />
+        {sale.postedAt && showTime(sale.postedAt, settings)}<br />
         {sale.registerName}
         {sale.customerName && <><br />{t`Customer: ${sale.customerName}`}</>}
       </p>
@@ -91,7 +102,7 @@ function Receipt({ sale, settings, cash }: Props) {
         {(!added.isZero() || !rounding.isZero()) && <><dt>{t`Subtotal`}</dt><dd>{show(subtotal)}</dd></>}
         {!added.isZero() && <><dt>{t`Tax`}</dt><dd>{show(added)}</dd></>}
         {!rounding.isZero() && <><dt>{t`Rounding`}</dt><dd>{show(rounding)}</dd></>}
-        <Total amount={sale.total} currency={settings.currency} />
+        <Total amount={sale.total} settings={settings} />
       </dl>
       <dl>
         {sale.payments.map(({ methodName, amount, reference }, index) => (
@@ -117,6 +128,7 @@ function Receipt({ sale, settings, cash }: Props) {
 
 /** What came back and what the customer got for it. */
 function ReturnReceipt({ document, settings }: { document: SalesReturn; settings: CompanySettings }) {
+  const { t, showAmount } = WORDS[settings.language];
   const { number, postedAt, saleNumber, customerName, registerName, lines, rounding, tax, total, appliedAmount, refunds } = document;
   const isSet = (amount: string) => /[1-9]/.test(amount);
   return (
@@ -126,20 +138,20 @@ function ReturnReceipt({ document, settings }: { document: SalesReturn; settings
         <strong>{t`Return`}</strong><br />
         {number}<br />
         {t`For sale ${saleNumber}`}<br />
-        {postedAt && showTime(postedAt, settings.timezone)}<br />
+        {postedAt && showTime(postedAt, settings)}<br />
         {registerName}
         {customerName && <><br />{t`Customer: ${customerName}`}</>}
       </p>
       <dl>
         {lines.map(({ saleLineId, name, qty, netAmount, taxAmount }) => (
           <div key={saleLineId} className="item">
-            <dt>{showAmount(qty)} × {name}</dt><dd>{show(new Decimal(netAmount).plus(taxAmount))}</dd>
+            <dt>{showAmount(qty)} × {name}</dt><dd>{showAmount(new Decimal(netAmount).plus(taxAmount).toFixed())}</dd>
           </div>
         ))}
       </dl>
       <dl>
         {isSet(rounding) && <><dt>{t`Rounding`}</dt><dd>{showAmount(rounding)}</dd></>}
-        <Total amount={total} currency={settings.currency} />
+        <Total amount={total} settings={settings} />
       </dl>
       <dl>
         {isSet(appliedAmount) && <><dt>{t`Taken off the invoice`}</dt><dd>{showAmount(appliedAmount)}</dd></>}

@@ -36,7 +36,7 @@ async function newShop(name: string): Promise<Person> {
   await database.db.insert(users).values({ id: userId, email, passwordHash: 'secret-hash' });
   const tenantId = randomUUID();
   await withTenant(database.db, tenantId, (tx) =>
-    provisionTenant(tx, { tenantId, userId, role: 'owner' }, { name, timezone: 'Asia/Jakarta', currency: 'IDR', decimals: 0 }));
+    provisionTenant(tx, { tenantId, userId, role: 'owner' }, { name, timezone: 'Asia/Jakarta', currency: 'IDR', decimals: 0, language: 'en' }));
   return signIn({ tenantId, userId, email });
 }
 
@@ -226,6 +226,10 @@ test('the owners are asked to download their data, and it counts only if the ema
   const again = (await act('export')).json<PlatformTenant>();
   expect(Date.parse(asked.deletableFrom ?? '') - Date.parse(again.deletableFrom ?? '')).toBe(3 * DAYS);
   expect(outbox[1]?.text).toContain(`from ${again.deletableFrom?.slice(0, 10) ?? ''}`);
+  await database.owner.query("UPDATE tenants SET language = 'id' WHERE id = $1", [shop.tenantId]);
+  await act('export');
+  expect(outbox[2]).toMatchObject({ subject: 'Unduh data Toko Maju' });
+  expect(outbox[2]?.text).toMatch(/Unduh semua data:\nhttps:[^]* selamanya mulai \d+ [A-Z][a-z]+ \d{4}, /);
 });
 
 test('a company with real records is deleted after 30 days, with its name typed', async () => {

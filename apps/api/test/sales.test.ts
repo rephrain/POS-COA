@@ -73,7 +73,7 @@ async function newCompany(): Promise<void> {
   };
   const ppn = { rate: '12', baseNumerator: 11, baseDenominator: 12 };
   await inTenant(async (tx) => {
-    await createAccountingSetup(tx, auth);
+    await createAccountingSetup(tx, auth, 'en');
     await tx.insert(periods).values({ ...owned, startsOn: '2000-01-01', endsOn: '2099-12-31' });
     await tx.insert(taxCodes).values([
       { ...owned, id: codes.plus10, name: 'plus10', rate: '10', inclusive: false },
@@ -582,8 +582,12 @@ test('the owner sets what is on receipts, and every role can read it', async () 
     });
   }
   expect((await put(empty, 3)).json()).toMatchObject({ ...empty, cashRoundingStep: '100.0000' });
+  for (const language of ['id', 'en']) {
+    expect((await put({ language }, language === 'id' ? 4 : 5)).json()).toMatchObject({ language });
+  }
+  expect((await put({ language: 'fr' }, 6)).statusCode).toBe(400);
   // Another company is not affected.
-  await put(details, 4);
+  await put(details, 6);
   await newCompany();
   expect(await get()).toMatchObject(empty);
 });

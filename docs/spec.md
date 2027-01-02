@@ -8,7 +8,7 @@ Conventions
 • Drafts may be edited. Posted documents change only through a reversal.
 Tables
 Table	Main columns beyond the conventions
-tenants	name, slug, timezone, currency, decimals, cash_rounding_step, status, go_live_date, tax_registered_from, tax_registered_until, period_lock_days (empty: months are closed by people), address, phone, tax_number (NPWP) and receipt_note (closing line), all for receipts, suspended_at, exported_at (an owner last downloaded all data)
+tenants	name, slug, timezone, currency, decimals, cash_rounding_step, status, go_live_date, tax_registered_from, tax_registered_until, period_lock_days (empty: months are closed by people), language (id or en: of emails, receipts and the names a new company starts with), address, phone, tax_number (NPWP) and receipt_note (closing line), all for receipts, suspended_at, exported_at (an owner last downloaded all data)
 users	email, password_hash, totp_secret (encrypted), is_platform_admin, status
 memberships	user_id, tenant_id, role
 sessions, user_tokens	user_id, token_hash, expires_at, revoked_at, purpose

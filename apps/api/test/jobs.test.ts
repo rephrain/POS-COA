@@ -51,7 +51,7 @@ async function newCompany(): Promise<void> {
   const owner = await add();
   auth = { tenantId, userId: owner, role: 'owner' };
   await withTenant(db, tenantId, (tx) =>
-    provisionTenant(tx, auth, { name: 'Toko', timezone: 'Asia/Jakarta', currency: 'IDR', decimals: 0 }),
+    provisionTenant(tx, auth, { name: 'Toko', timezone: 'Asia/Jakarta', currency: 'IDR', decimals: 0, language: 'en' }),
   );
   people = { owner, accountant: await add(), manager: await add(), cashier: await add() };
   for (const role of ['accountant', 'manager', 'cashier'] as const) {
@@ -300,18 +300,26 @@ test('an email has the open alerts, and goes only to people who may still see th
     text: expect.stringMatching(/mistake in the app[^]*\n- Accounts Receivable: [^\n]* 3, [^\n]*\n- Accounts Payable: [^\n]* -4, [^\n]*\n\nSee https:\/\/pos\.example\/alerts$/) as string,
   }]);
 
+  // In the language of the company.
+  await database.db.update(tenants).set({ language: 'id' }).where(eq(tenants.id, auth.tenantId));
+  await send();
+  expect(sent[1]).toMatchObject({
+    subject: 'Pembukuan tidak cocok di Toko',
+    text: expect.stringMatching(/kesalahan aplikasi[^]*\n- Piutang Usaha: di buku besar 3, [^\n]*\n- Utang Usaha: di buku besar -4, [^\n]*\n\nLihat https:\/\/pos\.example\/alerts$/) as string,
+  });
+
   // Solved before the mail went out.
   await inject('AR', -3);
   await inject('AP', -4);
   await moveDay();
   await run('reconciliation');
   await send();
-  expect(sent).toHaveLength(1);
+  expect(sent).toHaveLength(2);
   // The company of another person's alert stays closed.
   const [mail] = mails;
   await newCompany();
   if (mail) await sendAlertMail(database.db, { mailer, publicUrl: 'x' }, { ...mail, tenantId: auth.tenantId, userId: people.owner });
-  expect(sent).toHaveLength(1);
+  expect(sent).toHaveLength(2);
 });
 
 test('the app itself is no user of the company', async () => {

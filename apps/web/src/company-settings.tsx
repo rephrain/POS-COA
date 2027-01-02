@@ -2,6 +2,7 @@ import { API_PREFIX, can, companySettingsSchema } from '@pos/shared';
 import { Messages, text } from './accounting-setup.tsx';
 import { AMOUNT_PATTERN, AMOUNT_TITLE, showAmount, toAmount, trimAmount } from './amounts.ts';
 import { api } from './api.ts';
+import { LanguageSelect } from './form.tsx';
 import { t } from './language.ts';
 import { useRecords } from './records.ts';
 import { useSession } from './session.tsx';
@@ -16,6 +17,27 @@ export function CompanySettings() {
     <>
       <h1>{t`Company settings`}</h1>
       {data && <p>{t`${data.name}, ${data.currency}, time zone ${data.timezone}`}</p>}
+      {data && can(tenant.role, 'administer') && (
+        <form
+          key={`language ${data.version}`}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const body = { language: text(new FormData(event.currentTarget), 'language'), version: data.version };
+            change(async () => {
+              await api('/company-settings', companySettingsSchema, { method: 'PUT', body });
+              return t`Saved the language`;
+            });
+          }}
+        >
+          <p>
+            {t`For emails and receipts. Accounts and other names stay as they are. Everyone chooses the language of the screens on their own device.`}
+          </p>
+          <div className="row">
+            <LanguageSelect value={data.language} />
+            <button disabled={busy}>{t`Save language`}</button>
+          </div>
+        </form>
+      )}
       <h2>{t`Receipts`}</h2>
       {data && !can(tenant.role, 'administer') && (
         <p className="text">{[data.address, data.phone, data.taxNumber && t`NPWP ${data.taxNumber}`, data.receiptNote].filter(Boolean).join('\n') || t`Only the name is on receipts.`}</p>

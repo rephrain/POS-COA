@@ -69,7 +69,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 
 - [x] T40 Language and numbers
 - [x] T41 Receipts
-- [ ] T42 Emails and accounts
+- [x] T42 Emails and accounts
 - [ ] T43 Excel files
 - [ ] T44 Guide and rehearsal
 
@@ -335,8 +335,11 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T41, spec changed**: `tenants` has `address`, `phone`, `tax_number` and `receipt_note`, all empty at first. Owners set them under Company settings; every role reads them, because cashiers print.
 - **T41**: a receipt shows the company as it is now, so a reprint after a move has the new address. Nothing of it is stored with the sale.
 - **T41**: a return has a receipt once it is approved. Its lines include tax and discount, as the customer paid them. A void, a draft and a reversed return have none.
-- **T41, for T42**: a receipt follows the language of the device that prints it. Once a company has a language, decide if receipts follow that instead.
-- **T40, for T42**: emails and the names a new company starts with (accounts, Cash, Main warehouse, No tax) are still English. They are left out of the test by name, in `NOT_SHOWN` and `EMAIL`.
+- **T42, spec changed**: `tenants` has `language`, `id` or `en`. It is chosen when the company is created, first that of the device, and owners change it under Company settings.
+- **T42**: the language of the company decides its emails, its receipts and the names it starts with. The screens, and the emails for signing up and a forgotten password, follow the device.
+- **T42**: changing the language renames nothing. Companies from before T42 became Indonesian and kept every name; an owner who wants English emails and receipts chooses it once.
+- **T42**: emails are written in both languages in `apps/api/src/mail-texts.ts`. The emails to the operator about the server stay English, like the runbook.
+- **T42**: account names, and the translations that the server needs too, are in `packages/shared/src/indonesian.ts`. Posting still finds accounts by role, so names never matter to it.
 - **T40, for T43**: downloads still have English headings and decimal points, and imports read only a point as decimals.
 - **T40, for T44**: both guides still name the buttons in English.
 - **T40, open**: the accountant must check the Indonesian terms before the pilot, such as Penyelesaian PPN, Pencairan, Balik, Liabilitas and Prive.

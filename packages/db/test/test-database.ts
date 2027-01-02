@@ -64,6 +64,7 @@ export async function createTenant(db: Database): Promise<{ tenantId: string; us
     timezone: 'Asia/Jakarta',
     currency: 'IDR',
     decimals: 0,
+    language: 'en',
   });
   await db.insert(users).values({ id: userId, email: `${userId}@example.com`, passwordHash: 'x' });
   await db.insert(memberships).values({ tenantId, userId, createdBy: userId, role: 'owner' });

@@ -74,7 +74,7 @@ test('the owner chooses when months close, or that they never do', async () => {
     const last = sent.at(-1) as { periodLockDays: number | null } | undefined;
     if (last) periodLockDays = last.periodLockDays;
     return { name: 'Shop', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: '0.0000', periodLockDays,
-      address: null, phone: null, taxNumber: null, receiptNote: null, version: 1 + sent.length };
+      language: 'en', address: null, phone: null, taxNumber: null, receiptNote: null, version: 1 + sent.length };
   };
   open('/company-settings');
   await screen.findByText('Months stay open until someone closes them.');

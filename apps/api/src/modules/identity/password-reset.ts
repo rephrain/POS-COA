@@ -1,8 +1,9 @@
 import { users } from '@pos/db/platform';
-import { API_PREFIX, requestPasswordResetSchema, resetPasswordSchema } from '@pos/shared';
+import { API_PREFIX, requestPasswordResetSchema, resetPasswordSchema, type Language } from '@pos/shared';
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { passwordResetMail } from '../../mail-texts.ts';
 import { hashPassword } from './password.ts';
 import { RateLimiter, visitor } from './rate-limit.ts';
 import type { IdentityOptions } from './routes.ts';
@@ -19,7 +20,7 @@ export function registerPasswordReset(
   const perAddress = new RateLimiter(30, WINDOW);
   const perAccount = new RateLimiter(5, WINDOW);
 
-  async function sendLink(email: string) {
+  async function sendLink(email: string, language: Language) {
     const token = await db.transaction(async (tx) => {
       const [user] = await tx
         .select({ id: users.id })
@@ -29,26 +30,18 @@ export function registerPasswordReset(
       return user && (await issueToken(tx, user.id, { purpose: 'password_reset' })).token;
     });
     if (!token) return;
-    await mailer.send({
-      to: email,
-      subject: 'Reset your password',
-      text: [
-        'Someone asked to reset the password of your POS account.',
-        `To choose a new password, open this link within 1 hour:\n${publicUrl}/reset-password#${token}`,
-        'If this was not you, ignore this email. Your password has not changed.',
-      ].join('\n\n'),
-    });
+    await mailer.send({ to: email, ...passwordResetMail(language, `${publicUrl}/reset-password#${token}`) });
   }
 
   app.post(
     `${API_PREFIX}/password-reset`,
     { config: { access: 'public' }, schema: { body: requestPasswordResetSchema } },
     (request, reply) => {
-      const { email } = request.body;
+      const { email, language } = request.body;
       perAddress.hit(visitor(request));
       perAccount.hit(`${visitor(request)} ${email}`);
       // Not awaited: neither the answer nor its timing may reveal whether the account exists.
-      sendLink(email).catch((error: unknown) => {
+      sendLink(email, language).catch((error: unknown) => {
         request.log.error(error, 'Password reset email failed');
       });
       return reply.status(204).send();

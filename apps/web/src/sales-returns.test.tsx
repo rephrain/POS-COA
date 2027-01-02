@@ -51,7 +51,7 @@ function openWith(role: Role, path: string) {
     if (route === '/company-settings') {
       return Promise.resolve(Response.json({
         name: 'Shop', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: '0', periodLockDays: null,
-        address: 'Jl. Merdeka 1', phone: null, taxNumber: null, receiptNote: null, version: 1,
+        language: 'en', address: 'Jl. Merdeka 1', phone: null, taxNumber: null, receiptNote: null, version: 1,
       }));
     }
     return Promise.resolve(Response.json({ items: route.startsWith('/shifts') ? shifts : returns, nextCursor: null }));

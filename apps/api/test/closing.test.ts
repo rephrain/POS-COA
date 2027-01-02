@@ -74,7 +74,7 @@ async function newCompany(): Promise<void> {
   year = Number(today.slice(0, 4)) - 1;
   const till = randomUUID();
   await inTenant(async (tx) => {
-    await createAccountingSetup(tx, auth);
+    await createAccountingSetup(tx, auth, 'en');
     // Months, as in the app, of the last three years and this one.
     await tx.execute(sql`
       INSERT INTO periods (tenant_id, created_by, starts_on, ends_on)

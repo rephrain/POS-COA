@@ -32,6 +32,7 @@ const company = {
   decimals: tenants.decimals,
   cashRoundingStep: tenants.cashRoundingStep,
   periodLockDays: tenants.periodLockDays,
+  language: tenants.language,
   address: tenants.address,
   phone: tenants.phone,
   taxNumber: tenants.taxNumber,

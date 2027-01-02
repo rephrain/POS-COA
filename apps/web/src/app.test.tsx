@@ -125,7 +125,7 @@ test('asks for a password reset without saying whether the account exists', asyn
   type('Email', 'a@example.com');
   await click('Send link');
   expect(await screen.findByText(/If a@example.com has an account/)).toBeTruthy();
-  expect(fetch.mock.lastCall?.[1].body).toBe('{"email":"a@example.com"}');
+  expect(fetch.mock.lastCall?.[1].body).toBe('{"email":"a@example.com","language":"en"}');
 });
 
 test('sets a new password with the token from the link', async () => {
@@ -373,10 +373,13 @@ test('creates a company from the link in the email', async () => {
   type('Currency', 'USD');
   expect(decimals()).toBe('2');
   type('Currency', 'IDR');
+  // First that of the device.
+  expect(screen.getByLabelText<HTMLSelectElement>('Language').value).toBe('en');
+  type('Language', 'id');
   type('New password', 'a new long password');
   await click('Create company');
   expect(await screen.findByRole('heading', { name: 'Toko Maju is ready' })).toBeTruthy();
-  const company = { name: 'Toko Maju', timezone: 'Asia/Jakarta', currency: 'IDR', decimals: 0 };
+  const company = { name: 'Toko Maju', timezone: 'Asia/Jakarta', currency: 'IDR', decimals: 0, language: 'id' };
   const body = { token: 'abc', password: 'a new long password', company };
   expect(fetch.mock.lastCall?.[1].body).toBe(JSON.stringify(body));
 });
@@ -1445,7 +1448,7 @@ test('the owner sets the cash rounding, and others only read it', async () => {
   const settings = (cashRoundingStep: string, version: number) =>
     Response.json({
       name: 'Shop A', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep, periodLockDays: null,
-      address: null, phone: null, taxNumber: null, receiptNote: null, version,
+      language: 'en', address: null, phone: null, taxNumber: null, receiptNote: null, version,
     });
   const fetch = open(
     '/company-settings',
@@ -1463,11 +1466,25 @@ test('the owner sets the cash rounding, and others only read it', async () => {
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 });
 
+test('the owner chooses the language of emails and receipts', async () => {
+  const settings = (language: string, version: number) =>
+    Response.json({
+      name: 'Shop A', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: '0', periodLockDays: null,
+      language, address: null, phone: null, taxNumber: null, receiptNote: null, version,
+    });
+  const fetch = open('/company-settings', Response.json(ready), settings('id', 1), settings('en', 2), settings('en', 2));
+  expect((await screen.findByLabelText<HTMLSelectElement>('Language')).value).toBe('id');
+  type('Language', 'en');
+  await click('Save language');
+  expect(await screen.findByText('Saved the language')).toBeTruthy();
+  expect(requests(fetch).map(({ body }) => body)).toEqual([{ language: 'en', version: 1 }]);
+});
+
 test('the owner sets what is on receipts', async () => {
   const settings = (version: number, change: object = {}) =>
     Response.json({
       name: 'Shop A', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: '0', periodLockDays: null,
-      address: null, phone: '022-123', taxNumber: null, receiptNote: null, version, ...change,
+      language: 'en', address: null, phone: '022-123', taxNumber: null, receiptNote: null, version, ...change,
     });
   const fetch = open('/company-settings', Response.json(ready), settings(1), settings(2), settings(2));
   await screen.findByLabelText('Address');

@@ -29,7 +29,7 @@ type Visit = (node: ts.Node, file: string) => void;
 /** Shows every part of the source to `visit`, without the tests. */
 function read(folder: keyof typeof SOURCES, visit: Visit): void {
   for (const file of readdirSync(SOURCES[folder], { recursive: true, encoding: 'utf8' })) {
-    if (!/(?<!\.test|\.setup)\.tsx?$/.test(file)) continue;
+    if (!/(?<!\.test|\.setup)\.tsx?$/.test(file) || file.endsWith('indonesian.ts')) continue;
     const source = ts.createSourceFile(file, readFileSync(`${SOURCES[folder]}/${file}`, 'utf8'), ts.ScriptTarget.Latest, true);
     const walk = (node: ts.Node) => {
       visit(node, file);
@@ -59,7 +59,7 @@ test('every text on the screens has an Indonesian translation', () => {
     const joined = ts.isTemplateExpression(node) && !ts.isTaggedTemplateExpression(node.parent)
       ? / [a-z]{2,} /.test(textOf(node) ?? '')
       : ts.isStringLiteral(node) && !ts.isImportDeclaration(node.parent) && /^([ ,(]+[a-z]{2}|[A-Z][a-z]+ |(Dea|A)ctivate)/.test(node.text);
-    if (joined && file !== 'indonesian.ts' && !NO_TEXT.includes(textOf(node) ?? '')) unmarked.push(`${file}: ${textOf(node) ?? ''}`);
+    if (joined && !NO_TEXT.includes(textOf(node) ?? '')) unmarked.push(`${file}: ${textOf(node) ?? ''}`);
     const label = ts.isJsxAttribute(node) && /^(aria-label|title|placeholder|label|alt)$/.test(node.name.getText());
     if (label && node.initializer && ts.isStringLiteral(node.initializer) && /[a-z]{2}/i.test(node.initializer.text)) unmarked.push(`${file}: ${node.initializer.text}`);
   });
@@ -71,17 +71,15 @@ test('every text on the screens has an Indonesian translation', () => {
 });
 
 /**
- * Texts for the people who run the app, names that new companies start with (T42), and the
- * statements as files (T43), which the screens put together themselves.
+ * Texts for the people who run the app, emails and first names of a company, which have both
+ * languages at their place, and the statements as files (T43), which the screens put together themselves.
  */
-const NOT_SHOWN = /^(main|worker|platform-admin|jobs\/(start|monitoring))\.ts$|template\.ts$|tenancy\/monitoring\.ts$|reporting\/table\.ts$/;
+const NOT_SHOWN = /^(main|worker|platform-admin|mail-texts|jobs\/(start|monitoring))\.ts$|template\.ts$|tenancy\/monitoring\.ts$|reporting\/table\.ts$/;
 /** Put together from parts, so these are tried below as they are in the end. */
 const COMPOSED = [
   '{0}: {1} {2}, but {3} {4}.', 'Trial balance', 'Journal entries',
   'Nothing was imported, because {0} errors', '{0} rows have',
 ];
-/** Emails (T42). */
-const EMAIL = /^(Someone asked|If (this|you) |To (choose|accept|create)\b|You are invited|Join \{0\}|Create your company|Reset your password|Download the data|Please download|Sign in and choose|The company is suspended\. It|\{0\} at \{1\}|See \{0\}|Items are low|The nightly check|Work that the app|These items are|The books do not agree$|Nightly work did not finish$)/;
 
 test('every message of the server has an Indonesian translation', async () => {
   const { serverText } = await indonesian();
@@ -96,7 +94,7 @@ test('every message of the server has an Indonesian translation', async () => {
   let count = 0;
   const check: Visit = (node, file) => {
     const text = textOf(node);
-    if (text === null || NOT_SHOWN.test(file) || EMAIL.test(text) || COMPOSED.includes(text)) return;
+    if (text === null || NOT_SHOWN.test(file) || COMPOSED.includes(text)) return;
     if (!/^(\{0\}|[A-Z])[^]*[a-z]{2} [^]*[a-z(]/.test(text) || /^(SELECT|INSERT|WITH|SET) |\{API_PREFIX\}/.test(text)) return;
     for (let parent = node.parent; !ts.isSourceFile(parent); parent = parent.parent) {
       // Errors that only a mistake in the app can cause, which people see as "Something went wrong".

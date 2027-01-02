@@ -52,7 +52,7 @@ async function ok<T>(sent: ReturnType<typeof send>): Promise<T> {
 async function newCompany(): Promise<void> {
   auth = { ...(await createTenant(database.db)), role: 'owner' };
   await withTenant(database.db, auth.tenantId, async (tx) => {
-    await createAccountingSetup(tx, auth);
+    await createAccountingSetup(tx, auth, 'en');
     await tx.insert(periods).values({
       tenantId: auth.tenantId, createdBy: auth.userId, startsOn: '2000-01-01', endsOn: '2099-12-31',
     });

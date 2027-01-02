@@ -36,7 +36,7 @@ async function newCompany(): Promise<void> {
   auth = { ...(await createTenant(database.db)), role: 'owner' };
   const owned = { tenantId: auth.tenantId, createdBy: auth.userId };
   await withTenant(database.db, auth.tenantId, async (tx) => {
-    await createAccountingSetup(tx, auth);
+    await createAccountingSetup(tx, auth, 'en');
     await tx.insert(periods).values({ ...owned, startsOn: '2027-01-01', endsOn: '2027-12-31' });
   });
   const roles = await query<{ role: string; id: string }>('SELECT role, account_id AS id FROM account_roles');

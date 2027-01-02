@@ -91,7 +91,7 @@ async function person(): Promise<{ id: string; signIn: () => Promise<Person> }> 
 async function open(index: number): Promise<Company> {
   const [tenantId, boss] = [randomUUID(), await person()];
   await withTenant(db, tenantId, (tx) => provisionTenant(tx, { tenantId, userId: boss.id, role: 'owner' }, {
-    name: `Toko ${index}`, timezone: 'Asia/Jakarta', currency: 'IDR', decimals: 0,
+    name: `Toko ${index}`, timezone: 'Asia/Jakarta', currency: 'IDR', decimals: 0, language: 'en',
   }));
   const owner = await boss.signIn();
   const post = <T>(path: string, body?: object, method: 'POST' | 'PUT' = 'POST') => call<T>(owner, 'setup', method, path, body);

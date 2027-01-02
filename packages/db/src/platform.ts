@@ -36,6 +36,7 @@ export const tenants = pgTable('tenants', {
   taxRegisteredFrom: date('tax_registered_from'),
   taxRegisteredUntil: date('tax_registered_until'),
   periodLockDays: integer('period_lock_days'),
+  language: text({ enum: ['id', 'en'] }).notNull().default('id'),
   address: text(),
   phone: text(),
   taxNumber: text('tax_number'),

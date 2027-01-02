@@ -80,7 +80,7 @@ async function newCompany(): Promise<void> {
   ];
   shift = randomUUID();
   await inTenant(async (tx) => {
-    await createAccountingSetup(tx, auth);
+    await createAccountingSetup(tx, auth, 'en');
     await tx.insert(periods).values({ ...owned, startsOn: '2000-01-01', endsOn: '2099-12-31' });
     await tx.insert(taxCodes).values([
       { ...owned, id: plus10, name: 'plus10', rate: '10', inclusive: false },

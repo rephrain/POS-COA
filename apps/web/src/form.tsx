@@ -1,3 +1,4 @@
+import type { Language } from '@pos/shared';
 import { useState, type ReactNode } from 'react';
 import { ApiRequestError } from './api.ts';
 import { language, serverText, switchLanguage, t } from './language.ts';
@@ -22,10 +23,21 @@ export function useAction() {
   return { busy, error, run };
 }
 
+const LANGUAGES: Record<Language, string> = { id: 'Bahasa Indonesia', en: 'English' };
+/** The language of a company, which is not that of the device. */
+export const LanguageSelect = ({ value }: { value: Language }) => (
+  <label>
+    {t`Language`}
+    <select name="language" defaultValue={value}>
+      {Object.entries(LANGUAGES).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+    </select>
+  </label>
+);
+
 /** Offers the other language, by its own name so that everyone can find it. */
 export function LanguageSwitch() {
-  const [code, name] = language === 'id' ? ['en', 'English'] : ['id', 'Bahasa Indonesia'];
-  return <button type="button" className="plain" lang={code} onClick={switchLanguage}>{name}</button>;
+  const other = language === 'id' ? 'en' : 'id';
+  return <button type="button" className="plain" lang={other} onClick={switchLanguage}>{LANGUAGES[other]}</button>;
 }
 
 export function Page({ title, error, children }: { title: string; error: string | null; children: ReactNode }) {

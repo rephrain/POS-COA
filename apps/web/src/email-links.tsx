@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { z } from 'zod';
 import { api, ApiRequestError } from './api.ts';
-import { Page, useAction } from './form.tsx';
-import { locale, t } from './language.ts';
+import { LanguageSelect, Page, useAction } from './form.tsx';
+import { language, locale, t } from './language.ts';
 
 // Pages opened from an email. The token is in the URL fragment, which browsers never send.
 const useLinkToken = () => useLocation().hash.slice(1);
@@ -31,7 +31,7 @@ function RequestLink(props: { title: string; path: string; intro?: string; sent:
           event.preventDefault();
           const email = z.string().parse(new FormData(event.currentTarget).get('email'));
           void run(async () => {
-            await api(path, noContent, { method: 'POST', body: { email } });
+            await api(path, noContent, { method: 'POST', body: { email, language } });
             setSentTo(email);
           });
         }}
@@ -233,7 +233,7 @@ export function CreateCompany() {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
           const name = z.string().parse(form.get('name'));
-          const company = { name, timezone: form.get('timezone'), currency, decimals };
+          const company = { name, timezone: form.get('timezone'), currency, decimals, language: form.get('language') };
           const password = form.get('password') ?? undefined;
           void run(async () => {
             const body = { token, password, company };
@@ -246,6 +246,8 @@ export function CreateCompany() {
           {t`Company name`}
           <input name="name" autoComplete="organization" maxLength={100} required autoFocus />
         </label>
+        <LanguageSelect value={language} />
+        <small>{t`For emails, receipts and the names of the first accounts. Everyone chooses the language of the screens on their own device.`}</small>
         <label>
           {t`Time zone`}
           <select name="timezone" defaultValue={HERE}>

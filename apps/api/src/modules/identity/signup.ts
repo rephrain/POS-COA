@@ -6,11 +6,13 @@ import {
   lookUpSignupSchema,
   requestSignupSchema,
   signupDetailsSchema,
+  type Language,
 } from '@pos/shared';
 import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { AppError } from '../../errors.ts';
+import { signupMail } from '../../mail-texts.ts';
 import { provisionTenant } from '../tenancy/provision.ts';
 import { activateUser } from './password.ts';
 import { RateLimiter, visitor } from './rate-limit.ts';
@@ -31,7 +33,7 @@ export function registerSignup(
   const perAddress = new RateLimiter(30, WINDOW);
   const perAccount = new RateLimiter(5, WINDOW);
 
-  async function sendLink(email: string) {
+  async function sendLink(email: string, language: Language) {
     const token = await db.transaction(async (tx) => {
       await tx.insert(users).values({ email, status: 'invited' }).onConflictDoNothing();
       const [user] = await tx.select().from(users).where(eq(users.email, email)).for('update');
@@ -39,25 +41,18 @@ export function registerSignup(
       return (await issueToken(tx, user.id, { purpose: 'signup' })).token;
     });
     if (!token) return;
-    await mailer.send({
-      to: email,
-      subject: 'Create your company on POS',
-      text: [
-        `To create your company, open this link within 1 day:\n${publicUrl}/create-company#${token}`,
-        'If you did not ask for this, ignore this email. Nothing has been created.',
-      ].join('\n\n'),
-    });
+    await mailer.send({ to: email, ...signupMail(language, `${publicUrl}/create-company#${token}`) });
   }
 
   app.post(
     `${API_PREFIX}/signup`,
     { config: { access: 'public' }, schema: { body: requestSignupSchema } },
     (request, reply) => {
-      const { email } = request.body;
+      const { email, language } = request.body;
       perAddress.hit(visitor(request));
       perAccount.hit(`${visitor(request)} ${email}`);
       // Not awaited: neither the answer nor its timing may reveal whether the account exists.
-      sendLink(email).catch((error: unknown) => {
+      sendLink(email, language).catch((error: unknown) => {
         request.log.error(error, 'Signup email failed');
       });
       return reply.status(204).send();

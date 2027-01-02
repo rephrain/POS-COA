@@ -72,6 +72,8 @@ test('0011 and 0013 give existing companies what signup now creates', async () =
     expect(places.rows).toEqual([
       { warehouse: 'Main warehouse', register: 'Register 1', tenant_id: set },
     ]);
+    // 0033 makes them Indonesian for emails and receipts; the names above stayed as they were.
+    expect((await client.query('SELECT DISTINCT language FROM tenants')).rows).toEqual([{ language: 'id' }]);
     // A company without accounts stays without.
     await client.query("SELECT set_config('app.tenant_id', $1, false)", [unset]);
     expect((await client.query('SELECT FROM accounts')).rowCount).toBe(0);

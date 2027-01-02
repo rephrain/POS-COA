@@ -31,9 +31,9 @@ afterAll(() => database.close());
 const send = (path: string, body: object) =>
   app.inject({ method: 'POST', url: `/api/v1${path}`, body });
 const newEmail = () => `${randomUUID()}@example.com`;
-async function signupToken(email: string): Promise<string> {
+async function signupToken(email: string, language?: 'id' | 'en'): Promise<string> {
   const sent = outbox.length;
-  expect((await send('/signup', { email })).statusCode).toBe(204);
+  expect((await send('/signup', { email, language })).statusCode).toBe(204);
   await vi.waitFor(() => { expect(outbox.length).toBe(sent + 1); });
   const token = outbox.at(-1)?.text.split('https://pos.example/create-company#')[1]?.split('\n')[0];
   if (!token) throw new Error('No signup link was sent');
@@ -98,6 +98,41 @@ test('signing up creates a complete company in one step', async () => {
   // Owners must set up two-factor before they see the company.
   const session = sessionSchema.parse((await login(email, NEW_PASSWORD)).json());
   expect(session).toMatchObject({ status: 'totp_setup_required', email });
+});
+
+test('a company starts with names and emails in the language that was chosen, Indonesian unless told', async () => {
+  const names = async (email: string) => {
+    const { rows } = await database.owner.query<{ id: string; language: string }>(
+      `SELECT t.id, t.language FROM users u JOIN memberships m ON m.user_id = u.id JOIN tenants t ON t.id = m.tenant_id
+       WHERE u.email = $1`,
+      [email],
+    );
+    const { id = '', language } = rows[0] ?? {};
+    const found = await withTenant(database.db, id, (tx) => tx.execute<{ name: string }>(`
+      SELECT name FROM accounts UNION ALL SELECT name FROM payment_methods UNION ALL SELECT name FROM tax_codes
+      UNION ALL SELECT name FROM warehouses UNION ALL SELECT name FROM registers`));
+    return { language, names: found.rows.map(({ name }) => name) };
+  };
+  const indonesian = newEmail();
+  await complete(await signupToken(indonesian));
+  expect(outbox.at(-1)).toMatchObject({ subject: 'Buat perusahaan Anda di POS' });
+  const first = await names(indonesian);
+  expect(first.language).toBe('id');
+  expect(first.names).toEqual(expect.arrayContaining([
+    'Kas', 'Persediaan Barang Dagang', 'PPN Keluaran', 'Beban Penyusutan', 'Tunai', 'Transfer bank', 'Tanpa pajak', 'Gudang utama', 'Kasir 1',
+  ]));
+
+  const english = newEmail();
+  await complete(await signupToken(english, 'en'), { language: 'en' });
+  expect(outbox.at(-1)).toMatchObject({ subject: 'Create your company on POS' });
+  const second = await names(english);
+  expect(second.language).toBe('en');
+  expect(second.names).toEqual(expect.arrayContaining([
+    'Cash on Hand', 'Inventory', 'Output Tax', 'Depreciation', 'Cash', 'Bank transfer', 'No tax', 'Main warehouse', 'Register 1',
+  ]));
+  // No name was forgotten. Only a bank is a bank in both.
+  expect(first.names.filter((name) => second.names.includes(name))).toEqual(['Bank']);
+  expect((await complete(await signupToken(newEmail()), { language: 'fr' })).statusCode).toBe(400);
 });
 
 test('the new company can post at once, in the current month of its own time zone', async () => {
