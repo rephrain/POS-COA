@@ -18,6 +18,7 @@ import { noteText, rich, t } from './language.ts';
 import { PrintReturn } from './receipt.tsx';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
+import { DocumentState, Empty, More } from './ui.tsx';
 
 const returnList = listResponseSchema(salesReturnSchema);
 const shiftList = listResponseSchema(shiftSchema);
@@ -244,63 +245,68 @@ export function SalesReturns() {
         </>
       )}
       <Messages notice={notice} error={error} />
-      {data?.items.length === 0 && <p>{t`There are no sales returns yet.`}</p>}
-      <ul className="records" aria-busy={!data}>
+      {data?.items.length === 0 && <Empty>{t`There are no sales returns yet.`}</Empty>}
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map((document) => {
           const { id, number, status, docDate, saleNumber, registerName, shiftOpen, note } = document;
           const name = number ?? t`draft for ${saleNumber}`;
           return (
             <li key={id}>
               <span className="grow">
-                <strong>{number ?? t`Draft`}</strong> {[t`of ${saleNumber}`, noteText(note)].filter(Boolean).join(', ')}
+                {number && <strong>{number}</strong>} {[t`of ${saleNumber}`, noteText(note)].filter(Boolean).join(', ')}
               </span>
-              <small>{showDate(docDate)}, {registerName}{status === 'reversed' && t`, reversed`}</small>
+              <small>{showDate(docDate)}, {registerName}</small>
+              <DocumentState status={status} />
               <strong>{showAmount(document.total)}</strong>
-              {canDraft && status === 'draft' && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={t`Edit ${name}`}
-                  onClick={() => { setDraft(document); }}
-                >
-                  {t`Edit`}
-                </button>
-              )}
-              {canApprove && status === 'draft' && shiftOpen && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={t`Approve ${name}`}
-                  onClick={() => {
-                    const question = t`Approve this return of ${saleNumber}, ${refundText(document)}?`;
-                    if (window.confirm(question)) act(document, 'post');
-                  }}
-                >
-                  {t`Approve`}
-                </button>
-              )}
-              {status === 'posted' && !document.reversesId && (
-                <button
-                  type="button"
-                  aria-expanded={opened === id}
-                  aria-label={t`Receipt of ${name}`}
-                  onClick={() => { setOpened(opened === id ? null : id); }}
-                >
-                  {opened === id ? t`Close` : t`Receipt`}
-                </button>
-              )}
-              {canApprove && status === 'posted' && !document.reversesId && shiftOpen && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={t`Reverse ${name}`}
-                  onClick={() => { if (confirmReversal()) act(document, 'reverse'); }}
-                >
-                  {t`Reverse`}
-                </button>
-              )}
+              <span className="actions">
+                {canDraft && status === 'draft' && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={t`Edit ${name}`}
+                    onClick={() => { setDraft(document); }}
+                  >
+                    {t`Edit`}
+                  </button>
+                )}
+                {canApprove && status === 'draft' && shiftOpen && (
+                  <button
+                    type="button"
+                    className="next"
+                    disabled={busy}
+                    aria-label={t`Approve ${name}`}
+                    onClick={() => {
+                      const question = t`Approve this return of ${saleNumber}, ${refundText(document)}?`;
+                      if (window.confirm(question)) act(document, 'post');
+                    }}
+                  >
+                    {t`Approve`}
+                  </button>
+                )}
+                {status === 'posted' && !document.reversesId && (
+                  <button
+                    type="button"
+                    aria-expanded={opened === id}
+                    aria-label={t`Receipt of ${name}`}
+                    onClick={() => { setOpened(opened === id ? null : id); }}
+                  >
+                    {opened === id ? t`Close` : t`Receipt`}
+                  </button>
+                )}
+                {canApprove && status === 'posted' && !document.reversesId && shiftOpen && (
+                  <button
+                    type="button"
+                    className="undo"
+                    disabled={busy}
+                    aria-label={t`Reverse ${name}`}
+                    onClick={() => { if (confirmReversal()) act(document, 'reverse'); }}
+                  >
+                    {t`Reverse`}
+                  </button>
+                )}
+              </span>
               {status === 'draft' && !shiftOpen && (
-                <small>{t`Its shift is closed. Edit it to choose an open one`}</small>
+                <small className="about">{t`Its shift is closed. Edit it to choose an open one`}</small>
               )}
               {document.lines.length > 0 && (
                 <div className="opened">
@@ -319,11 +325,7 @@ export function SalesReturns() {
           );
         })}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          {t`Show more`}
-        </button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }

@@ -1,0 +1,107 @@
+/* The look of the whole product: fonts, colors, sizes. The public page and the app both start here. */
+@font-face {
+  font-family: 'Hedvig Letters Serif';
+  font-display: swap;
+  src: url('./fonts/hedvig-letters-serif-400-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C4;
+}
+@font-face {
+  font-family: 'Hedvig Letters Serif';
+  font-display: swap;
+  src: url('./fonts/hedvig-letters-serif-400-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Host Grotesk';
+  font-weight: 300 800;
+  font-display: swap;
+  src: url('./fonts/host-grotesk-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C4;
+}
+@font-face {
+  font-family: 'Host Grotesk';
+  font-weight: 300 800;
+  font-display: swap;
+  src: url('./fonts/host-grotesk-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Spline Sans Mono';
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('./fonts/spline-sans-mono-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C4;
+}
+@font-face {
+  font-family: 'Spline Sans Mono';
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('./fonts/spline-sans-mono-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces, from the back to the front. */
+  --ground: light-dark(#f5f0e6, #0b1428);
+  --panel: light-dark(#fffdf8, #131f39);
+  --sunk: light-dark(#f0eadd, #0f1930);
+  --raised: light-dark(#fffdf8, #1b2947);
+
+  /* Ink. --slate is the quietest that is still easy to read. */
+  --ink: light-dark(#0c1730, #f3eee3);
+  --slate: light-dark(#515d76, #aab6cd);
+
+  /* --line only separates. --edge is the border of a control, so it has more contrast. */
+  --line: light-dark(#ddd6c7, #273655);
+  --edge: light-dark(#8a8f9c, #687899);
+
+  /* What can be done, and what is chosen. */
+  --action: light-dark(#0c1730, #f3eee3);
+  --action-hover: light-dark(#22335a, #ffffff);
+  --on-action: light-dark(#f5f0e6, #0c1730);
+  --accent: light-dark(#2f4fc0, #9db3f0);
+  --accent-soft: light-dark(#e6eaf6, #1e2f58);
+
+  /* What is going on. Always with a word or a shape, never the color alone. */
+  --good: light-dark(#1f6547, #85cfa7);
+  --good-soft: light-dark(#e1eee2, #15352f);
+  --warn: light-dark(#80530a, #e8be6e);
+  --warn-soft: light-dark(#f7ebce, #3a2f1b);
+  --error: light-dark(#a5301d, #ffa394);
+  --error-soft: light-dark(#f9e4dd, #46221f);
+
+  /* The side with the menu, and the field with the total at the till. Dark in both themes. */
+  --night: light-dark(#0c1730, #070e1d);
+  --night-raised: light-dark(#1d2c4f, #17233f);
+  --night-line: light-dark(#2b3a58, #1d2a47);
+  --on-night: #f3eee3;
+  --on-night-quiet: #aab6cd;
+
+  --sans: 'Host Grotesk', system-ui, sans-serif;
+  --serif: 'Hedvig Letters Serif', Georgia, serif;
+  --mono: 'Spline Sans Mono', ui-monospace, Menlo, monospace;
+
+  /* Sizes of text, each about 1.15 times the one before. */
+  --small: 0.8125rem;
+  --text: 0.9375rem;
+  --large: 1.0625rem;
+  --title: 1.25rem;
+  --page: 1.75rem;
+
+  --radius: 3px;
+  --shadow: 0 1px 2px rgb(12 23 48 / 0.05);
+  --shadow-high: 0 12px 32px -8px rgb(7 14 29 / 0.35), 0 2px 6px rgb(7 14 29 / 0.15);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --control: 2.5rem;
+  --bar: 3.25rem;
+  --menu: 15.5rem;
+}
+/* Fingers need more room than a mouse. */
+@media (pointer: coarse) {
+  :root {
+    --control: 2.75rem;
+  }
+}

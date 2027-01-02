@@ -19,6 +19,7 @@ import { api } from './api.ts';
 import { useAction } from './form.tsx';
 import { noteText, rich, t } from './language.ts';
 import { loadAll, loadFirst, useRecords } from './records.ts';
+import { DocumentState, Empty, More, Status } from './ui.tsx';
 
 const settlementList = listResponseSchema(taxSettlementSchema);
 const closeList = listResponseSchema(yearCloseSchema);
@@ -30,7 +31,6 @@ const PAGE = 50;
 const isSet = (amount: string) => /[1-9]/.test(amount);
 const isStanding = ({ status, reversesId }: { status: string; reversesId: string | null }) =>
   status === 'posted' && !reversesId;
-const stateOf = ({ status }: { status: string }) => (status === 'reversed' ? t`, reversed` : '');
 
 /**
  * Sends something with a key that stays the same when the same thing is sent again after a lost
@@ -164,33 +164,35 @@ export function TaxSettlements() {
         />
       )}
       <Messages notice={notice} error={error} />
-      {data?.items.length === 0 && <p>{t`No tax was settled yet.`}</p>}
-      <ul className="records" aria-busy={!data}>
+      {data?.items.length === 0 && <Empty>{t`No tax was settled yet.`}</Empty>}
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map((tax) => {
           const { id, number, fromDate, toDate, output, input, due, paid, note, isOpening } = tax;
           const left = new Decimal(due).minus(paid);
           return (
             <li key={id}>
               <span className="grow"><strong>{number}</strong> {isOpening ? t`Opening tax` : ''} {noteText(note)}</span>
-              <small>{fromDate === toDate ? '' : `${showDate(fromDate)} – `}{showDate(toDate)}{stateOf(tax)}</small>
-              <span>{t`Output ${showAmount(output)}, input ${showAmount(input)}, to pay ${showAmount(due)}`}</span>
-              {isStanding(tax) && isSet(due) && (left.isZero() ? <strong>{t`Paid`}</strong> : (
-                <Link to={`/money-entries?pay-tax=${id}`} aria-label={t`Pay ${number ?? ''}`}>
-                  {t`Pay ${showAmount(left.toFixed())}`}
-                </Link>
-              ))}
-              {isStanding(tax) && (
-                <button type="button" disabled={busy} aria-label={t`Reverse ${number ?? ''}`} onClick={() => { reverse(tax); }}>
-                  {t`Reverse`}
-                </button>
-              )}
+              <small>{fromDate === toDate ? '' : `${showDate(fromDate)} – `}{showDate(toDate)}</small>
+              {tax.status === 'reversed' && <DocumentState status="reversed" />}
+              {isStanding(tax) && isSet(due) && left.isZero() && <Status tone="good">{t`Paid`}</Status>}
+              <span className="amount">{t`Output ${showAmount(output)}, input ${showAmount(input)}, to pay ${showAmount(due)}`}</span>
+              <span className="actions">
+                {isStanding(tax) && isSet(due) && !left.isZero() && (
+                  <Link to={`/money-entries?pay-tax=${id}`} aria-label={t`Pay ${number ?? ''}`}>
+                    {t`Pay ${showAmount(left.toFixed())}`}
+                  </Link>
+                )}
+                {isStanding(tax) && (
+                  <button type="button" className="undo" disabled={busy} aria-label={t`Reverse ${number ?? ''}`} onClick={() => { reverse(tax); }}>
+                    {t`Reverse`}
+                  </button>
+                )}
+              </span>
             </li>
           );
         })}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>{t`Show more`}</button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }
@@ -237,35 +239,39 @@ export function YearEnd() {
         </form>
       )}
       <Messages notice={notice} error={error} />
-      <ul className="records" aria-busy={!closes}>
+      <ul className="records docs" aria-busy={!closes}>
         {closes?.map((close) => {
           const { id, number, year, netProfit, drawings, note } = close;
           return (
             <li key={id}>
-              <span className="grow"><strong>{year}</strong> {number} {noteText(note)}{stateOf(close)}</span>
-              <span>
+              <span className="grow"><strong>{year}</strong> {number} {noteText(note)}</span>
+              {close.status === 'reversed' && <DocumentState status="reversed" />}
+              <span className="amount">
                 {netProfit.startsWith('-') ? t`Loss ${showAmount(netProfit.slice(1))}` : t`Profit ${showAmount(netProfit)}`}
                 {isSet(drawings) && t`, taken out ${showAmount(drawings)}`}
               </span>
-              {id === last?.id && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={t`Reverse the close of ${year}`}
-                  onClick={() => {
-                    const reason = window.prompt(t`Why reverse the close of ${year}? Its months stay closed until you reopen them.`)?.trim();
-                    if (!reason) return;
-                    change(async () => {
-                      await sendOnce({ id, reason }, (idempotencyKey) =>
-                        api(`/year-closes/${id}/reverse`, yearCloseSchema, { method: 'POST', body: { reason }, idempotencyKey }),
-                      );
-                      return t`Reversed the close of ${year}`;
-                    });
-                  }}
-                >
-                  {t`Reverse`}
-                </button>
-              )}
+              <span className="actions">
+                {id === last?.id && (
+                  <button
+                    type="button"
+                    className="undo"
+                    disabled={busy}
+                    aria-label={t`Reverse the close of ${year}`}
+                    onClick={() => {
+                      const reason = window.prompt(t`Why reverse the close of ${year}? Its months stay closed until you reopen them.`)?.trim();
+                      if (!reason) return;
+                      change(async () => {
+                        await sendOnce({ id, reason }, (idempotencyKey) =>
+                          api(`/year-closes/${id}/reverse`, yearCloseSchema, { method: 'POST', body: { reason }, idempotencyKey }),
+                        );
+                        return t`Reversed the close of ${year}`;
+                      });
+                    }}
+                  >
+                    {t`Reverse`}
+                  </button>
+                )}
+              </span>
             </li>
           );
         })}
@@ -353,18 +359,21 @@ export function OpeningDebts({ kind }: { kind: keyof typeof DEBTS }) {
         </form>
       )}
       <Messages notice={notice} error={error} />
-      {data?.debts.length === 0 && <p>{none}</p>}
-      <ul className="records" aria-busy={!data}>
+      {data?.debts.length === 0 && <Empty>{none}</Empty>}
+      <ul className="records docs" aria-busy={!data}>
         {data?.debts.map((debt) => (
           <li key={debt.id}>
             <span className="grow"><strong>{debt.number}</strong> {debt.partnerName} {debt.supplierRef} {noteText(debt.note)}</span>
-            <small>{t`due ${showDate(debt.dueDate)}${stateOf(debt)}`}</small>
+            <small>{t`due ${showDate(debt.dueDate)}`}</small>
+            <DocumentState status={debt.status} />
             <strong>{showAmount(debt.total)}</strong>
-            {isStanding(debt) && (
-              <button type="button" disabled={busy} aria-label={t`Reverse ${debt.number ?? ''}`} onClick={() => { reverse(debt); }}>
-                {t`Reverse`}
-              </button>
-            )}
+            <span className="actions">
+              {isStanding(debt) && (
+                <button type="button" className="undo" disabled={busy} aria-label={t`Reverse ${debt.number ?? ''}`} onClick={() => { reverse(debt); }}>
+                  {t`Reverse`}
+                </button>
+              )}
+            </span>
           </li>
         ))}
       </ul>

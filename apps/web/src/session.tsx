@@ -2,6 +2,7 @@ import { sessionSchema, type SessionState } from '@pos/shared';
 import { createContext, use, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { z } from 'zod';
 import { api, ApiRequestError } from './api.ts';
+import { Page } from './form.tsx';
 import { t } from './language.ts';
 import { ChooseCompany, Login, SetUpTwoFactor, TwoFactor } from './sign-in.tsx';
 
@@ -58,14 +59,13 @@ export function SessionGate({ children, platform, visitor }: GateProps) {
   };
 
   if (visitor && (view === 'visitor' || (view === 'loading' && !localStorage.getItem(PLACE)))) return visitor;
-  if (view === 'loading') return <main aria-busy="true" />;
+  if (view === 'loading') return <div className="app"><main aria-busy="true" /></div>;
   if (view === 'failed') {
     return (
-      <main className="narrow">
-        <h1>{t`Cannot reach the server`}</h1>
+      <Page title={t`Cannot reach the server`} error={null}>
         <p>{t`Check your connection, then try again.`}</p>
         <button type="button" onClick={load}>{t`Try again`}</button>
-      </main>
+      </Page>
     );
   }
   if (view === 'visitor' || view === 'signed_out') return <Login onDone={setView} />;

@@ -14,6 +14,7 @@ import { api } from './api.ts';
 import { t, term } from './language.ts';
 import { loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
+import { Empty, Find, More, Status } from './ui.tsx';
 
 type Partner = Supplier & { creditLimit?: Customer['creditLimit'] };
 /** The API checks the fields. The name is also shown once saved. */
@@ -178,23 +179,9 @@ function Partners({ kind }: { kind: Kind }) {
         </>
       )}
       <Messages notice={notice} error={error} />
-      <form
-        className="row"
-        role="search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setCount(PAGE);
-          setQ(text(new FormData(event.currentTarget), 'q').trim());
-        }}
-      >
-        <label>
-          {t`Find by code, name, phone or email`}
-          <input name="q" type="search" />
-        </label>
-        <button>{t`Find`}</button>
-      </form>
-      {data?.items.length === 0 && <p>{q ? t`Nothing found for “${q}”.` : t`There are no ${term(kind)} yet.`}</p>}
-      <ul className="records" aria-busy={!data}>
+      <Find label={t`Find by code, name, phone or email`} onFind={(wanted) => { setCount(PAGE); setQ(wanted); }} />
+      {data?.items.length === 0 && <Empty>{q ? t`Nothing found for “${q}”.` : t`There are no ${term(kind)} yet.`}</Empty>}
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map((partner) => {
           const { id, version, active, ...fields } = partner;
           const { code, name, phone, email, creditLimit, paymentTermsDays } = fields;
@@ -203,50 +190,49 @@ function Partners({ kind }: { kind: Kind }) {
             email,
             showTerms(paymentTermsDays),
             creditLimit !== undefined && showLimit(creditLimit),
-            !active && term('inactive'),
           ];
           return (
             <li key={id}>
               <span className="grow"><strong>{code}</strong> {name}</span>
+              {!active && <Status>{term('inactive')}</Status>}
               <small>{details.filter(Boolean).join(', ')}</small>
-              {canEdit && (
-                <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={t`Edit ${name}`}
-                    onClick={() => { setEditing(partner); }}
-                  >
-                    {t`Edit`}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={active ? t`Deactivate ${name}` : t`Activate ${name}`}
-                    onClick={() => {
-                      const body = {
-                        ...fields,
-                        // Without trailing zeros, which count as more decimals than the company uses.
-                        ...(creditLimit && { creditLimit: new Decimal(creditLimit).toFixed() }),
-                        active: !active,
-                        version,
-                      };
-                      save(partner, body, () => { if (editing?.id === id) startOver(); });
-                    }}
-                  >
-                    {active ? t`Deactivate` : t`Activate`}
-                  </button>
-                </>
-              )}
+              <span className="actions">
+                {canEdit && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={t`Edit ${name}`}
+                      onClick={() => { setEditing(partner); }}
+                    >
+                      {t`Edit`}
+                    </button>
+                    <button
+                      type="button"
+                      className="undo"
+                      disabled={busy}
+                      aria-label={active ? t`Deactivate ${name}` : t`Activate ${name}`}
+                      onClick={() => {
+                        const body = {
+                          ...fields,
+                          // Without trailing zeros, which count as more decimals than the company uses.
+                          ...(creditLimit && { creditLimit: new Decimal(creditLimit).toFixed() }),
+                          active: !active,
+                          version,
+                        };
+                        save(partner, body, () => { if (editing?.id === id) startOver(); });
+                      }}
+                    >
+                      {active ? t`Deactivate` : t`Activate`}
+                    </button>
+                  </>
+                )}
+              </span>
             </li>
           );
         })}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          {t`Show more`}
-        </button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }

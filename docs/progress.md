@@ -78,6 +78,10 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T45 Landing page
 - [x] T46 New design of the landing page
 
+## Phase 10: One design
+
+- [x] T47 The design of the landing page in the whole app
+
 ## Notes
 
 - **T03**: CI passes on GitHub. Still open: make the `check` and `image` jobs required on `main`. Until then nothing blocks a merge.
@@ -359,8 +363,13 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T45, open**: the app does not serve the user guide, so the page has no link to it.
 - **T46**: the page was designed again. `landing-week.ts` holds the 15 events of the practice week. The balances that the page shows after each event are added up from them, and the test compares the end with `docs/pilot.md`. `apps/web/DESIGN.md` describes the design.
 - **T46**: `landing-seal.tsx` draws the line patterns from the amounts of an entry. They are decoration, so this is the only place where an amount becomes a floating point number.
-- **T46**: two more fonts, Hedvig Letters Serif and Spline Sans Mono (both SIL Open Font License), in `apps/web/src/fonts`. Only the public page loads them.
+- **T46**: two more fonts, Hedvig Letters Serif and Spline Sans Mono (both SIL Open Font License), in `apps/web/src/fonts`. Since T47 the app uses them too.
 - **T46**: the button that leads to signing up is now “Start your business” (“Mulai untuk usaha Anda”), also in the guides.
+- **T47**: the app now shares its look with the public page. `theme.css` has the fonts and tokens, `style.css` the components of the app (all inside `.app`), and `ui.tsx` the parts that screens are built from. `apps/web/DESIGN.md` describes them. Nothing changed in the API, the database or the rules.
+- **T47, spec changed**: the start page after signing in is an overview. It only reads endpoints that existed, and each part asks for the same permission as its own screen.
+- **T47**: the menu is in `navigation.ts`, in groups. Each role sees the same places as before, except that goods receipts, purchase returns, stock counts and transfers are now in it too. Which groups are open is kept on the device under `menu-open`.
+- **T47**: questions before something is final are still those of the browser (`confirm` and `prompt`).
+- **T47**: the words for `posted` and `reversed` were missing in `TERMS`. A test now checks every status of a document.
 - **Scripts in `deploy`**: Docker on a Mac hides who owns a file. On Linux, a container that runs as root leaves files the caller cannot remove, and one that runs as `node` cannot read the folder with secrets. Because of this the image scan passed on a Mac and failed in CI, and the load test would have.
 - **Random tests**: a test that expects every kind of step to happen needs a fixed example with all of them. Random steps miss one now and then.
 - **Web tests**: what an effect or the router changes (focus, `setParams`) can come a moment after the text a test waited for, when the computer is busy. Wait for it with `waitFor`. Two tests in `pos.test.tsx` and `sales-returns.test.tsx` did not.

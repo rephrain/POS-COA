@@ -63,9 +63,10 @@ Sources of truth: [specification](../../docs/spec.md), [architecture](../../docs
 
 ## Brand Commitments
 
-- The product is named **POS-COA**, with the line "POS with automatic accounting". The name and its mark, a T-account in midnight navy and ivory, stand on the public page. Inside the app each company sees its own name.
+- The product is named **POS-COA**, with the line "POS with automatic accounting". The name and its mark, a T-account in midnight navy and ivory, stand on the public page and where people sign in. Inside the app each company sees the mark with its own name.
 - Companies can set an address, phone number, NPWP and closing line for receipts. They cannot upload a logo.
-- The public page is a Persuade surface. Its figures come from the practice week, and it claims no savings, accuracy or customers.
+- The public page set the look, and the app shares it: [DESIGN.md](DESIGN.md).
+- The public page is a Persuade surface. The app is an Operate surface. Its figures come from the practice week, and it claims no savings, accuracy or customers.
 - Existing voice: short, plain sentences that say what happened and what to do next.
 
 ## Evidence on Hand

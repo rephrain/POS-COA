@@ -1,290 +1,22 @@
+/* The app. Everything is inside .app, so nothing here reaches the public page. Colors, fonts and
+   sizes come from theme.css. Figures are in the mono face, so that they line up. */
 :root {
-  color-scheme: light dark;
-  --line: color-mix(in srgb, currentColor 25%, transparent);
-  --accent: light-dark(#1d4ed8, #93b4ff);
-  --on-accent: light-dark(#fff, #0b1220);
-  --error: light-dark(#b42318, #ff9b90);
-  font-family: system-ui, sans-serif;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--sans);
   line-height: 1.5;
 }
 body {
   margin: 0;
 }
-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
-  padding: 0.5rem 1rem;
-  border-bottom: 1px solid var(--line);
-}
-a {
-  color: var(--accent);
-}
-.brand {
-  margin-right: auto;
-  color: inherit;
-  font-weight: 600;
-  text-decoration: none;
-}
-main {
-  max-width: 72rem;
-  margin: 0 auto;
-  padding: 1rem;
-}
-main.narrow {
-  display: grid;
-  gap: 1rem;
-  max-width: 22rem;
-  padding-top: 10vh;
-}
-h1,
-.narrow p {
-  margin: 0;
-}
-h1 {
-  font-size: 1.5rem;
-  line-height: 1.25;
-}
-form,
-label {
-  display: grid;
-  gap: 1rem;
-}
-label {
-  gap: 0.25rem;
-  font-weight: 500;
-}
-input,
-select,
-textarea,
-button {
-  box-sizing: border-box;
-  min-height: 2.75rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  font: inherit;
-}
-/* A long choice must not make the page wider than a phone. */
-select {
-  max-width: 100%;
-}
-textarea {
-  width: min(100%, 30rem);
-}
-.narrow button {
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
-}
-.narrow button.plain {
-  background: none;
-  color: var(--accent);
-}
-button:not(:disabled) {
-  cursor: pointer;
-}
-button:disabled {
-  opacity: 0.6;
-}
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-[role='alert'] {
-  color: var(--error);
-}
-.qr {
-  width: 12rem;
-  border-radius: 0.5rem;
-  background: #fff;
-  fill: #000;
-}
-code {
-  overflow-wrap: anywhere;
-}
-.codes {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 1rem;
-}
-.records {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.records li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
-  padding: 0.75rem 0;
-  border-bottom: 1px solid var(--line);
-}
-.records .grow {
-  flex: 1 1 14rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.records form {
-  display: contents;
-}
-.records input[name='code'] {
-  width: 7rem;
-}
-.records small {
-  flex: 0 0 auto;
-}
-label.check {
-  display: flex;
-  align-items: center;
-  min-height: 2.75rem;
-}
-label.check input {
-  min-height: 0;
-}
-.lines {
-  width: 100%;
-  border-collapse: collapse;
-}
-.lines th {
-  text-align: start;
-}
-.lines th,
-.lines td {
-  padding: 0.25rem 1rem 0.25rem 0;
-}
-.lines :is(th, td):not(:first-child) {
-  width: 9rem;
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-.lines.card :is(th, td):nth-child(-n + 3) {
-  text-align: start;
-  white-space: nowrap;
-}
-.lines.errors :is(th, td) {
-  text-align: start;
-}
-.lines.errors :is(th, td):last-child {
-  width: auto;
-}
-.lines.errors :is(th, td):first-child {
-  width: 4rem;
-}
-.scroll {
-  overflow-x: auto;
-}
-/* Too many fields for a phone, so it scrolls instead of cutting off the prices. */
-.lines.wide {
-  min-width: 44rem;
-}
-.lines :is(input, select) {
-  width: 100%;
-}
-.lines input {
-  text-align: end;
-}
-.pos {
-  display: grid;
-  gap: 1rem 2rem;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.pos section {
-  display: grid;
-  align-content: start;
-  gap: 1rem;
-  min-width: 0;
-}
-@media (min-width: 60rem) {
-  .pos {
-    grid-template-columns: 1fr 22rem;
-  }
-}
-.pos .row .grow {
-  flex: 1 1 14rem;
-}
-.pos .row input,
-.pos .row select {
-  width: 100%;
-}
-.cart li {
-  align-items: end;
-}
-/* The name on a row of its own, so the fields below it line up. */
-.records.cart .grow {
-  flex-basis: 100%;
-}
-.cart input {
-  width: 7rem;
-  text-align: end;
-}
-.cart .amount {
-  min-width: 6rem;
-  min-height: 2.75rem;
-  line-height: 2.75rem;
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-.pos dl {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 0.25rem 1rem;
-  margin: 0;
-}
-.pos dd {
-  margin: 0;
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-.pos .total,
-.sold strong {
-  font-size: 1.75rem;
-  font-weight: 700;
-}
-.sold strong {
-  display: block;
-}
-.sold {
-  display: grid;
-  gap: 1rem;
-  margin: 1rem 0;
-  padding: 0.75rem 1rem;
-  border: 2px solid var(--accent);
-  border-radius: 0.5rem;
-}
-button.primary {
-  min-height: 3.5rem;
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
-}
-.records .opened {
-  display: grid;
-  flex-basis: 100%;
-  gap: 1rem;
-}
+
 /* Always black on white, as on paper. */
 .receipt {
   box-sizing: border-box;
   padding: 2mm 0;
   background: #fff;
   color: #000;
+  font-family: system-ui, sans-serif;
   font-size: 9pt;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -354,71 +86,1921 @@ button.primary {
     visibility: visible;
   }
 }
-.choices label.check {
-  gap: 0.75rem;
-  font-weight: inherit;
-}
-.choices input {
-  flex: none;
-  width: auto;
-}
-.lines td > input[type='checkbox'] {
-  width: 1.5rem;
-}
-.sums {
-  display: grid;
-  grid-template-columns: auto auto;
-  justify-content: start;
-  gap: 0.25rem 2rem;
-  margin: 0;
-}
-.sums dd {
-  margin: 0;
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-.report {
-  max-width: 48rem;
-}
-.lines .sum > * {
-  padding-bottom: 0.75rem;
-  border-top: 1px solid var(--line);
-  font-weight: 600;
-}
-.lines.ledger {
-  min-width: 44rem;
-}
-.lines.ledger :is(th, td):nth-child(2):not(:last-child) {
-  width: auto;
-  text-align: start;
-}
-.lines.ledger .sum > td:nth-child(2):not(:last-child) {
-  width: 9rem;
-  text-align: end;
-}
-.lines.table :is(th, td):is(.text, .date) {
-  width: auto;
-  text-align: start;
-}
-.lines.table :is(th, td).date,
-.lines.table td.number {
+
+.unseen {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
-.lines.table :is(th, td).number {
-  width: 7rem;
+
+.app {
+  font-size: var(--text);
+  -webkit-font-smoothing: antialiased;
+
+  *,
+  ::before,
+  ::after {
+    box-sizing: border-box;
+  }
+  ::selection {
+    background: var(--accent);
+    color: var(--on-action);
+  }
+  ::placeholder {
+    color: var(--slate);
+    opacity: 1;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* --- Text */
+
+  :is(h1, h2, h3, p, dl, dd) {
+    margin: 0;
+  }
+  h1 {
+    font-family: var(--serif);
+    font-size: var(--page);
+    font-weight: 400;
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+    word-spacing: 0.08em;
+    text-wrap: balance;
+  }
+  h2 {
+    font-size: var(--large);
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  p {
+    max-width: 75ch;
+    text-wrap: pretty;
+  }
+  small {
+    color: var(--slate);
+    font-size: var(--small);
+  }
+  a {
+    color: var(--accent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+  a:hover {
+    text-decoration-thickness: 2px;
+  }
+  code {
+    font-family: var(--mono);
+    overflow-wrap: anywhere;
+  }
+  .icon {
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+  }
+  .logo {
+    flex: none;
+    width: 1.625rem;
+    height: 1.625rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.25;
+  }
+  .logo .debit {
+    stroke: var(--slate);
+  }
+  .logo .credit {
+    stroke: var(--accent);
+  }
+
+  /* --- Forms */
+
+  form,
+  label {
+    display: grid;
+    gap: 1rem;
+  }
+  label {
+    gap: 0.3rem;
+    min-width: 0;
+    font-size: var(--small);
+    font-weight: 500;
+  }
+  input,
+  select,
+  textarea,
+  button {
+    min-height: var(--control);
+    padding: 0.4rem 0.75rem;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius);
+    background: var(--panel);
+    color: inherit;
+    font: inherit;
+    font-size: var(--text);
+  }
+  :is(input, select, textarea) {
+    font-weight: 400;
+  }
+  :is(input, select, textarea):hover:not(:disabled) {
+    border-color: var(--ink);
+  }
+  :is(input, select, textarea):focus-visible {
+    border-color: var(--accent);
+    outline-offset: 0;
+  }
+  :is(input, select, textarea):user-invalid {
+    border-color: var(--error);
+  }
+  /* A long choice must not make the page wider than a phone. */
+  select {
+    max-width: 100%;
+    padding-right: 2.25rem;
+    appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+    background-position: right 1.1rem center, right 0.8rem center;
+    background-size: 0.32rem 0.32rem;
+    background-repeat: no-repeat;
+  }
+  option {
+    background: var(--raised);
+    color: var(--ink);
+  }
+  textarea {
+    width: min(100%, 34rem);
+    resize: vertical;
+  }
+  input[type='checkbox'] {
+    flex: none;
+    width: 1.125rem;
+    min-height: 0;
+    height: 1.125rem;
+    padding: 0;
+    accent-color: var(--action);
+  }
+  input[type='file'] {
+    padding: 0.3rem;
+    font-size: var(--small);
+  }
+  input[type='file']::file-selector-button {
+    min-height: calc(var(--control) - 0.75rem);
+    margin-right: 0.75rem;
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: 2px;
+    background: var(--sunk);
+    color: inherit;
+    font: inherit;
+  }
+  [inputmode='decimal'] {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The button that sends a form is filled. Every other button is an outline. */
+  button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding-inline: 1rem;
+    font-weight: 500;
+    line-height: 1.2;
+    transition: background-color 150ms, border-color 150ms, color 150ms;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) {
+    border-color: var(--ink);
+    background: var(--sunk);
+  }
+  button:active:not(:disabled) {
+    background: var(--line);
+  }
+  button:not([type]),
+  button.primary {
+    border-color: var(--action);
+    background: var(--action);
+    color: var(--on-action);
+  }
+  :is(button:not([type]), button.primary):hover:not(:disabled) {
+    border-color: var(--action-hover);
+    background: var(--action-hover);
+  }
+  button:disabled {
+    border-color: var(--line);
+    background: var(--sunk);
+    color: var(--slate);
+    cursor: not-allowed;
+  }
+  :is(main, main > section) > form:not(.row) > button {
+    justify-self: start;
+  }
+  button.plain {
+    border-color: transparent;
+    background: none;
+    color: var(--accent);
+  }
+  button.plain:hover:not(:disabled) {
+    background: var(--accent-soft);
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 1rem;
+  }
+  .row > label:not(.check) {
+    flex: 0 1 auto;
+  }
+  /* What people write freely gets the room that is left. */
+  .row > label:has(> :is([name='note'], [name='memo'])) {
+    flex: 1 1 14rem;
+    max-width: 28rem;
+  }
+  .row > label > :is([name='note'], [name='memo']) {
+    width: 100%;
+  }
+  label.check {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-height: var(--control);
+    font-size: var(--text);
+    font-weight: 400;
+  }
+  /* A caption over something that is not one field. */
+  .field {
+    display: grid;
+    gap: 0.3rem;
+    font-size: var(--small);
+    font-weight: 500;
+  }
+  .agrees {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--good);
+    font-size: var(--small);
+  }
+  .agrees .icon {
+    width: 1rem;
+    height: 1rem;
+  }
+  .alerts > li {
+    flex-wrap: nowrap;
+    align-items: start;
+  }
+  .alerts > li > .icon {
+    color: var(--error);
+  }
+  .alerts > .warn > .icon {
+    color: var(--warn);
+  }
+  .alerts .grow > strong {
+    display: block;
+  }
+  .with-icon {
+    display: grid;
+  }
+  .with-icon > * {
+    grid-area: 1 / 1;
+  }
+  .with-icon > .icon {
+    z-index: 1;
+    align-self: center;
+    margin-left: 0.7rem;
+    color: var(--slate);
+    pointer-events: none;
+  }
+  .with-icon > input {
+    width: 100%;
+    padding-left: 2.5rem;
+  }
+
+  /* --- How something stands */
+
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--slate);
+    font-size: var(--small);
+    white-space: nowrap;
+  }
+  .status > :last-child::first-letter {
+    text-transform: uppercase;
+  }
+  .status > :last-child {
+    display: inline-block;
+  }
+  .status::before {
+    content: '';
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+  }
+  .status.quiet::before {
+    height: 0;
+    border-width: 1.5px 0 0;
+    border-radius: 0;
+  }
+  .status.good {
+    color: var(--good);
+  }
+  .status.good::before {
+    background: currentColor;
+  }
+  .status.warn {
+    color: var(--warn);
+  }
+  .status.bad {
+    color: var(--error);
+    font-weight: 500;
+  }
+  .status.bad::before {
+    border-radius: 0;
+    background: currentColor;
+    rotate: 45deg;
+  }
+
+  [role='alert'] {
+    color: var(--error);
+  }
+  main > [role='alert']:not(.row),
+  main > .pos [role='alert'],
+  main > form > [role='alert'],
+  main > .row[role='alert'] {
+    padding: 0.625rem 0.875rem;
+    border: 1px solid color-mix(in srgb, var(--error) 35%, transparent);
+    border-radius: var(--radius);
+    background: var(--error-soft);
+    color: var(--error);
+    font-weight: 500;
+  }
+  /* A message about a row far down the list must still be seen. */
+  .failed {
+    position: sticky;
+    z-index: 3;
+    top: calc(var(--bar) + 0.5rem);
+  }
+  .done:empty {
+    position: absolute;
+  }
+  .done:not(:empty) {
+    position: fixed;
+    z-index: 4;
+    right: 1.5rem;
+    bottom: 1.5rem;
+    display: flex;
+    gap: 0.625rem;
+    align-items: start;
+    max-width: min(28rem, calc(100vw - 2rem));
+    padding: 0.75rem 1rem;
+    border-radius: var(--radius);
+    background: var(--action);
+    box-shadow: var(--shadow-high);
+    color: var(--on-action);
+    font-weight: 500;
+    animation: done 9s var(--ease) both;
+  }
+  .done:hover {
+    animation-play-state: paused;
+  }
+
+  /* --- Screens */
+
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 1.25rem;
+    width: 100%;
+    max-width: 76rem;
+    margin: 0 auto;
+    padding: 1.75rem clamp(1rem, 3vw, 2.25rem) 5rem;
+  }
+  main > * {
+    min-width: 0;
+  }
+  main:focus {
+    outline: none;
+  }
+  main h2 {
+    margin-top: 1rem;
+  }
+  main > p,
+  main > section > p {
+    color: var(--slate);
+  }
+  main section {
+    display: grid;
+    gap: 1rem;
+    min-width: 0;
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem 1.5rem;
+  }
+  .related {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+  }
+  /* A form on a screen is a sheet of its own. Looking something up is not, it belongs to the list. */
+  :is(main, main > section) > form:not([role='search']) {
+    padding: 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+  main form p {
+    color: var(--slate);
+  }
+  form[role='search'] {
+    gap: 0.5rem 0.75rem;
+    margin-top: 0.5rem;
+  }
+  form[role='search'] > label:first-child {
+    flex: 0 1 24rem;
+  }
+  :is(form[role='search'], .period form) button {
+    border-color: var(--edge);
+    background: none;
+    color: inherit;
+  }
+  :is(form[role='search'], .period form) button:hover {
+    border-color: var(--ink);
+    background: var(--panel);
+  }
+  .more {
+    justify-self: center;
+    min-width: 12rem;
+  }
+  .empty {
+    display: grid;
+    justify-items: center;
+    gap: 0.75rem;
+    padding: 2.5rem 1.5rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--slate);
+    text-align: center;
+  }
+  .empty .logo {
+    width: 2rem;
+    height: 2rem;
+    opacity: 0.7;
+  }
+
+  /* --- Lists of records */
+
+  .records {
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    list-style: none;
+  }
+  .records:empty {
+    display: none;
+  }
+  .records[aria-busy='true']:empty {
+    display: block;
+    height: 13.5rem;
+    background:
+      repeating-linear-gradient(transparent 0 calc(3.375rem - 1px), var(--line) 0 3.375rem) 0 0 / 100% 100%,
+      repeating-linear-gradient(transparent 0 1.3rem, var(--sunk) 0 2.1rem, transparent 0 3.375rem) 1rem 0 / 38% 100% no-repeat,
+      repeating-linear-gradient(transparent 0 1.3rem, var(--sunk) 0 2.1rem, transparent 0 3.375rem) calc(100% - 1rem) 0 / 14% 100% no-repeat,
+      var(--panel);
+    animation: waiting 1.4s ease-in-out 200ms infinite alternate both;
+  }
+  .records > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    min-height: 3.375rem;
+    padding: 0.5rem 1rem;
+  }
+  .records > li + li {
+    border-top: 1px solid var(--line);
+  }
+  .records .grow {
+    flex: 1 1 14rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .records .grow > strong:first-child {
+    margin-right: 0.375rem;
+    font-weight: 600;
+  }
+  .records small {
+    flex: 0 0 auto;
+  }
+  .records form {
+    display: contents;
+  }
+  .records input[name='code'] {
+    width: 7rem;
+    font-family: var(--mono);
+  }
+  .records :is(button, button:not([type])) {
+    min-height: calc(var(--control) - 0.375rem);
+    padding-inline: 0.75rem;
+    border-color: var(--line);
+    background: none;
+    color: inherit;
+    font-size: var(--small);
+  }
+  .records button:hover:not(:disabled) {
+    border-color: var(--ink);
+    background: var(--sunk);
+  }
+  .records button:disabled {
+    color: var(--slate);
+  }
+  /* The next step of a document stands out. Taking something back does not, until it is pointed at. */
+  .records button.next {
+    border-color: var(--action);
+    background: var(--action);
+    color: var(--on-action);
+  }
+  .records button.next:hover:not(:disabled) {
+    background: var(--action-hover);
+  }
+  .records button.undo {
+    border-color: transparent;
+    color: var(--slate);
+  }
+  .records button.undo:hover:not(:disabled) {
+    border-color: var(--error);
+    background: var(--error-soft);
+    color: var(--error);
+  }
+
+  /* Records that are changed in place share their columns too. */
+  @media (min-width: 48rem) {
+    .records:has(> li > form > [name='name']) {
+      display: grid;
+      grid-template-columns: auto minmax(12rem, 1fr) repeat(3, auto);
+
+      > li {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: subgrid;
+        gap: 0;
+      }
+      > li > form > * {
+        grid-row: 1;
+        grid-column: 4;
+        margin-left: 0.75rem;
+      }
+      > li > form > :is([name='code'], [name='warehouseId']) {
+        grid-column: 1;
+        margin: 0 0.75rem 0 0;
+      }
+      > li > form > [name='name'] {
+        grid-column: 2;
+        margin: 0;
+      }
+      > li > form > small {
+        grid-column: 3;
+      }
+      > li > form > button[type] {
+        grid-column: 5;
+        margin-left: 0.375rem;
+      }
+    }
+  }
+  .records > li > form > :is(input, select):not(:hover, :focus-visible, :user-invalid) {
+    border-color: var(--line);
+  }
+
+  /* Documents share their columns, so that dates and amounts line up over the whole list. */
+  .docs {
+    display: grid;
+    grid-template-columns: minmax(12rem, 1fr) repeat(4, auto);
+  }
+  .docs > li {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    gap: 0;
+  }
+  .docs > li > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .docs > li > .grow {
+    grid-column: 1;
+    text-wrap: pretty;
+  }
+  .docs > li > :is(.status, small, strong, .amount, .actions):not(.about, :empty) {
+    padding-left: 1.25rem;
+  }
+  .docs > li > .grow > strong:not(.words),
+  .docs > li > :is(strong, .amount) {
+    font-family: var(--mono);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .docs > li > .grow > strong:not(.words) {
+    font-size: 0.875rem;
+  }
+  .docs > li > .status {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .docs > li > small {
+    grid-row: 1;
+    grid-column: 3;
+    text-align: end;
+  }
+  .docs > li > :is(strong, .amount) {
+    grid-row: 1;
+    grid-column: 4;
+    text-align: end;
+  }
+  .docs > li > .actions {
+    grid-row: 1;
+    grid-column: 5;
+    justify-self: end;
+  }
+  .docs > li > small.about {
+    grid-row: auto;
+    grid-column: 1 / -1;
+    text-align: start;
+  }
+  .docs > li > :is(table, .opened, .scroll) {
+    margin: 0.5rem 0 0.375rem;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: end;
+    gap: 0.375rem;
+  }
+  /* A step that leads to another screen looks the same as one that happens here. */
+  .actions > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: calc(var(--control) - 0.375rem);
+    padding-inline: 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: inherit;
+    font-size: var(--small);
+    font-weight: 500;
+    line-height: 1.2;
+    text-decoration: none;
+  }
+  .actions > a:hover {
+    border-color: var(--ink);
+    background: var(--sunk);
+  }
+  .records button.undo {
+    padding-inline: 0.5rem;
+  }
+  .records .opened {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.875rem 1rem;
+    border-radius: var(--radius);
+    background: var(--sunk);
+  }
+  .opened > p {
+    color: var(--slate);
+  }
+
+  /* --- Tables */
+
+  .lines {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .lines :is(th, td) {
+    padding: 0.4rem 0.75rem;
+    vertical-align: baseline;
+  }
+  .lines th {
+    font-weight: 600;
+    text-align: start;
+  }
+  .lines thead :is(th, td) {
+    border-bottom: 1px solid var(--edge);
+    color: var(--slate);
+    font-size: var(--small);
+    font-weight: 500;
+    vertical-align: bottom;
+  }
+  .lines tbody tr + tr > * {
+    border-top: 1px solid var(--line);
+  }
+  .lines :is(th, td):not(:first-child) {
+    width: 9rem;
+    text-align: end;
+  }
+  .lines :is(tbody, tfoot) td:not(:first-child) {
+    font-family: var(--mono);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .lines tfoot tr:first-child > * {
+    border-top: 1px solid var(--edge);
+  }
+  .lines tfoot tr:last-child > * {
+    font-weight: 600;
+  }
+  .lines tfoot tr:last-child > td:not(:empty),
+  .lines tfoot tr:last-child > td:not(:empty) ~ td:not(:empty),
+  .lines tr.end > td:not(:empty) {
+    text-decoration: underline double var(--slate) 1px;
+    text-underline-offset: 0.3em;
+  }
+  .lines td small {
+    font-family: var(--sans);
+  }
+  .lines :is(input:not([type='checkbox']), select) {
+    width: 100%;
+  }
+  .lines input[inputmode='decimal'] {
+    text-align: end;
+  }
+  .lines button {
+    min-height: calc(var(--control) - 0.25rem);
+    padding-inline: 0.625rem;
+    border-color: transparent;
+    background: none;
+    font-family: var(--sans);
+    font-size: var(--small);
+  }
+  /* In a list the lines are quieter than the document they belong to. */
+  .records .lines {
+    border-top: 1px solid var(--line);
+    background: var(--sunk);
+    font-size: 0.875rem;
+  }
+  .records .lines :is(th, td) {
+    padding-block: 0.3rem;
+  }
+  .records .lines thead :is(th, td) {
+    border-bottom-color: var(--line);
+  }
+  .records .lines tbody tr + tr > * {
+    border-top-color: transparent;
+  }
+  :is(main, main > section, .sheet) > :is(.scroll, .lines) {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+  .scroll {
+    overflow-x: auto;
+  }
+  /* Too many fields for a phone, so it scrolls instead of cutting off the prices. */
+  .lines.wide {
+    min-width: 44rem;
+  }
+  .lines.card :is(th, td):nth-child(-n + 3) {
+    font-family: inherit;
+    text-align: start;
+    white-space: nowrap;
+  }
+  .lines.errors :is(th, td) {
+    font-family: inherit;
+    text-align: start;
+  }
+  .lines.errors :is(th, td):last-child {
+    width: auto;
+  }
+  .lines.errors :is(th, td):first-child {
+    width: 4rem;
+  }
+  .lines td > input[type='checkbox'] {
+    width: 1.25rem;
+  }
+  .choices label.check {
+    font-weight: inherit;
+  }
+  .choices :is(tr, thead tr) > :is(th, td) {
+    vertical-align: middle;
+  }
+  .choices tr:has(td :checked) {
+    background: var(--accent-soft);
+  }
+
+  /* --- Reports */
+
+  .report {
+    max-width: 46rem;
+  }
+  .lines.report a {
+    color: inherit;
+    text-decoration-color: transparent;
+  }
+  .lines.report a:hover {
+    color: var(--accent);
+    text-decoration-color: currentColor;
+  }
+  .lines.report tbody tr:not(.sum) > td:first-child {
+    padding-left: 1.5rem;
+  }
+  .lines .sum > * {
+    padding-bottom: 0.75rem;
+    border-top: 1px solid var(--edge) !important;
+    font-weight: 600;
+  }
+  .lines.ledger {
+    min-width: 46rem;
+  }
+  .lines.ledger :is(th, td):nth-child(2):not(:last-child) {
+    width: auto;
+    font-family: inherit;
+    text-align: start;
+  }
+  .lines.ledger .sum > td:nth-child(2):not(:last-child) {
+    width: 9rem;
+    font-family: var(--mono);
+    text-align: end;
+  }
+  .lines.ledger td:first-child {
+    white-space: nowrap;
+  }
+  .lines.table :is(th, td):is(.text, .date) {
+    width: auto;
+    font-family: inherit;
+    text-align: start;
+  }
+  .lines.table :is(th, td).date,
+  .lines.table td.number {
+    white-space: nowrap;
+  }
+  .lines.table :is(th, td).number {
+    width: 7rem;
+  }
+  .lines.table .heading > * {
+    padding-top: 0.75rem;
+    font-weight: 600;
+  }
+  .reports {
+    display: grid;
+    gap: 1.25rem;
+    min-width: 0;
+  }
+  .reports > div {
+    display: grid;
+    align-content: start;
+    gap: 1.25rem;
+    min-width: 0;
+  }
+  .reports > nav {
+    display: flex;
+    gap: 0.25rem;
+    overflow-x: auto;
+    margin-inline: -1rem;
+    padding-inline: 1rem;
+    border-bottom: 1px solid var(--line);
+    scrollbar-width: none;
+  }
+  .reports > nav > * {
+    flex: none;
+    padding: 0.625rem 0.5rem;
+    border-bottom: 2px solid transparent;
+    color: var(--slate);
+    text-decoration: none;
+  }
+  .reports > nav > a:hover {
+    color: var(--ink);
+  }
+  .reports > nav > [aria-current] {
+    border-color: var(--ink);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .period {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+  }
+  .sheet:has(.report) > .period {
+    max-width: 46rem;
+  }
+  .period > form.row {
+    gap: 0.75rem;
+  }
+  .save {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: var(--control);
+    font-weight: 500;
+  }
+  .sums {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: start;
+    gap: 0.25rem 2rem;
+  }
+  .sums dd {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+  .text {
+    white-space: pre-line;
+  }
+
+  /* --- The overview */
+
+  .overview {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+    gap: 1.25rem;
+  }
+  .overview > .part {
+    display: flex;
+    flex-direction: column;
+    padding: 1.125rem 1.25rem 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+  .part:is(.tasks, .wide) {
+    grid-column: 1 / -1;
+  }
+  .part h2 {
+    margin: 0;
+  }
+  .part > .head > a {
+    font-size: var(--small);
+  }
+  .part[aria-busy='true']::after {
+    content: '';
+    height: 11rem;
+    background: repeating-linear-gradient(var(--sunk) 0 1rem, transparent 0 2.25rem);
+    animation: waiting 1.4s ease-in-out 200ms infinite alternate both;
+  }
+  .part.tasks[aria-busy='true']::after {
+    height: 1rem;
+  }
+  .unread {
+    color: var(--error);
+  }
+  .part :is(ul, ol) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tasks ul {
+    display: grid;
+    gap: 0.625rem;
+  }
+  .tasks li {
+    display: flex;
+    gap: 0.625rem;
+  }
+  .tasks li > .icon {
+    color: var(--warn);
+  }
+  .tasks .bad > .icon {
+    color: var(--error);
+  }
+  .tasks a {
+    margin-right: 0.25rem;
+    color: inherit;
+    font-weight: 600;
+  }
+  .lines.statement :is(th, td) {
+    padding-inline: 0 0;
+  }
+  .lines.statement :is(th, td) + :is(th, td) {
+    padding-left: 1rem;
+  }
+  .lines.statement tbody th {
+    font-weight: 400;
+  }
+  .lines.statement tbody .sum > * {
+    padding-bottom: 0.4rem;
+    font-weight: 600;
+  }
+  .lines.statement td:last-child {
+    color: var(--slate);
+  }
+  .lines.statement .end > td {
+    font-size: 1rem;
+  }
+  .reading {
+    color: var(--slate);
+    font-size: var(--small);
+  }
+  .reading strong {
+    margin-right: 0.25rem;
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 1.5rem;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  .bars {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    flex: 1;
+    min-height: 11rem;
+  }
+  .bars > li {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    justify-items: center;
+    gap: 0.25rem;
+    border-radius: var(--radius);
+    font-size: var(--small);
+  }
+  .bars > li > span:first-child {
+    align-self: end;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+  }
+  .bars > li > span:nth-of-type(2) {
+    color: var(--slate);
+  }
+  .bars > li {
+    grid-template-rows: minmax(0, calc((1 - var(--share)) * 100%)) minmax(0, calc(var(--share) * 100%)) auto;
+  }
+  .bars i {
+    width: min(1.5rem, 60%);
+    height: 100%;
+    min-height: 1px;
+    border-radius: 4px 4px 0 0;
+    background: var(--accent);
+    transition: opacity 150ms;
+  }
+  .bars:has(.at) > li:not(.at) i {
+    opacity: 0.45;
+  }
+  .account-sides {
+    display: grid;
+    border-top: 2px solid var(--ink);
+  }
+  .account-sides > div {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    align-content: start;
+    gap: 0.5rem;
+    min-width: 0;
+    padding-top: 0.875rem;
+  }
+  .account-sides h3 {
+    color: var(--slate);
+    font-size: var(--small);
+    font-weight: 500;
+  }
+  .account-sides dl > div,
+  .account-sides .total {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-block: 0.3rem;
+  }
+  .account-sides :is(dd, .total strong) {
+    font-family: var(--mono);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .account-sides dt > a {
+    color: inherit;
+    text-decoration-color: transparent;
+  }
+  .account-sides dt > a:hover {
+    color: var(--accent);
+    text-decoration-color: currentColor;
+  }
+  .account-sides .total {
+    border-top: 1px solid var(--edge);
+    font-weight: 600;
+  }
+  .account-sides .total strong {
+    font-size: 1rem;
+    font-weight: 600;
+    text-decoration: underline double var(--slate) 1px;
+    text-underline-offset: 0.3em;
+  }
+  .ranked > li {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    min-height: 2.75rem;
+    padding-block: 0.375rem;
+  }
+  .ranked > li + li {
+    border-top: 1px solid var(--line);
+  }
+  .ranked > li > span:first-child {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .ranked span > small {
+    display: block;
+  }
+  .ranked strong {
+    font-family: var(--mono);
+    font-size: 0.875rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .part .empty {
+    padding: 1.25rem;
+    border: 0;
+  }
+  a.button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-height: 2.75rem;
+    padding: 0.4rem 1.125rem;
+    border-radius: var(--radius);
+    background: var(--action);
+    color: var(--on-action);
+    font-weight: 500;
+    text-decoration: none;
+  }
+  a.button:hover {
+    background: var(--action-hover);
+  }
+
+  /* --- The till */
+
+  .pos {
+    display: grid;
+    gap: 1.25rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .pos section {
+    align-content: start;
+  }
+  .pos .row .grow {
+    flex: 1 1 14rem;
+  }
+  .pos .row > label,
+  .pos .row > label > :is(input, select) {
+    width: 100%;
+    min-width: 0;
+  }
+  .pos .row > label {
+    flex: 1 1 8rem;
+  }
+  .pos .scan input {
+    min-height: 3.25rem;
+    font-size: var(--large);
+  }
+  .pos .scan button {
+    min-height: 3.25rem;
+  }
+  .found {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+    gap: 0.5rem;
+  }
+  .found > button {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.125rem 0.75rem;
+    align-content: space-between;
+    min-height: 3.75rem;
+    padding: 0.5rem 0.75rem;
+    text-align: start;
+  }
+  .found > button > :first-child {
+    grid-column: 1 / -1;
+  }
+  .found > button > :last-child:not(:first-child) {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .found > small {
+    align-self: center;
+  }
+  .cart > li {
+    align-items: end;
+    gap: 0.5rem 0.75rem;
+    padding-block: 0.75rem;
+  }
+  /* The name on a row of its own, so the fields below it line up. */
+  .records.cart .grow {
+    flex-basis: 100%;
+  }
+  .cart label > input {
+    width: 7rem;
+    text-align: end;
+  }
+  .stepper {
+    display: flex;
+  }
+  .stepper > input {
+    width: 4.5rem;
+    margin-inline: -1px;
+    border-radius: 0;
+    text-align: center;
+  }
+  .stepper > input:is(:hover, :focus-visible) {
+    z-index: 1;
+  }
+  .records .stepper > button {
+    width: var(--control);
+    min-height: var(--control);
+    padding: 0;
+    border-color: var(--edge);
+  }
+  .stepper > button:first-child {
+    border-radius: var(--radius) 0 0 var(--radius);
+  }
+  .stepper > button:last-child {
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
+  .cart .amount {
+    min-width: 6rem;
+    min-height: var(--control);
+    margin-left: auto;
+    line-height: var(--control);
+    font-family: var(--mono);
+    font-size: var(--large);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+  .records.cart button.undo {
+    min-height: var(--control);
+  }
+  .pay {
+    padding: 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+  .due {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+    gap: 0.25rem 1rem;
+    margin: -1.25rem -1.25rem 0;
+    padding: 1.125rem 1.25rem;
+    border-radius: var(--radius) var(--radius) 0 0;
+    background: var(--night);
+    color: var(--on-night);
+  }
+  .due :is(dt, dd):not(.total) {
+    color: var(--on-night-quiet);
+    font-size: var(--small);
+  }
+  .due dd {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+  .due dd.total {
+    font-size: clamp(1.75rem, 1.2rem + 1.6vw, 2.25rem);
+    font-weight: 500;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  .due dt.total {
+    font-size: var(--large);
+    font-weight: 500;
+  }
+  .change {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.625rem 0.875rem;
+    border-radius: var(--radius);
+    background: var(--good-soft);
+    color: var(--good) !important;
+    font-size: var(--title);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  button.primary {
+    min-height: 3.5rem;
+    font-size: var(--large);
+    font-weight: 600;
+  }
+  .sold {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 1.25rem;
+    border: 1px solid color-mix(in srgb, var(--good) 40%, transparent);
+    border-radius: var(--radius);
+    background: var(--good-soft);
+  }
+  .sold strong {
+    display: block;
+    font-size: 1.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .drawer {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  /* --- Around the screens */
+
+  .skip {
+    position: fixed;
+    z-index: 20;
+    top: 0.5rem;
+    left: 0.5rem;
+    padding: 0.625rem 1rem;
+    border-radius: var(--radius);
+    background: var(--action);
+    color: var(--on-action);
+    translate: 0 -200%;
+  }
+  .skip:focus {
+    translate: none;
+  }
+  .side {
+    position: fixed;
+    z-index: 10;
+    inset: 0 auto 0 0;
+    display: flex;
+    flex-direction: column;
+    width: var(--menu);
+    background: var(--night);
+    color: var(--on-night);
+
+    :focus-visible {
+      outline-color: #93abec;
+      outline-offset: -2px;
+    }
+    .logo .debit {
+      stroke: #aab6cd;
+    }
+    .logo .credit {
+      stroke: #93abec;
+    }
+    > .brand {
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: 0.75rem;
+      min-height: 4rem;
+      padding: 0.75rem 1.125rem;
+      color: inherit;
+      font-size: var(--large);
+      font-weight: 600;
+      line-height: 1.25;
+      text-decoration: none;
+      overflow-wrap: anywhere;
+    }
+    > nav {
+      position: relative;
+      flex: 1;
+      overflow-y: auto;
+      padding: 0.25rem 0.625rem 1.5rem;
+      scrollbar-color: var(--night-line) transparent;
+      scrollbar-width: thin;
+    }
+    ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    nav :is(a, button) {
+      display: flex;
+      align-items: center;
+      justify-content: start;
+      gap: 0.75rem;
+      width: 100%;
+      min-height: 2.25rem;
+      padding: 0.35rem 0.5rem;
+      border: 0;
+      border-radius: var(--radius);
+      background: none;
+      color: var(--on-night-quiet);
+      font-size: 0.875rem;
+      font-weight: 400;
+      text-align: start;
+      text-decoration: none;
+    }
+    nav :is(a, button):hover:not(:disabled) {
+      background: var(--night-raised);
+      color: var(--on-night);
+    }
+    nav > ul > li > :is(a, button) {
+      color: var(--on-night);
+      font-weight: 500;
+    }
+    nav a[aria-current] {
+      background: var(--night-raised);
+      color: var(--on-night);
+      font-weight: 500;
+    }
+    nav button > .icon:last-child {
+      width: 1rem;
+      height: 1rem;
+      margin-left: auto;
+      color: var(--on-night-quiet);
+      transition: rotate 200ms var(--ease);
+    }
+    nav button[aria-expanded='false'] > .icon:last-child {
+      rotate: -90deg;
+    }
+    nav button[aria-expanded='false'] + ul {
+      display: none;
+    }
+    nav li ul {
+      margin: 0 0 0.5rem 1.125rem;
+      padding-left: 0.75rem;
+      border-left: 1px solid var(--night-line);
+    }
+    > .account {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 0.25rem 0.5rem;
+      padding: 0.75rem 1.125rem;
+      border-top: 1px solid var(--night-line);
+      font-size: var(--small);
+    }
+    .account > span {
+      grid-column: 1 / -1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .account small {
+      display: block;
+      color: var(--on-night-quiet);
+    }
+    .account button {
+      justify-content: start;
+      min-height: 2rem;
+      padding-inline: 0;
+      border: 0;
+      background: none;
+      color: var(--on-night-quiet);
+      font-size: var(--small);
+    }
+    .account button:hover:not(:disabled) {
+      background: none;
+      color: var(--on-night);
+      text-decoration: underline;
+      text-underline-offset: 0.25em;
+    }
+  }
+  .page {
+    min-height: 100vh;
+  }
+  .bar {
+    position: sticky;
+    z-index: 5;
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: var(--bar);
+    padding-inline: clamp(1rem, 3vw, 2.25rem);
+    border-bottom: 1px solid var(--line);
+    background: var(--ground);
+  }
+  .bar > button {
+    width: var(--control);
+    margin-left: -0.5rem;
+    padding: 0;
+    border-color: transparent;
+    background: none;
+  }
+  .bar ol {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.125rem;
+    margin: 0;
+    padding: 0;
+    color: var(--slate);
+    font-size: var(--small);
+    list-style: none;
+  }
+  .bar li {
+    display: flex;
+    align-items: center;
+    gap: 0.125rem;
+  }
+  .bar li .icon {
+    width: 1rem;
+    height: 1rem;
+  }
+  .bar a {
+    padding-block: 0.25rem;
+    color: inherit;
+    text-decoration-color: transparent;
+  }
+  .bar a:hover {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+  }
+  .bar [aria-current],
+  .here {
+    color: var(--ink);
+    font-size: var(--small);
+    font-weight: 500;
+  }
+  .notice {
+    max-width: none;
+    padding: 0.625rem clamp(1rem, 3vw, 2.25rem);
+    border-bottom: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+    background: var(--warn-soft);
+    color: var(--warn);
+    font-weight: 500;
+  }
+  .notice a {
+    color: inherit;
+  }
+  .full-row {
+    flex-basis: 100%;
+  }
+  .platform {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.25rem;
+    padding: 0.625rem clamp(1rem, 3vw, 2.25rem);
+    background: var(--night);
+    color: var(--on-night);
+  }
+  .platform .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-right: auto;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .platform :is(a, button, button:hover:not(:disabled)) {
+    border-color: transparent;
+    background: none;
+    color: inherit;
+  }
+  .platform .logo :is(.debit, .credit) {
+    stroke: #93abec;
+  }
+
+  @media (min-width: 48rem) {
+    .account-sides {
+      grid-template-columns: 1fr 1fr;
+    }
+    .account-sides > div:first-child {
+      padding-right: 1.5rem;
+      border-right: 2px solid var(--ink);
+    }
+    .account-sides > div:last-child {
+      padding-left: 1.5rem;
+    }
+  }
+  @media (min-width: 64rem) {
+    .page {
+      margin-left: var(--menu);
+    }
+    .side > .close,
+    .bar > button,
+    .shade {
+      display: none;
+    }
+    .pos {
+      grid-template-columns: minmax(0, 1fr) 24rem;
+      align-items: start;
+      gap: 1.75rem;
+    }
+    .pay {
+      position: sticky;
+      top: calc(var(--bar) + 1rem);
+    }
+  }
+  /* The choice of a report stands beside it only if the widest report still has room. */
+  @media (min-width: 48rem) {
+    .reports > nav {
+      flex-wrap: wrap;
+      gap: 0;
+      margin: 0;
+      padding: 0 0 0.75rem;
+    }
+    .reports > nav > * {
+      padding: 0.4rem 0.75rem;
+      border: 0;
+      border-radius: var(--radius);
+    }
+    .reports > nav > :is(:hover, [aria-current]) {
+      background: var(--sunk);
+    }
+  }
+  @media (min-width: 48rem) and (max-width: 89.99rem) and (pointer: coarse) {
+    .reports > nav > * {
+      padding-block: 0.65rem;
+    }
+  }
+  @media (min-width: 90rem) {
+    .reports {
+      grid-template-columns: 11.5rem minmax(0, 1fr);
+      gap: 2.5rem;
+    }
+    .reports > nav {
+      flex-direction: column;
+      flex-wrap: nowrap;
+      align-self: start;
+      margin-top: 0.25rem;
+      padding: 0;
+      border: 0;
+    }
+  }
+  /* On a tablet the date goes under the name, which leaves room for it. */
+  @media (min-width: 48rem) and (max-width: 71.99rem) {
+    .docs > li > small:not(.about) {
+      grid-row: 2;
+      grid-column: 1;
+      padding-left: 0 !important;
+      text-align: start;
+    }
+    .docs > li > :is(.status, strong, .amount, .actions) {
+      grid-row: 1 / span 2;
+    }
+  }
+  /* On a smaller screen the menu slides over the page. */
+  @media (max-width: 63.99rem) {
+    .side {
+      width: min(19rem, 85vw);
+      visibility: hidden;
+      translate: -100% 0;
+      transition: translate 220ms var(--ease), visibility 220ms;
+    }
+    .side.open {
+      visibility: visible;
+      translate: none;
+    }
+    .side nav :is(a, button) {
+      min-height: 2.75rem;
+      font-size: var(--text);
+    }
+    .side > .close {
+      position: absolute;
+      top: 0.625rem;
+      right: 0.5rem;
+      width: 2.75rem;
+      min-height: 2.75rem;
+      padding: 0;
+      border: 0;
+      background: none;
+    }
+    .side > .brand {
+      padding-right: 3.5rem;
+    }
+    .shade {
+      position: fixed;
+      z-index: 9;
+      inset: 0;
+      width: 100%;
+      border: 0;
+      border-radius: 0;
+      background: rgb(7 14 29 / 0.5) !important;
+      cursor: default;
+    }
+  }
+  @media (max-width: 47.99rem) {
+    main {
+      gap: 1rem;
+      padding-top: 1.25rem;
+    }
+    :is(main, main > section) > form:not([role='search']),
+    .pay {
+      padding: 1rem;
+    }
+    main > form .row:not(.keep) > label:not(.check),
+    main > form.row:not([role='search']) > label:not(.check),
+    main > section > form.row > label {
+      flex: 1 1 100%;
+    }
+    main > form .row > label:not(.check) > :is(input, select),
+    main > form.row > label:not(.check) > :is(input, select) {
+      width: 100%;
+    }
+    :is(main, main > section) > form:not(.row) > button {
+      justify-self: stretch;
+    }
+    main > form > button,
+    main > form.row:not([role='search']) > button:not([type]) {
+      flex: 1 1 auto;
+    }
+    form[role='search'] > label:first-child {
+      flex: 1 1 12rem;
+    }
+    .docs {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .docs > li {
+      row-gap: 0.25rem;
+      padding-block: 0.75rem;
+    }
+    .docs > li > :is(.status, .actions):not(:empty),
+    .docs > li > small:not(.about) {
+      padding-left: 0 !important;
+    }
+    .docs > li > .grow {
+      grid-column: 1;
+    }
+    .docs > li > :is(strong, .amount) {
+      grid-row: 1;
+      grid-column: 2;
+      align-self: start;
+    }
+    .docs > li > small {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      text-align: start;
+    }
+    .docs > li > .status {
+      grid-row: 3;
+      grid-column: 1 / -1;
+      white-space: normal;
+    }
+    .docs > li > .actions {
+      grid-row: 4;
+      justify-self: start;
+      grid-column: 1 / -1;
+      justify-content: start;
+      margin-top: 0.25rem;
+    }
+    .records > li > form > [name='name'] {
+      flex: 1 1 8rem;
+      min-width: 0;
+    }
+    .lines :is(th, td) {
+      padding-inline: 0.5rem;
+    }
+    .lines :is(th, td):not(:first-child) {
+      width: auto;
+    }
+    .lines.table .text:not(:empty) {
+      min-width: 9rem;
+    }
+    .due {
+      margin: -1rem -1rem 0;
+    }
+    .done:not(:empty) {
+      right: 1rem;
+      bottom: 1rem;
+      left: 1rem;
+    }
+  }
+  /* Smaller text in a field makes some phones zoom in. */
+  @media (pointer: coarse) {
+    :is(input, select, textarea) {
+      font-size: 1rem;
+    }
+  }
+
+  /* --- Signing in */
+
+  main.narrow {
+    gap: 1.25rem;
+    max-width: 26rem;
+    min-height: 100vh;
+    align-content: center;
+    padding-block: 2rem;
+
+    > .mark {
+      display: flex;
+      align-items: center;
+      gap: 0.625rem;
+      margin-bottom: 0.5rem;
+      color: inherit;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    > form {
+      padding: 1.5rem;
+    }
+    > form:not(.row) > button {
+      justify-self: stretch;
+    }
+    > form button:not([type]),
+    > button:not(.plain) {
+      border-color: var(--action);
+      background: var(--action);
+      color: var(--on-action);
+    }
+    > button.plain {
+      justify-self: start;
+      padding-inline: 0;
+    }
+  }
+  .qr {
+    width: 12rem;
+    padding: 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: #fff;
+    fill: #000;
+  }
+  .codes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
 }
-.lines.table .head > * {
-  padding-top: 0.75rem;
-  font-weight: 600;
+
+@keyframes done {
+  0% {
+    opacity: 0;
+    translate: 0 0.75rem;
+  }
+  3%,
+  95% {
+    opacity: 1;
+    translate: none;
+  }
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
 }
-.notice {
-  margin: 0;
-  padding: 0.5rem 1rem;
-  border-bottom: 1px solid var(--line);
-  color: var(--error);
-  font-weight: 500;
+@keyframes waiting {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
 }
-.full-row {
-  flex-basis: 100%;
-  margin: 0;
+@media (prefers-reduced-motion: reduce) {
+  .app :is(*, ::before, ::after) {
+    transition-duration: 0.01ms !important;
+  }
+  .app .records[aria-busy='true']:empty {
+    animation: none;
+  }
+}
+/* On paper there is only the page itself, dark on white. */
+@media print {
+  :root {
+    color-scheme: light;
+    --ground: #fff;
+    --panel: #fff;
+  }
+  .app {
+    .side,
+    .bar,
+    .notice,
+    .reports > nav,
+    .period {
+      display: none;
+    }
+    .page {
+      margin: 0;
+    }
+    main {
+      max-width: none;
+      padding: 0;
+    }
+    .reports {
+      display: block;
+    }
+    .scroll {
+      overflow: visible;
+    }
+  }
 }

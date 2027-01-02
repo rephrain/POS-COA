@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { Link } from 'react-router';
 import { showAmount, showDate } from './amounts.ts';
 import { LanguageSwitch } from './form.tsx';
+import { Logo } from './icons.tsx';
 import { Seal } from './landing-seal.tsx';
 import {
   ACCOUNTS, BANK, CASH, COST, INPUT_TAX, INVENTORY, NOT_INVOICED, OUTPUT_TAX, PAYABLE, RECEIVABLE, RETURNS, REVENUE,
@@ -18,13 +19,6 @@ const BRAND = 'POS-COA';
 
 // --- Parts
 
-const Logo = () => (
-  <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
-    <path d="M3 7h26M16 7v20" />
-    <path className="debit" d="M5 14h6.5M5 20h6.5" />
-    <path className="credit" d="M20.5 14H27M20.5 20H27" />
-  </svg>
-);
 const Icon = ({ path }: { path: string }) => (
   <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg>
 );

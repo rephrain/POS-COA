@@ -21,6 +21,7 @@ import { locale, noteText, rich, t, term } from './language.ts';
 import { SupplierSelect } from './purchasing.tsx';
 import { loadOpenInvoices } from './receivables.tsx';
 import { loadAll, loadFirst, useRecords } from './records.ts';
+import { DocumentState, More, Status } from './ui.tsx';
 
 const periodList = listResponseSchema(periodSchema);
 const moneyEntryList = listResponseSchema(moneyEntrySchema);
@@ -98,7 +99,7 @@ export function Periods() {
           return (
             <li key={id}>
               <span className="grow">{showMonth(startsOn)}</span>
-              <small>{capitalize(term(status))}</small>
+              <Status tone={status === 'open' ? 'good' : 'quiet'}>{term(status)}</Status>
               <button type="button" disabled={busy} onClick={() => { setStatus(period, next); }}>
                 {action}
               </button>
@@ -330,56 +331,57 @@ export function MoneyEntries() {
         />
       )}
       <Messages notice={notice} error={error} />
-      <ul className="records" aria-busy={!data}>
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map((entry) => {
           const { id, number, status, docDate, amount, reversesId } = entry;
           const name = number ?? t`draft of ${showAmount(amount)}`;
           return (
             <li key={id}>
               <span className="grow">
-                <strong>{number ?? t`Draft`}</strong> {describe(entry)}
+                {number && <strong>{number}</strong>} {describe(entry)}
               </span>
-              <small>{showDate(docDate)}{status === 'reversed' && t`, reversed`}</small>
+              <small>{showDate(docDate)}</small>
+              <DocumentState status={status} />
               <strong>{showAmount(amount)}</strong>
-              {status === 'draft' && (
-                <>
+              <span className="actions">
+                {status === 'draft' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={t`Edit ${name}`}
+                      onClick={() => { setDraft(entry); }}
+                    >
+                      {t`Edit`}
+                    </button>
+                    <button
+                      type="button"
+                      className="next"
+                      disabled={busy}
+                      aria-label={t`Post ${name}`}
+                      onClick={() => { act(entry, 'post'); }}
+                    >
+                      {t`Post`}
+                    </button>
+                  </>
+                )}
+                {status === 'posted' && !reversesId && (
                   <button
                     type="button"
+                    className="undo"
                     disabled={busy}
-                    aria-label={t`Edit ${name}`}
-                    onClick={() => { setDraft(entry); }}
+                    aria-label={t`Reverse ${name}`}
+                    onClick={() => { if (confirmReversal()) act(entry, 'reverse'); }}
                   >
-                    {t`Edit`}
+                    {t`Reverse`}
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={t`Post ${name}`}
-                    onClick={() => { act(entry, 'post'); }}
-                  >
-                    {t`Post`}
-                  </button>
-                </>
-              )}
-              {status === 'posted' && !reversesId && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={t`Reverse ${name}`}
-                  onClick={() => { if (confirmReversal()) act(entry, 'reverse'); }}
-                >
-                  {t`Reverse`}
-                </button>
-              )}
+                )}
+              </span>
             </li>
           );
         })}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          {t`Show more`}
-        </button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }
@@ -537,33 +539,37 @@ export function Journals() {
         />
       )}
       <Messages notice={notice} error={error} />
-      <ul className="records" aria-busy={!data}>
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map(({ id, number, date, sourceType, memo, reversed, lines }) => (
           <li key={id}>
             <span className="grow">
-              <strong>{eventName(sourceType)}</strong> {number} {noteText(memo)}
+              <strong className="words">{eventName(sourceType)}</strong> {number && <code>{number}</code>} {noteText(memo)}
             </span>
-            <small>{showDate(date)}{reversed && t`, reversed`}</small>
-            {sourceType === 'manual_journal' && !reversed && (
-              <button
-                type="button"
-                disabled={busy}
-                aria-label={t`Reverse ${number ?? (noteText(memo) || null) ?? t`journal`} of ${showDate(date)}`}
-                onClick={() => {
-                  if (!confirmReversal()) return;
-                  change(async () => {
-                    await api(`/journals/${id}/reverse`, journalSchema, {
-                      method: 'POST',
-                      body: {},
-                      idempotencyKey: `reverse-${id}`,
+            <small>{showDate(date)}</small>
+            {reversed && <DocumentState status="reversed" />}
+            <span className="actions">
+              {sourceType === 'manual_journal' && !reversed && (
+                <button
+                  type="button"
+                  className="undo"
+                  disabled={busy}
+                  aria-label={t`Reverse ${number ?? (noteText(memo) || null) ?? t`journal`} of ${showDate(date)}`}
+                  onClick={() => {
+                    if (!confirmReversal()) return;
+                    change(async () => {
+                      await api(`/journals/${id}/reverse`, journalSchema, {
+                        method: 'POST',
+                        body: {},
+                        idempotencyKey: `reverse-${id}`,
+                      });
+                      return t`Journal reversed`;
                     });
-                    return t`Journal reversed`;
-                  });
-                }}
-              >
-                {t`Reverse`}
-              </button>
-            )}
+                  }}
+                >
+                  {t`Reverse`}
+                </button>
+              )}
+            </span>
             <table className="lines">
               <thead>
                 <tr><th>{t`Account`}</th><th>{t`Debit`}</th><th>{t`Credit`}</th></tr>
@@ -581,11 +587,7 @@ export function Journals() {
           </li>
         ))}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          {t`Show more`}
-        </button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }

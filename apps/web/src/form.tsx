@@ -1,6 +1,7 @@
 import type { Language } from '@pos/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiRequestError } from './api.ts';
+import { Logo } from './icons.tsx';
 import { language, serverText, switchLanguage, t } from './language.ts';
 
 /** Runs one request at a time and keeps its error message. */
@@ -40,14 +41,20 @@ export function LanguageSwitch() {
   return <button type="button" className="plain" lang={other} onClick={switchLanguage}>{LANGUAGES[other]}</button>;
 }
 
+/** The name of the product, which is the same in every language. */
+const BRAND = 'POS-COA';
+
 export function Page({ title, error, children }: { title: string; error: string | null; children: ReactNode }) {
   useEffect(() => { document.title = title; }, [title]);
   return (
-    <main className="narrow">
-      <h1>{title}</h1>
-      {children}
-      {error && <p role="alert">{error}</p>}
-      <LanguageSwitch />
-    </main>
+    <div className="app">
+      <main className="narrow">
+        <a href="/" className="mark"><Logo />{BRAND}</a>
+        <h1>{title}</h1>
+        {children}
+        {error && <p role="alert">{error}</p>}
+        <LanguageSwitch />
+      </main>
+    </div>
   );
 }

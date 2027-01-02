@@ -24,6 +24,7 @@ import { useAction } from './form.tsx';
 import { noteText, t } from './language.ts';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
+import { DocumentState, Empty, More, PageHead } from './ui.tsx';
 
 const warehouseList = listResponseSchema(namedSchema);
 const stockList = listResponseSchema(stockSchema);
@@ -215,6 +216,7 @@ export function DocumentForm(props: {
                 <td>
                   <button
                     type="button"
+                    className="undo"
                     aria-label={t`Remove ${name}`}
                     onClick={() => { setLines(lines.filter((line) => line.itemId !== itemId)); }}
                   >
@@ -333,60 +335,61 @@ export function StockDocuments<T extends Document>(props: {
         </>
       )}
       <Messages notice={notice} error={error} />
-      {data?.items.length === 0 && <p>{kind.none}</p>}
-      <ul className="records" aria-busy={!data}>
+      {data?.items.length === 0 && <Empty>{kind.none}</Empty>}
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map((document) => {
           const { id, number, status, docDate, note, reversesId } = document;
           const name = number ?? t`draft of ${showDate(docDate)}`;
           return (
             <li key={id}>
               <span className="grow">
-                <strong>{number ?? t`Draft`}</strong>{' '}
+                {number && <strong>{number}</strong>}{' '}
                 {[kind.describe(document, (warehouse) => names.get(warehouse) ?? ''), noteText(note)]
                   .filter(Boolean)
                   .join(', ')}
               </span>
-              <small>{showDate(docDate)}{status === 'reversed' && t`, reversed`}</small>
-              {canEdit && status === 'draft' && (
-                <>
+              <small>{showDate(docDate)}</small>
+              <DocumentState status={status} />
+              <span className="actions">
+                {canEdit && status === 'draft' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={t`Edit ${name}`}
+                      onClick={() => { setDraft(document); }}
+                    >
+                      {t`Edit`}
+                    </button>
+                    <button
+                      type="button"
+                      className="next"
+                      disabled={busy}
+                      aria-label={t`Post ${name}`}
+                      onClick={() => { act(document, 'post'); }}
+                    >
+                      {t`Post`}
+                    </button>
+                  </>
+                )}
+                {canEdit && status === 'posted' && !reversesId && (
                   <button
                     type="button"
+                    className="undo"
                     disabled={busy}
-                    aria-label={t`Edit ${name}`}
-                    onClick={() => { setDraft(document); }}
+                    aria-label={t`Reverse ${name}`}
+                    onClick={() => { if (confirmReversal()) act(document, 'reverse'); }}
                   >
-                    {t`Edit`}
+                    {t`Reverse`}
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={t`Post ${name}`}
-                    onClick={() => { act(document, 'post'); }}
-                  >
-                    {t`Post`}
-                  </button>
-                </>
-              )}
-              {canEdit && status === 'posted' && !reversesId && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={t`Reverse ${name}`}
-                  onClick={() => { if (confirmReversal()) act(document, 'reverse'); }}
-                >
-                  {t`Reverse`}
-                </button>
-              )}
+                )}
+              </span>
               {document.lines.length > 0 && kind.table(document)}
             </li>
           );
         })}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          {t`Show more`}
-        </button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }
@@ -539,8 +542,7 @@ const OPENING: StockDocumentKind<OpeningStock> = {
 function StockScreen<T extends Document>({ kind }: { kind: StockDocumentKind<T> }) {
   return (
     <>
-      <h1>{kind.title}</h1>
-      <p><Link to="/stock">{t`Back to stock`}</Link></p>
+      <PageHead title={kind.title}><Link to="/stock">{t`Back to stock`}</Link></PageHead>
       <StockDocuments kind={kind} />
     </>
   );

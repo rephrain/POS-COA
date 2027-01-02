@@ -448,3 +448,21 @@ test('a refused sale on credit says why and stays', async () => {
   expect(screen.getByText('Gula')).toBeTruthy();
   expect(field('On credit to Budi')).toBeTruthy();
 });
+
+test('changes a quantity with the buttons, and never below one', async () => {
+  await openAs('cashier');
+  scan('899');
+  await waitFor(() => { expect(field('Quantity of Kopi').value).toBe('1'); });
+  const fewer = screen.getByRole<HTMLButtonElement>('button', { name: 'One less of Kopi' });
+  expect(fewer.disabled).toBe(true);
+  click('One more of Kopi');
+  click('One more of Kopi');
+  expect(field('Quantity of Kopi').value).toBe('3');
+  await totalIs('66,000');
+  fireEvent.click(fewer);
+  expect(field('Quantity of Kopi').value).toBe('2');
+  // A part of one, such as a weight, stays as exact as it was typed.
+  type('Quantity of Kopi', '0,25');
+  click('One more of Kopi');
+  expect(field('Quantity of Kopi').value).toBe('1.25');
+});

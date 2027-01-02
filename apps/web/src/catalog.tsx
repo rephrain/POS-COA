@@ -21,6 +21,7 @@ import { api } from './api.ts';
 import { t, term } from './language.ts';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
+import { Empty, Find, More, Status } from './ui.tsx';
 
 const namedList = listResponseSchema(namedSchema);
 const registerList = listResponseSchema(registerSchema);
@@ -435,23 +436,9 @@ export function Items() {
         </>
       )}
       <Messages notice={notice} error={error} />
-      <form
-        className="row"
-        role="search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setCount(PAGE);
-          setQ(text(new FormData(event.currentTarget), 'q').trim());
-        }}
-      >
-        <label>
-          {t`Find by name, SKU or barcode`}
-          <input name="q" type="search" />
-        </label>
-        <button>{t`Find`}</button>
-      </form>
-      {data?.items.length === 0 && <p>{q ? t`Nothing found for “${q}”.` : t`There are no items yet.`}</p>}
-      <ul className="records" aria-busy={!data}>
+      <Find label={t`Find by name, SKU or barcode`} onFind={(wanted) => { setCount(PAGE); setQ(wanted); }} />
+      {data?.items.length === 0 && <Empty>{q ? t`Nothing found for “${q}”.` : t`There are no items yet.`}</Empty>}
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map((item) => {
           const { id, sku, barcode, name, kind, price, active } = item;
           const details = [
@@ -459,47 +446,46 @@ export function Items() {
             nameIn(data.categories, item.categoryId),
             nameIn(data.taxCodes, item.taxCodeId),
             barcode,
-            !active && term('inactive'),
           ];
           const unit = nameIn(data.units, item.unitId);
           return (
             <li key={id}>
               <span className="grow"><strong>{sku}</strong> {name}</span>
+              {!active && <Status>{term('inactive')}</Status>}
               <small>{details.filter(Boolean).join(', ')}</small>
               <strong>{showAmount(price)}{unit && ` / ${unit}`}</strong>
-              {canEdit && (
-                <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={t`Edit ${name}`}
-                    onClick={() => { setEditing(item); }}
-                  >
-                    {t`Edit`}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={active ? t`Deactivate ${name}` : t`Activate ${name}`}
-                    onClick={() => {
-                      save(item, { ...editable(item), active: !active }, () => {
-                        if (editing?.id === id) startOver();
-                      });
-                    }}
-                  >
-                    {active ? t`Deactivate` : t`Activate`}
-                  </button>
-                </>
-              )}
+              <span className="actions">
+                {canEdit && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={t`Edit ${name}`}
+                      onClick={() => { setEditing(item); }}
+                    >
+                      {t`Edit`}
+                    </button>
+                    <button
+                      type="button"
+                      className="undo"
+                      disabled={busy}
+                      aria-label={active ? t`Deactivate ${name}` : t`Activate ${name}`}
+                      onClick={() => {
+                        save(item, { ...editable(item), active: !active }, () => {
+                          if (editing?.id === id) startOver();
+                        });
+                      }}
+                    >
+                      {active ? t`Deactivate` : t`Activate`}
+                    </button>
+                  </>
+                )}
+              </span>
             </li>
           );
         })}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          {t`Show more`}
-        </button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }

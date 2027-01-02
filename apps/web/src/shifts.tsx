@@ -14,6 +14,7 @@ import { api } from './api.ts';
 import { locale, t } from './language.ts';
 import { loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
+import { Empty, More, Status } from './ui.tsx';
 
 const shiftList = listResponseSchema(shiftSchema);
 const PAGE = 50;
@@ -144,8 +145,8 @@ export function Shifts() {
     <>
       <h1>{t`Shifts`}</h1>
       <Messages notice={notice} error={error} />
-      {data?.items.length === 0 && <p>{t`There are no shifts yet. A shift is opened on the Sell screen.`}</p>}
-      <ul className="records" aria-busy={!data}>
+      {data?.items.length === 0 && <Empty>{t`There are no shifts yet. A shift is opened on the Sell screen.`}</Empty>}
+      <ul className="records docs" aria-busy={!data}>
         {data?.items.map((shift) => (
           <li key={shift.id}>
             <span className="grow">
@@ -155,34 +156,34 @@ export function Shifts() {
               {timeFormat.format(new Date(shift.openedAt))}
               {shift.closedAt && t` to ${timeFormat.format(new Date(shift.closedAt))}`}
             </small>
-            <span>{shift.closedAt ? describeCount(shift) : t`Open, started with ${showAmount(shift.openingCash)}`}</span>
-            {!shift.closedAt && can(tenant.role, 'approve_reversals') && closing !== shift.id && (
-              <button
-                type="button"
-                aria-label={t`Close the shift of ${shift.userEmail}`}
-                onClick={() => { setClosing(shift.id); }}
-              >
-                {t`Close`}
-              </button>
-            )}
+            {shift.closedAt
+              ? <span className="amount">{describeCount(shift)}</span>
+              : <Status tone="good">{t`Open, started with ${showAmount(shift.openingCash)}`}</Status>}
+            <span className="actions">
+              {!shift.closedAt && can(tenant.role, 'approve_reversals') && closing !== shift.id && (
+                <button
+                  type="button"
+                  aria-label={t`Close the shift of ${shift.userEmail}`}
+                  onClick={() => { setClosing(shift.id); }}
+                >
+                  {t`Close`}
+                </button>
+              )}
+            </span>
             {closing === shift.id && !shift.closedAt && (
-              <CloseShift
+              <div className="opened"><CloseShift
                 busy={busy}
                 onCancel={() => { setClosing(null); }}
                 onClose={(countedCash) => {
                   change(async () => t`Shift closed. ${describeCount(await closeShift(shift, countedCash))}`,
                     () => { setClosing(null); });
                 }}
-              />
+              /></div>
             )}
           </li>
         ))}
       </ul>
-      {data?.hasMore && (
-        <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          {t`Show more`}
-        </button>
-      )}
+      <More show={data?.hasMore} busy={busy} onMore={() => { setCount(count + PAGE); }} />
     </>
   );
 }
