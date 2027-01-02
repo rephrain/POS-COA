@@ -68,7 +68,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 ## Phase 8: Indonesia
 
 - [x] T40 Language and numbers
-- [ ] T41 Receipts
+- [x] T41 Receipts
 - [ ] T42 Emails and accounts
 - [ ] T43 Excel files
 - [ ] T44 Guide and rehearsal
@@ -332,7 +332,10 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T40**: the server keeps writing English. The screen finds the translation by pattern (`serverText`), so changing a message means changing its pattern too. Names, notes and accounts that people wrote are never translated; use `noteText` for notes, because the server writes some of them.
 - **T40**: the language is kept in the browser, not in the account. Switching loads the page again, because many texts are made once at the start.
 - **T40, fixed**: a quantity typed as `1.000` was read as 1. Now each language takes only its own separators: in Indonesian a point groups thousands and a comma starts decimals, and `12.5` is refused. In English `1.000` is refused. `amounts.ts` is the only place that reads what people type; use `toPrice` for unit prices.
-- **T40, for T41**: a receipt follows the language of the device and still says `Total IDR`.
+- **T41, spec changed**: `tenants` has `address`, `phone`, `tax_number` and `receipt_note`, all empty at first. Owners set them under Company settings; every role reads them, because cashiers print.
+- **T41**: a receipt shows the company as it is now, so a reprint after a move has the new address. Nothing of it is stored with the sale.
+- **T41**: a return has a receipt once it is approved. Its lines include tax and discount, as the customer paid them. A void, a draft and a reversed return have none.
+- **T41, for T42**: a receipt follows the language of the device that prints it. Once a company has a language, decide if receipts follow that instead.
 - **T40, for T42**: emails and the names a new company starts with (accounts, Cash, Main warehouse, No tax) are still English. They are left out of the test by name, in `NOT_SHOWN` and `EMAIL`.
 - **T40, for T43**: downloads still have English headings and decimal points, and imports read only a point as decimals.
 - **T40, for T44**: both guides still name the buttons in English.

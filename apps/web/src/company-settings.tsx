@@ -16,6 +16,63 @@ export function CompanySettings() {
     <>
       <h1>{t`Company settings`}</h1>
       {data && <p>{t`${data.name}, ${data.currency}, time zone ${data.timezone}`}</p>}
+      <h2>{t`Receipts`}</h2>
+      {data && !can(tenant.role, 'administer') && (
+        <p className="text">{[data.address, data.phone, data.taxNumber && t`NPWP ${data.taxNumber}`, data.receiptNote].filter(Boolean).join('\n') || t`Only the name is on receipts.`}</p>
+      )}
+      {data && can(tenant.role, 'administer') && (
+        <form
+          key={`receipts ${data.version}`}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            const typed = (name: string) => text(form, name).trim() || null;
+            const body = {
+              address: typed('address'),
+              phone: typed('phone'),
+              taxNumber: typed('taxNumber'),
+              receiptNote: typed('receiptNote'),
+              version: data.version,
+            };
+            change(async () => {
+              await api('/company-settings', companySettingsSchema, { method: 'PUT', body });
+              return t`Saved what is on receipts`;
+            });
+          }}
+        >
+          <p>{t`These are printed on every receipt, under ${data.name}. Leave out what you do not want. A receipt is not a tax invoice (faktur pajak).`}</p>
+          <label>
+            {t`Address`}
+            <textarea name="address" rows={2} maxLength={300} defaultValue={data.address ?? ''} />
+          </label>
+          <div className="row">
+            <label>
+              {t`Phone`}
+              <input
+                name="phone"
+                type="tel"
+                pattern="\s*\+?[0-9][0-9 \(\).\-]{2,28}\s*"
+                title={t`Use digits, with an optional + in front`}
+                defaultValue={data.phone ?? ''}
+              />
+            </label>
+            <label>
+              {t`Tax number (NPWP)`}
+              <input
+                name="taxNumber"
+                pattern="\s*[A-Za-z0-9][A-Za-z0-9 .\/\-]{0,39}\s*"
+                title={t`Use letters, digits, dots, dashes or slashes`}
+                defaultValue={data.taxNumber ?? ''}
+              />
+            </label>
+          </div>
+          <label>
+            {t`Closing line (empty for a thank you)`}
+            <textarea name="receiptNote" rows={2} maxLength={300} defaultValue={data.receiptNote ?? ''} />
+          </label>
+          <button disabled={busy}>{t`Save receipts`}</button>
+        </form>
+      )}
       <h2>{t`Cash rounding`}</h2>
       {step && (
         <p>

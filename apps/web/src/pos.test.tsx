@@ -85,7 +85,8 @@ const respond = async (url: string, init: RequestInit): Promise<Response> => {
     '/payment-methods': () => list(qr, cash),
     '/tax-codes': () => list(tax10, with10),
     '/company-settings': () => Response.json({
-      name: 'Shop', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: step, periodLockDays: null, version: 1,
+      name: 'Shop', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: step, periodLockDays: null,
+      address: null, phone: null, taxNumber: null, receiptNote: null, version: 1,
     }),
     '/tax-registration': () => Response.json({ from: '2000-01-01', until: null, version: 1 }),
   };

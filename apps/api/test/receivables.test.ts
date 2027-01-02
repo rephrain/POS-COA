@@ -806,6 +806,7 @@ test('what was refunded keeps its payment, and what was written off is not retur
   const sale = await sell([[item, '2', '1000']], [], '2000');
   const receipt = await receive({ [sale.id]: '2000' });
   const back = await giveBack(sale, '1');
+  expect(back.customerName).toBe('Budi');
   expect(result(await undo(receipt))).toEqual([422, 'refunded']);
   await ok(undoReturn(back));
   await ok(undo(receipt));

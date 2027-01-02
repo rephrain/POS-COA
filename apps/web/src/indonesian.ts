@@ -782,6 +782,19 @@ export const INDONESIAN: Record<string, string> = {
   control: 'kontrol',
   system: 'sistem',
   ' for {0}': ' untuk {0}',
+  'Phone {0}': 'Telp. {0}',
+  'NPWP {0}': 'NPWP {0}',
+  'For sale {0}': 'Untuk penjualan {0}',
+  'Taken off the invoice': 'Dikurangkan dari faktur',
+  'Refunded, {0}': 'Dikembalikan, {0}',
+  'Includes {0} tax': 'Termasuk pajak {0}',
+  Receipts: 'Struk',
+  'Only the name is on receipts.': 'Di struk hanya ada nama perusahaan.',
+  'Saved what is on receipts': 'Isi struk disimpan',
+  'These are printed on every receipt, under {0}. Leave out what you do not want. A receipt is not a tax invoice (faktur pajak).': 'Ini dicetak di setiap struk, di bawah {0}. Kosongkan yang tidak diperlukan. Struk bukan faktur pajak.',
+  Address: 'Alamat',
+  'Closing line (empty for a thank you)': 'Kalimat penutup (kosong untuk ucapan terima kasih)',
+  'Save receipts': 'Simpan struk',
 };
 
 /** Words that are data: roles, statuses, kinds, and what posted an entry. */

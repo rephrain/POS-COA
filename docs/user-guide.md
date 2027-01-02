@@ -63,7 +63,7 @@ Everyone needs an account of their own. Otherwise nobody can tell whose drawer w
 ### A mistake, or goods that come back
 
 - **The sale is wrong and your shift is still open:** a manager or owner opens **Sales** and chooses **Void**. Give back what the screen says. Then enter the sale again.
-- **The customer brings something back:** open **Sales**, find the sale and choose **Return**. Enter how many come back, tick what is damaged, and choose **Save draft**. A manager or owner then chooses **Approve** under **Sales returns**. Only give the money back after that.
+- **The customer brings something back:** open **Sales**, find the sale and choose **Return**. Enter how many come back, tick what is damaged, and choose **Save draft**. A manager or owner then chooses **Approve** under **Sales returns**. Only give the money back after that. **Receipt** at the return prints a receipt for it.
 
 Damaged goods do not go back into stock. A shift must be open for a return. Cashiers see only their own sales, so a manager has to help with a sale by somebody else.
 
@@ -112,7 +112,7 @@ Do this once, in this order. Your accountant can help with steps 2, 3 and 6.
 
 1. **Create the company.** On the sign-in page choose **Create a company** and open the link in the email. Time zone, currency and decimals cannot be changed later.
 2. **Tax.** If the company is PKP, enter the date under **Registered from** on **Tax codes** and choose **Save registration**. Then check the tax codes. A rate cannot be changed once added. If the rate is wrong, add a new code and deactivate the old one. Tick **Prices include this tax** if your shelf prices already hold the tax.
-3. **Company settings.** Choose if cash totals are rounded, such as to 100.
+3. **Company settings.** Choose if cash totals are rounded, such as to 100. Under **Receipts**, enter the address, phone number, NPWP and closing line that customers see.
 4. **Shop.** Add **Units and categories**, then **Warehouses** and registers. Check the **Payment methods**.
 5. **Items, customers, suppliers.** Add them by hand, or many at once under **Import**. Choose what to import, download the empty file, fill it in and save it as CSV. If one row has an error, nothing is imported. Import only adds; it does not change what is there.
 6. **Opening balances.** First save the **Go-live date**, the day you start with the app. Then enter what you had that day:
@@ -180,8 +180,7 @@ Choose an account in a report to see what is behind it. **Download as CSV** is f
 
 ## What the app does not do yet
 
-- No receipt for a return. Write one by hand if the customer wants it.
-- Receipts are in English, without address, phone number or NPWP. They are not tax invoices (faktur pajak).
+- Receipts are not tax invoices (faktur pajak).
 - No payments to suppliers in advance.
 - It does not work without internet.
 - It does not move money, send orders or file tax.

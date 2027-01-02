@@ -63,7 +63,7 @@ Setiap orang harus punya akun sendiri. Kalau tidak, tidak ada yang tahu laci sia
 ### Salah input, atau barang dikembalikan
 
 - **Penjualan salah dan shift Anda masih terbuka:** manajer atau pemilik membuka **Sales** dan memilih **Void** (batalkan). Kembalikan uang sesuai yang tertulis di layar. Lalu masukkan penjualan yang benar.
-- **Pelanggan mengembalikan barang:** buka **Sales**, cari penjualannya, dan pilih **Return**. Isi jumlah yang kembali, centang yang rusak, lalu pilih **Save draft**. Manajer atau pemilik kemudian memilih **Approve** di **Sales returns**. Serahkan uangnya hanya setelah itu.
+- **Pelanggan mengembalikan barang:** buka **Sales**, cari penjualannya, dan pilih **Return**. Isi jumlah yang kembali, centang yang rusak, lalu pilih **Save draft**. Manajer atau pemilik kemudian memilih **Approve** di **Sales returns**. Serahkan uangnya hanya setelah itu. **Receipt** di retur itu mencetak struknya.
 
 Barang rusak tidak kembali ke stok. Retur hanya bisa dibuat selama ada shift yang terbuka. Kasir hanya melihat penjualannya sendiri, jadi untuk penjualan kasir lain, mintalah bantuan manajer.
 
@@ -112,7 +112,7 @@ Lakukan sekali, sesuai urutan ini. Akuntan Anda bisa membantu di langkah 2, 3, d
 
 1. **Buat perusahaan.** Di halaman masuk, pilih **Create a company** dan buka tautan di email. Zona waktu, mata uang, dan jumlah desimal tidak bisa diubah lagi.
 2. **Pajak.** Jika perusahaan adalah PKP, isi tanggalnya di **Registered from** pada layar **Tax codes**, lalu pilih **Save registration**. Kemudian periksa kode pajaknya. Tarif tidak bisa diubah setelah ditambahkan. Jika tarifnya salah, tambahkan kode baru dan nonaktifkan yang lama. Centang **Prices include this tax** jika harga jual Anda sudah termasuk pajak.
-3. **Company settings** (pengaturan perusahaan). Tentukan apakah total tunai dibulatkan, misalnya ke 100.
+3. **Company settings** (pengaturan perusahaan). Tentukan apakah total tunai dibulatkan, misalnya ke 100. Di **Receipts**, isi alamat, nomor telepon, NPWP, dan kalimat penutup yang dilihat pelanggan.
 4. **Toko.** Tambahkan satuan dan kategori di **Units and categories**, lalu gudang dan mesin kasir di **Warehouses**. Periksa **Payment methods** (cara bayar).
 5. **Barang, pelanggan, pemasok.** Tambahkan satu per satu, atau banyak sekaligus lewat **Import**. Pilih apa yang diimpor, unduh berkas kosongnya, isi, lalu simpan sebagai CSV. Jika satu baris salah, tidak ada yang diimpor. Impor hanya menambah; data yang sudah ada tidak berubah.
 6. **Opening balances** (saldo awal). Simpan dulu **Go-live date**, yaitu hari Anda mulai memakai aplikasi. Lalu masukkan keadaan pada hari itu:
@@ -180,8 +180,7 @@ Pilih akun di laporan untuk melihat rinciannya. **Download as CSV** untuk dibuka
 
 ## Yang belum bisa dilakukan aplikasi
 
-- Tidak ada struk untuk retur. Tulis tangan jika pelanggan memintanya.
-- Struk berbahasa Inggris, tanpa alamat, nomor telepon, atau NPWP. Struk bukan faktur pajak.
+- Struk bukan faktur pajak.
 - Tidak ada uang muka ke pemasok.
 - Aplikasi tidak bisa dipakai tanpa internet.
 - Aplikasi tidak memindahkan uang, mengirim pesanan, atau melaporkan pajak.

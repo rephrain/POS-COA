@@ -56,7 +56,8 @@ async function writeAll(tx: Transaction, tenantId: string, zip: ZipWriter): Prom
 
   // These two have no RLS, so they are limited to the company here.
   const company = text('name', 'slug', 'timezone', 'currency', 'decimals', 'cash_rounding_step', 'go_live_date',
-    'tax_registered_from', 'tax_registered_until', 'period_lock_days', 'created_at');
+    'tax_registered_from', 'tax_registered_until', 'period_lock_days', 'address', 'phone', 'tax_number',
+    'receipt_note', 'created_at');
   await zip.add('company.csv', toCsv(tx, company, sql`SELECT ${select(company)} FROM ${tenants} WHERE id = ${sql.raw(`'${tenantId}'`)}`));
   const people = text('id', 'email', 'role', 'active', 'joined_at');
   await zip.add(

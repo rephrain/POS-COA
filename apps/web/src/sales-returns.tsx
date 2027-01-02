@@ -1,5 +1,6 @@
 import {
   can,
+  companySettingsSchema,
   listResponseSchema,
   returnableSaleSchema,
   salesReturnSchema,
@@ -14,6 +15,7 @@ import { api } from './api.ts';
 import { confirmReversal } from './entries.tsx';
 import { useAction } from './form.tsx';
 import { noteText, rich, t } from './language.ts';
+import { PrintReturn } from './receipt.tsx';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 
@@ -180,9 +182,19 @@ export function SalesReturns() {
   const canApprove = can(tenant.role, 'approve_reversals');
   const [params, setParams] = useSearchParams();
   const [count, setCount] = useState(PAGE);
-  const load = useMemo(() => () => loadFirst('/sales-returns', returnList, count), [count]);
+  const load = useMemo(
+    () => async () => {
+      const [returns, settings] = await Promise.all([
+        loadFirst('/sales-returns', returnList, count),
+        api('/company-settings', companySettingsSchema),
+      ]);
+      return { ...returns, settings };
+    },
+    [count],
+  );
   const { busy, error, notice, data, change } = useRecords(load);
   const [draft, setDraft] = useState<SalesReturn | null>(null);
+  const [opened, setOpened] = useState<string | null>(null);
   const saleId = draft?.saleId ?? params.get('sale');
   const startOver = () => {
     setDraft(null);
@@ -267,6 +279,16 @@ export function SalesReturns() {
                   {t`Approve`}
                 </button>
               )}
+              {status === 'posted' && !document.reversesId && (
+                <button
+                  type="button"
+                  aria-expanded={opened === id}
+                  aria-label={t`Receipt of ${name}`}
+                  onClick={() => { setOpened(opened === id ? null : id); }}
+                >
+                  {opened === id ? t`Close` : t`Receipt`}
+                </button>
+              )}
               {canApprove && status === 'posted' && !document.reversesId && shiftOpen && (
                 <button
                   type="button"
@@ -286,6 +308,11 @@ export function SalesReturns() {
                     <p key={saleLineId}>{showAmount(qty)} × {item}{!restock && t`, damaged`}</p>
                   ))}
                   <p>{status === 'draft' ? t`To approve: ` : t`Done: `}{refundText(document)}</p>
+                </div>
+              )}
+              {opened === id && status === 'posted' && (
+                <div className="opened">
+                  <PrintReturn document={document} settings={data.settings} />
                 </div>
               )}
             </li>

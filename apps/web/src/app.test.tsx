@@ -1444,7 +1444,8 @@ test('buys goods and a service that are paid at once', async () => {
 test('the owner sets the cash rounding, and others only read it', async () => {
   const settings = (cashRoundingStep: string, version: number) =>
     Response.json({
-      name: 'Shop A', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep, periodLockDays: null, version,
+      name: 'Shop A', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep, periodLockDays: null,
+      address: null, phone: null, taxNumber: null, receiptNote: null, version,
     });
   const fetch = open(
     '/company-settings',
@@ -1460,4 +1461,27 @@ test('the owner sets the cash rounding, and others only read it', async () => {
   open('/company-settings', Response.json({ ...ready, tenant }), settings('100.0000', 2));
   await screen.findByText(/^Cash totals are rounded/);
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+});
+
+test('the owner sets what is on receipts', async () => {
+  const settings = (version: number, change: object = {}) =>
+    Response.json({
+      name: 'Shop A', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: '0', periodLockDays: null,
+      address: null, phone: '022-123', taxNumber: null, receiptNote: null, version, ...change,
+    });
+  const fetch = open('/company-settings', Response.json(ready), settings(1), settings(2), settings(2));
+  await screen.findByLabelText('Address');
+  type('Address', ' Jl. Merdeka 1\nBandung ');
+  type('Phone', '');
+  type('Tax number (NPWP)', '01.234.567.8-901.000');
+  await click('Save receipts');
+  expect(await screen.findByText('Saved what is on receipts')).toBeTruthy();
+  expect(requests(fetch).map(({ body }) => body)).toEqual([
+    { address: 'Jl. Merdeka 1\nBandung', phone: null, taxNumber: '01.234.567.8-901.000', receiptNote: null, version: 1 },
+  ]);
+  cleanup();
+  const tenant = { ...shop, role: 'cashier' as const };
+  open('/company-settings', Response.json({ ...ready, tenant }), settings(2, { taxNumber: '01.234' }));
+  expect((await screen.findByText(/022-123/)).textContent).toBe('022-123\nNPWP 01.234');
+  expect(screen.queryByRole('button', { name: 'Save receipts' })).toBeNull();
 });

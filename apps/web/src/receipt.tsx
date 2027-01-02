@@ -1,7 +1,7 @@
-import { Decimal, roundMoney, type CompanySettings, type Sale } from '@pos/shared';
-import { useEffect, useRef, useState } from 'react';
+import { Decimal, roundMoney, type CompanySettings, type Sale, type SalesReturn } from '@pos/shared';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { showAmount, showDate } from './amounts.ts';
+import { showAmount, showDate, showMoney } from './amounts.ts';
 import { locale, t } from './language.ts';
 
 /** The paper in millimetres. Printers leave a border, so the text is narrower. */
@@ -20,6 +20,7 @@ interface Props {
   settings: CompanySettings;
   cash?: CashGiven | undefined;
 }
+type PaperProps = { preview?: boolean; onPrinted?: () => void };
 
 const show = (amount: Decimal) => showAmount(amount.toFixed());
 const showTime = (time: string, timeZone: string) =>
@@ -41,13 +42,36 @@ function amountsOf({ lines, tax }: Sale, decimals: number) {
   };
 }
 
+/** The company as it is now, also on a reprint. */
+function Head({ name, address, phone, taxNumber }: CompanySettings) {
+  return (
+    <>
+      <h2>{name}</h2>
+      {address && <p className="text">{address}</p>}
+      {phone && <p>{t`Phone ${phone}`}</p>}
+      {taxNumber && <p>{t`NPWP ${taxNumber}`}</p>}
+    </>
+  );
+}
+function Total({ amount, currency }: { amount: string; currency: string }) {
+  const shown = showMoney(amount, currency);
+  return (
+    <>
+      {/* Once: Rp is in front of the amount already, or the currency is here. */}
+      <dt className="total">{shown === showAmount(amount) ? t`Total ${currency}` : t`Total`}</dt>
+      <dd className="total">{shown}</dd>
+    </>
+  );
+}
+const Foot = ({ receiptNote }: CompanySettings) => <p className="text">{receiptNote ?? t`Thank you`}</p>;
+
 function Receipt({ sale, settings, cash }: Props) {
   const { lines, subtotal, added, included } = amountsOf(sale, settings.decimals);
   const rounding = new Decimal(sale.rounding);
   return (
     <>
-      <h2>{settings.name}</h2>
-      <p>
+      <Head {...settings} />
+      <p className="facts">
         {sale.number}<br />
         {sale.postedAt && showTime(sale.postedAt, settings.timezone)}<br />
         {sale.registerName}
@@ -67,8 +91,7 @@ function Receipt({ sale, settings, cash }: Props) {
         {(!added.isZero() || !rounding.isZero()) && <><dt>{t`Subtotal`}</dt><dd>{show(subtotal)}</dd></>}
         {!added.isZero() && <><dt>{t`Tax`}</dt><dd>{show(added)}</dd></>}
         {!rounding.isZero() && <><dt>{t`Rounding`}</dt><dd>{show(rounding)}</dd></>}
-        <dt className="total">{t`Total ${settings.currency}`}</dt>
-        <dd className="total">{showAmount(sale.total)}</dd>
+        <Total amount={sale.total} currency={settings.currency} />
       </dl>
       <dl>
         {sale.payments.map(({ methodName, amount, reference }, index) => (
@@ -87,7 +110,47 @@ function Receipt({ sale, settings, cash }: Props) {
         )}
       </dl>
       {!included.isZero() && <p>{t`Prices include ${show(included)} tax`}</p>}
-      <p>{t`Thank you`}</p>
+      <Foot {...settings} />
+    </>
+  );
+}
+
+/** What came back and what the customer got for it. */
+function ReturnReceipt({ document, settings }: { document: SalesReturn; settings: CompanySettings }) {
+  const { number, postedAt, saleNumber, customerName, registerName, lines, rounding, tax, total, appliedAmount, refunds } = document;
+  const isSet = (amount: string) => /[1-9]/.test(amount);
+  return (
+    <>
+      <Head {...settings} />
+      <p className="facts">
+        <strong>{t`Return`}</strong><br />
+        {number}<br />
+        {t`For sale ${saleNumber}`}<br />
+        {postedAt && showTime(postedAt, settings.timezone)}<br />
+        {registerName}
+        {customerName && <><br />{t`Customer: ${customerName}`}</>}
+      </p>
+      <dl>
+        {lines.map(({ saleLineId, name, qty, netAmount, taxAmount }) => (
+          <div key={saleLineId} className="item">
+            <dt>{showAmount(qty)} × {name}</dt><dd>{show(new Decimal(netAmount).plus(taxAmount))}</dd>
+          </div>
+        ))}
+      </dl>
+      <dl>
+        {isSet(rounding) && <><dt>{t`Rounding`}</dt><dd>{showAmount(rounding)}</dd></>}
+        <Total amount={total} currency={settings.currency} />
+      </dl>
+      <dl>
+        {isSet(appliedAmount) && <><dt>{t`Taken off the invoice`}</dt><dd>{showAmount(appliedAmount)}</dd></>}
+        {refunds.map(({ methodName, amount }, index) => (
+          <div key={index} className="item">
+            <dt>{t`Refunded, ${methodName}`}</dt><dd>{showAmount(amount)}</dd>
+          </div>
+        ))}
+      </dl>
+      {isSet(tax) && <p>{t`Includes ${showAmount(tax)} tax`}</p>}
+      <Foot {...settings} />
     </>
   );
 }
@@ -96,8 +159,7 @@ function Receipt({ sale, settings, cash }: Props) {
  * Prints a receipt from the browser. The copy to print sits outside the app, so that nothing else
  * is on the paper, and the page is as long as the receipt.
  */
-export function PrintReceipt(props: Props & { preview?: boolean; onPrinted?: () => void }) {
-  const { preview, onPrinted, ...receipt } = props;
+function Print({ number, preview, onPrinted, children }: PaperProps & { number: string | null; children: ReactNode }) {
   const [paper, setPaper] = useState<Paper>(() => (localStorage.getItem(PAPER_PLACE) === '58' ? 58 : 80));
   const copy = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLStyleElement | null>(null);
@@ -131,16 +193,27 @@ export function PrintReceipt(props: Props & { preview?: boolean; onPrinted?: () 
         <button type="button" onClick={print}>{t`Print receipt`}</button>
       </div>
       {preview && (
-        <div className="receipt" style={style} role="region" aria-label={t`Receipt ${receipt.sale.number ?? ''}`}>
-          <Receipt {...receipt} />
+        <div className="receipt" style={style} role="region" aria-label={t`Receipt ${number ?? ''}`}>
+          {children}
         </div>
       )}
       {createPortal(
         <div ref={copy} className="receipt to-print" style={style} aria-hidden="true">
-          <Receipt {...receipt} />
+          {children}
         </div>,
         document.body,
       )}
     </>
   );
 }
+
+export const PrintReceipt = ({ preview, onPrinted, ...receipt }: Props & PaperProps) => (
+  <Print number={receipt.sale.number} {...(preview && { preview })} {...(onPrinted && { onPrinted })}>
+    <Receipt {...receipt} />
+  </Print>
+);
+export const PrintReturn = (props: { document: SalesReturn; settings: CompanySettings }) => (
+  <Print number={props.document.number} preview>
+    <ReturnReceipt {...props} />
+  </Print>
+);

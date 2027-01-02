@@ -1,4 +1,4 @@
-import type { Role, Sale, SessionState } from '@pos/shared';
+import type { CompanySettings, Role, Sale, SessionState } from '@pos/shared';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -22,6 +22,8 @@ const paid = (methodName: string, amount: string, reference: string | null = nul
 
 const print = vi.fn();
 let asked: string[];
+/** What the company prints on receipts. */
+let details: Partial<CompanySettings> = {};
 function openWith(role: Role, ...sales: Sale[]) {
   asked = [];
   const tenant = { id: uuid(), name: 'Toko Demo', role };
@@ -31,7 +33,8 @@ function openWith(role: Role, ...sales: Sale[]) {
     if (url.includes('/session')) return Promise.resolve(Response.json(session));
     if (url.includes('/company-settings')) {
       return Promise.resolve(Response.json({
-        name: 'Toko Demo', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: '0', periodLockDays: null, version: 1,
+        name: 'Toko Demo', currency: 'IDR', timezone: 'Asia/Jakarta', decimals: 0, cashRoundingStep: '0', periodLockDays: null,
+        address: null, phone: null, taxNumber: null, receiptNote: null, version: 1, ...details,
       }));
     }
     return Promise.resolve(Response.json({ items: sales, nextCursor: null }));
@@ -42,6 +45,7 @@ beforeEach(() => { vi.stubGlobal('print', print); });
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  details = {};
   print.mockClear();
   vi.unstubAllGlobals();
 });
@@ -105,6 +109,21 @@ test('both kinds of tax on one receipt, and none when nothing was taxed', async 
   receipt = await openReceipt('INV-2026-000002');
   expect(rows(receipt)).toEqual(['0.25 × 20,000 | 5,000', 'Total IDR | 5,000']);
   expect(receipt.textContent).not.toMatch(/tax/i);
+});
+
+test('the address, phone, NPWP and closing line of the company are on the receipt', async () => {
+  openWith('cashier', sale({}));
+  let receipt = await openReceipt();
+  expect(receipt.textContent).toMatch(/^Toko DemoINV-.*Thank you$/s);
+  expect(receipt.textContent).not.toMatch(/Phone|NPWP/);
+  cleanup();
+  details = { address: 'Jl. Merdeka 1\nBandung', phone: '022-123', taxNumber: '01.234.567.8-901.000', receiptNote: 'Barang tidak bisa ditukar' };
+  openWith('cashier', sale({}));
+  receipt = await openReceipt();
+  expect(receipt.textContent).toMatch(
+    /^Toko DemoJl\. Merdeka 1\nBandungPhone 022-123NPWP 01\.234\.567\.8-901\.000INV-.*Barang tidak bisa ditukar$/s,
+  );
+  expect(receipt.textContent).not.toContain('Thank you');
 });
 
 test('prints one copy on the chosen paper, and remembers it', async () => {
