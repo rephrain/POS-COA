@@ -73,6 +73,7 @@ Platform	/platform/tenants with suspend, resume, export and delete actions. Expo
 Documents are posted with POST /{resource}/{id}/post and reversed with /reverse. A POS sale posts in one request.
 Screens
 Area	Screens
+Public	Landing page, at the start address for people who are not signed in
 Access	Signup, login, password reset, two-factor, users
 Setup	Company settings, opening balances, accounts, tax codes, payment methods, periods, warehouses, registers
 Catalog	Items, partners, CSV import

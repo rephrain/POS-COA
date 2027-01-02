@@ -20,31 +20,44 @@ export function useSession(): SignedIn {
   return session;
 }
 
-type View = 'loading' | 'failed' | 'signed_out' | SessionState;
+type View = 'loading' | 'failed' | 'visitor' | 'signed_out' | SessionState;
+
+/** Kept in the browser while someone is signed in, so that they do not see the public page first. */
+const PLACE = 'signed-in';
 
 interface GateProps {
   children: ReactNode;
   /** Shown instead, also to people without a company. For the screens of platform administrators. */
   platform?: (session: Omit<SignedIn, 'tenant'>) => ReactNode;
+  /** Shown to people who are not signed in, before they ask to sign in. */
+  visitor?: ReactNode;
 }
 
 /** Shows the sign-in steps until the session is ready, then the app. */
-export function SessionGate({ children, platform }: GateProps) {
+export function SessionGate({ children, platform, visitor }: GateProps) {
   const [view, setView] = useState<View>('loading');
 
   const load = useCallback(() => {
     api('/session', sessionSchema).then(setView, (error: unknown) => {
       const signedOut = error instanceof ApiRequestError && error.status === 401;
-      setView(signedOut ? 'signed_out' : 'failed');
+      if (signedOut) localStorage.removeItem(PLACE);
+      setView(signedOut ? 'visitor' : 'failed');
     });
   }, []);
   useEffect(load, [load]);
 
+  const signedIn = typeof view === 'object';
+  useEffect(() => {
+    if (signedIn) localStorage.setItem(PLACE, 'yes');
+  }, [signedIn]);
+
   const signOut = async () => {
     await api('/logout', z.undefined(), { method: 'POST' });
+    localStorage.removeItem(PLACE);
     setView('signed_out');
   };
 
+  if (visitor && (view === 'visitor' || (view === 'loading' && !localStorage.getItem(PLACE)))) return visitor;
   if (view === 'loading') return <main aria-busy="true" />;
   if (view === 'failed') {
     return (
@@ -55,7 +68,7 @@ export function SessionGate({ children, platform }: GateProps) {
       </main>
     );
   }
-  if (view === 'signed_out') return <Login onDone={setView} />;
+  if (view === 'visitor' || view === 'signed_out') return <Login onDone={setView} />;
   if (view.status === 'totp_required') return <TwoFactor onDone={setView} onSignOut={signOut} />;
   if (view.status === 'totp_setup_required') {
     return <SetUpTwoFactor onDone={setView} onSignOut={signOut} />;

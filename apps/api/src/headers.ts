@@ -9,6 +9,7 @@ const CONTENT_POLICY = [
   // may be loaded from elsewhere.
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self'",
+  "font-src 'self'",
   "connect-src 'self'",
   "form-action 'self'",
   "base-uri 'none'",

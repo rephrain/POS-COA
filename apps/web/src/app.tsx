@@ -1,6 +1,6 @@
 import { can } from '@pos/shared';
-import { useState } from 'react';
-import { Link, Outlet, Route, Routes } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
 import { Alerts } from './alerts.tsx';
 import { Accounts, PaymentMethods, TaxCodes } from './accounting-setup.tsx';
 import { Items, UnitsAndCategories, Warehouses } from './catalog.tsx';
@@ -15,6 +15,7 @@ import {
 import { TaxSettlements, YearEnd } from './closing.tsx';
 import { CompanySettings } from './company-settings.tsx';
 import { LanguageSwitch } from './form.tsx';
+import { Landing } from './landing.tsx';
 import { Import, OpeningBalances } from './opening.tsx';
 import { Customers, Suppliers } from './partners.tsx';
 import { Platform } from './platform.tsx';
@@ -38,6 +39,7 @@ import { Users } from './users.tsx';
 function Layout() {
   const { email, tenant, signOut, platformAdmin } = useSession();
   const [failed, setFailed] = useState(false);
+  useEffect(() => { document.title = tenant.name; }, [tenant.name]);
   return (
     <>
       <header>
@@ -112,6 +114,12 @@ function Layout() {
   );
 }
 
+/** The app of a company. People who are not signed in see the public page at the start address. */
+function Company() {
+  const atStart = useLocation().pathname === '/';
+  return <SessionGate key="company" visitor={atStart && <Landing />}><Layout /></SessionGate>;
+}
+
 function Home() {
   const { tenant } = useSession();
   return (
@@ -144,8 +152,9 @@ export function App() {
         element={<SessionGate key="platform" platform={(session) => <Platform {...session} />}>{null}</SessionGate>}
       />
       {/* The key loads the session again on the way from the platform, which can suspend the company. */}
-      <Route element={<SessionGate key="company"><Layout /></SessionGate>}>
+      <Route element={<Company />}>
         <Route index element={<Home />} />
+        <Route path="sign-in" element={<Navigate to="/" replace />} />
         <Route path="sell" element={<Sell />} />
         <Route path="sales" element={<Sales />} />
         <Route path="sales-returns" element={<SalesReturns />} />

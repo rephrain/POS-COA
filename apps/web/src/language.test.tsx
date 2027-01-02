@@ -195,7 +195,7 @@ test('reads amounts as people write them in English', async () => {
 test('is in Indonesian until someone switches to English on this device', async () => {
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ code: 'x', message: 'Sign in to continue' }, { status: 401 }))));
   const { App } = await import('./app.tsx');
-  render(<MemoryRouter><App /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/sign-in']}><App /></MemoryRouter>);
   expect(await screen.findByRole('heading', { name: 'Masuk' })).toBeTruthy();
   expect(screen.getByLabelText('Kata sandi')).toBeTruthy();
   const reload = vi.fn();
