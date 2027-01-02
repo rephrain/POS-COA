@@ -10,20 +10,20 @@ related_targets: []
 - **Scope:** the public page at `/` for people who are not signed in. Mode: Persuade.
 - **Audience:** owners of small and medium shops, and their accountants.
 - **Job:** understand in seconds that selling, buying and counting produce the books, then create a company.
-- **Proof:** the checked practice week in `docs/pilot.md`. Every amount on the page comes from it. No customers, prices, savings or benchmarks exist, so none are shown.
-- **Constraints:** both languages (Indonesian is the default), WCAG 2.2 AA, no new dependencies, only real destinations, no screenshots presented as real.
+- **Proof:** the checked practice week in `docs/pilot.md`, held in `src/landing-week.ts`. No customers, prices, savings or benchmarks exist, so none are shown.
+- **Constraints:** both languages (Indonesian is the default), WCAG 2.2 AA, no new dependencies, only real destinations, illustrations are called illustrations.
 - **Open:** the user guide has no address in the app, so the page cannot link to it.
 
 ## Direction contract
 
-**THESIS:** The page is one T-account. What happened stands left of the rule, what is booked stands right of it. It refuses the floating dashboard with invented charts.
+**THESIS:** Every entry is a valuable document, so it is engraved like a banknote. The line pattern is drawn from its amounts. It refuses floating dashboard cards and decoration that means nothing.
 
-**OWN-WORLD:** White sheets, ink `#0b1220`, and the cobalt of the app used as whole fields. One grotesque with tabular figures. The T rule and the double rule under totals, as accountants draw them. Radius 8px, as in the app.
+**OWN-WORLD:** Ivory `#f5f0e6`, midnight `#0c1730`, slate, and blue only where something moves or is open. Hedvig Letters Serif, Host Grotesk, and Spline Sans Mono for data. Hairlines, radius 3px, the double rule under totals.
 
-**STORY:** An event in the shop becomes a balanced entry without anybody booking it. The visitor sees it for four events, then how each part of the app feeds it, then creates a company.
+**STORY:** One event becomes an entry. A whole week of events becomes the books. Then each place of work, the rules behind it, and the reports that add up. Then: nothing is erased, companies stay apart, questions, start.
 
-**FIRST VIEWPORT:** The headline runs across the full width in two lines. Below it the copy stands left and the two actions right. A cobalt field starts above the fold and carries the sheet: document left, entry right. On choosing an event, its amounts move from the document into debit and credit. That is the only large motion.
+**FIRST VIEWPORT:** Headline in four lines at the left with text, actions and four events to choose. At the right a midnight plate to the edge: the document, the seal with the total in its middle, what changes in the shop, and the entry that lies over the lower corner. Threads join each amount to its column. All of it fits 1440 by 900.
 
-**FORM:** seed: none (pinned). "Create a premium, modern B2B SaaS aesthetic", "restrained colors, and strong contrast", "Landing page structure: Build the following sections", "Preserve the existing design system where possible".
+**FORM:** seed: none (pinned). "Ivory and deep navy color relationships", "elegant editorial display typeface", "Fine grid lines", "a large, beautifully designed product experience", "Avoid repeating the same three-column card layout".
 
 **FINISH:** "unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance"
