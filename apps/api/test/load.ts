@@ -22,11 +22,15 @@ const PEAK_SECONDS = 15;
 /** One customer per register every so many seconds. */
 const CUSTOMER_EVERY = 8;
 /** What people still find fast, in milliseconds, for 95 of 100 requests. */
-const LIMITS: Record<string, number> = {
+const NORMAL_LIMITS: Record<string, number> = {
   scan: 200, sell: 500, receipt: 300, list: 500, report: 1000, 'large report': 5000, download: 20_000,
   // They wait for each other.
   'too many': 60_000,
 };
+/** How many times as long is fine. Only for CI, whose machines are slow and not equally fast each time. */
+const SLACK = number('SLACK', 1);
+if (!(SLACK >= 1)) throw new Error('SLACK must be 1 or more');
+const LIMITS = Object.fromEntries(Object.entries(NORMAL_LIMITS).map(([kind, limit]) => [kind, limit * SLACK]));
 
 const APP = required('APP_URL');
 const { db, pool } = createDatabase(databaseUrl('DATABASE_URL'));
@@ -214,6 +218,7 @@ for (let sold = 0; sold < SALES_A_DAY; sold++) {
 await addHistory(large);
 const { rows: [size] } = await superuser.query<{ text: string }>(
   `SELECT pg_size_pretty(pg_database_size(current_database())) || ', ' || (SELECT count(*) FROM sales WHERE tenant_id = $1) || ' sales in the largest company' AS text`, [large.tenantId]);
+if (SLACK > 1) say(`The limits on time are ${SLACK} times as long as normal.`);
 say(`${COMPANIES} companies, database ${size?.text ?? ''}`);
 // The minute of the limit per company starts again.
 await wait(1000 * number('PAUSE', 10));

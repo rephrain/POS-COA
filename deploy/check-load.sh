@@ -2,7 +2,7 @@
 # The load test. Starts the production stack with its limits on memory and throwaway secrets, lets
 # the registers of many companies sell at once, and removes it again. Needs the image that POS_IMAGE
 # names. What it does and what counts as slow is in apps/api/test/load.ts, with settings such as
-# DAYS=365 for a longer history, COMPANIES and SECONDS.
+# DAYS=365 for a longer history, COMPANIES and SECONDS. SLACK=4 allows 4 times as long, for CI only.
 set -eu
 cd "$(dirname "$0")"
 PROJECT=pos-load
@@ -42,7 +42,7 @@ docker run --rm --init --network "${PROJECT}_data" \
   --volume "$SECRETS_DIR/postgres_password:/secrets/postgres_password:ro" \
   --env APP_URL=http://app:3000 --env DATABASE_URL=postgres://pos_app@db:5432/pos \
   --env DATABASE_PASSWORD_FILE=/secrets/db_app_password --env SUPERUSER_PASSWORD_FILE=/secrets/postgres_password \
-  --env DAYS --env COMPANIES --env SECONDS --env PAUSE "$POS_IMAGE" node apps/api/test/load.ts || failed=1
+  --env DAYS --env COMPANIES --env SECONDS --env PAUSE --env SLACK "$POS_IMAGE" node apps/api/test/load.ts || failed=1
 # What it took. A container that ran out of memory would have started again.
 docker stats --no-stream --format '  {{.Name}}: {{.MemUsage}}' $(stack ps --quiet db app worker)
 for container in $(stack ps --quiet db app worker); do
