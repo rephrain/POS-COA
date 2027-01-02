@@ -53,8 +53,9 @@ jobs:
       - name: Look for known vulnerabilities in the images
         run: sh deploy/check-images.sh
       - name: Let many companies sell at once
-        # Long enough that reports of one company could slow down the others.
-        run: DAYS=250 sh deploy/check-load.sh
+        # Long enough that reports of one company could slow down the others. These machines are slow,
+        # so this finds errors and what became very slow. The normal limits are for the real server.
+        run: DAYS=250 SLACK=4 sh deploy/check-load.sh
       - name: Show logs
         if: failure()
         run: docker compose -f deploy/compose.yaml logs
