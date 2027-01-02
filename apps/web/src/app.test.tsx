@@ -333,13 +333,13 @@ test('the owner sets the PPN registration, and an accountant only sees it', asyn
   await screen.findByLabelText('Registered from');
   type('Registered from', '2027-01-01');
   await click('Save registration');
-  expect(await screen.findByText('Sales are taxed from 2027-01-01.')).toBeTruthy();
+  expect(await screen.findByText('Sales are taxed from Jan 1, 2027.')).toBeTruthy();
   expect(requests(fetch)[0]?.body).toEqual({ from: '2027-01-01', until: null, version: 1 });
 
   cleanup();
   const tenant = { ...shop, role: 'accountant' as const };
   open('/tax-codes', Response.json({ ...ready, tenant }), list(), Response.json(since));
-  expect(await screen.findByText('Sales are taxed from 2027-01-01.')).toBeTruthy();
+  expect(await screen.findByText('Sales are taxed from Jan 1, 2027.')).toBeTruthy();
   expect(screen.queryByLabelText('Registered from')).toBeNull();
 });
 

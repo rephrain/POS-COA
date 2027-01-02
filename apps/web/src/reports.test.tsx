@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { App } from './app.tsx';
-import { today } from './entries.tsx';
+import { today } from './amounts.ts';
 
 const uuid = () => crypto.randomUUID();
 const [cash, sales, returns] = [uuid(), uuid(), uuid()];

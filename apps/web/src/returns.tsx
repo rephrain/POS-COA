@@ -9,21 +9,14 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Messages, text } from './accounting-setup.tsx';
+import { AMOUNT_PATTERN, AMOUNT_TITLE, showAmount, showDate, toAmount, toPrice, trimAmount } from './amounts.ts';
 import { api } from './api.ts';
-import {
-  AMOUNT_PATTERN,
-  AMOUNT_TITLE,
-  confirmReversal,
-  showAmount,
-  showDate,
-  toAmount,
-  trimAmount,
-} from './entries.tsx';
+import { confirmReversal } from './entries.tsx';
 import { useAction } from './form.tsx';
+import { noteText, t } from './language.ts';
 import { SupplierSelect } from './purchasing.tsx';
 import { loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
-import { showCost } from './stock-documents.tsx';
 
 const returnList = listResponseSchema(purchaseReturnSchema);
 const PAGE = 50;
@@ -45,13 +38,13 @@ async function loadSource(supplierId: string, billId: string | null): Promise<So
   if (billId) {
     const path = `/purchase-returns/returnable?billId=${encodeURIComponent(billId)}`;
     const { supplierName, billNumber, ...bill } = await api(path, returnableSchema);
-    return { ...bill, title: `Goods of ${billNumber} from ${supplierName}` };
+    return { ...bill, title: t`Goods of ${billNumber} from ${supplierName}` };
   }
   const path = `/supplier-bills/unbilled?supplierId=${encodeURIComponent(supplierId)}`;
   const { items } = await api(path, unbilledSchema);
   return {
     supplierId,
-    title: 'Goods that are not billed yet',
+    title: t`Goods that are not billed yet`,
     items: items.map(({ cost, ...line }) => ({ ...line, price: cost })),
   };
 }
@@ -72,7 +65,7 @@ function ReturnForm(props: {
     Object.fromEntries(
       draft?.lines.map(({ receiptLineId, qty, creditPrice }) => [
         receiptLineId,
-        { qty: trimAmount(qty), price: showCost(creditPrice) },
+        { qty: trimAmount(qty), price: trimAmount(creditPrice) },
       ]) ?? [],
     ),
   );
@@ -88,7 +81,7 @@ function ReturnForm(props: {
     .map(({ receiptLineId, price }) => ({
       receiptLineId,
       qty: toAmount(entered[receiptLineId]?.qty ?? ''),
-      creditPrice: billId ? toAmount(entered[receiptLineId]?.price ?? showCost(price)) : null,
+      creditPrice: billId ? toPrice(entered[receiptLineId]?.price ?? trimAmount(price)) : null,
     }))
     .filter(({ qty }) => /[1-9]/.test(qty));
   const field = (id: string, name: 'qty' | 'price', label: string, initial: string) => (
@@ -124,21 +117,21 @@ function ReturnForm(props: {
           />
         )}
         <label>
-          Note
+          {t`Note`}
           <input name="note" maxLength={500} defaultValue={draft?.note ?? ''} />
         </label>
       </div>
       {error && <p role="alert">{error}</p>}
       {source && <p>{source.title}</p>}
-      {source?.items.length === 0 && <p>Nothing can go back.</p>}
+      {source?.items.length === 0 && <p>{t`Nothing can go back.`}</p>}
       {source && source.items.length > 0 && (
         <table className="lines">
           <thead>
             <tr>
-              <th>Item</th>
-              <th>Received</th>
-              <th>Goes back</th>
-              {billId && <th>Credit per unit</th>}
+              <th>{t`Item`}</th>
+              <th>{t`Received`}</th>
+              <th>{t`Goes back`}</th>
+              {billId && <th>{t`Credit per unit`}</th>}
             </tr>
           </thead>
           <tbody>
@@ -146,10 +139,10 @@ function ReturnForm(props: {
               <tr key={receiptLineId}>
                 <td>{sku} {name} <small>{receiptNumber}</small></td>
                 <td>{showAmount(openQty)}</td>
-                <td>{field(receiptLineId, 'qty', `Return of ${name} on ${receiptNumber}`, '')}</td>
+                <td>{field(receiptLineId, 'qty', t`Return of ${name} on ${receiptNumber}`, '')}</td>
                 {billId && (
                   <td>
-                    {field(receiptLineId, 'price', `Credit for ${name} on ${receiptNumber}`, showCost(price))}
+                    {field(receiptLineId, 'price', t`Credit for ${name} on ${receiptNumber}`, trimAmount(price))}
                   </td>
                 )}
               </tr>
@@ -158,8 +151,8 @@ function ReturnForm(props: {
         </table>
       )}
       <div className="row">
-        <button disabled={busy || lines.length === 0}>Save draft</button>
-        {(draft ?? billId) && <button type="button" onClick={onCancel}>Cancel</button>}
+        <button disabled={busy || lines.length === 0}>{t`Save draft`}</button>
+        {(draft ?? billId) && <button type="button" onClick={onCancel}>{t`Cancel`}</button>}
       </div>
     </form>
   );
@@ -189,21 +182,19 @@ export function PurchaseReturns() {
         body: action === 'post' ? { version } : {},
         idempotencyKey: `${action}-${id}-${version}`,
       });
-      return `Posted ${number ?? ''}`;
+      return t`Posted ${number ?? ''}`;
     }, startOver);
   };
   return (
     <>
-      <h1>Purchase returns</h1>
-      <p><Link to="/supplier-bills">Supplier bills</Link></p>
+      <h1>{t`Purchase returns`}</h1>
+      <p><Link to="/supplier-bills">{t`Supplier bills`}</Link></p>
       {canEdit && (
         <>
           <p>
-            To return goods that are billed, choose “Return goods” on the bill. The credit lowers
-            that bill. If it is paid already, use the credit for a later bill or a refund. For goods
-            that are not billed yet, choose the supplier here.
+            {t`To return goods that are billed, choose “Return goods” on the bill. The credit lowers that bill. If it is paid already, use the credit for a later bill or a refund. For goods that are not billed yet, choose the supplier here.`}
           </p>
-          <h2>{draft ? 'Edit the draft' : 'New return'}</h2>
+          <h2>{draft ? t`Edit the draft` : t`New return`}</h2>
           <ReturnForm
             key={`${draft?.id ?? 'new'} ${draft?.version ?? 0} ${billId ?? ''} ${saves}`}
             draft={draft}
@@ -218,43 +209,43 @@ export function PurchaseReturns() {
                       body: { ...body, version: draft.version },
                     })
                   : api('/purchase-returns', purchaseReturnSchema, { method: 'POST', body }));
-                return 'Draft saved. Check it below, then post it';
+                return t`Draft saved. Check it below, then post it`;
               }, startOver);
             }}
           />
         </>
       )}
       <Messages notice={notice} error={error} />
-      {data?.items.length === 0 && <p>There are no purchase returns yet.</p>}
+      {data?.items.length === 0 && <p>{t`There are no purchase returns yet.`}</p>}
       <ul className="records" aria-busy={!data}>
         {data?.items.map((document) => {
           const { id, number, status, docDate, supplierName, billNumber, total, note } = document;
-          const name = number ?? `draft for ${supplierName}`;
+          const name = number ?? t`draft for ${supplierName}`;
           return (
             <li key={id}>
               <span className="grow">
-                <strong>{number ?? 'Draft'}</strong>{' '}
-                {[supplierName, billNumber ?? 'not billed', note].filter(Boolean).join(', ')}
+                <strong>{number ?? t`Draft`}</strong>{' '}
+                {[supplierName, billNumber ?? t`not billed`, noteText(note)].filter(Boolean).join(', ')}
               </span>
-              <small>{showDate(docDate)}{status === 'reversed' && ', reversed'}</small>
+              <small>{showDate(docDate)}{status === 'reversed' && t`, reversed`}</small>
               <strong>{showAmount(total)}</strong>
               {canEdit && status === 'draft' && (
                 <>
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Edit ${name}`}
+                    aria-label={t`Edit ${name}`}
                     onClick={() => { setDraft(document); }}
                   >
-                    Edit
+                    {t`Edit`}
                   </button>
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Post ${name}`}
+                    aria-label={t`Post ${name}`}
                     onClick={() => { act(document, 'post'); }}
                   >
-                    Post
+                    {t`Post`}
                   </button>
                 </>
               )}
@@ -262,16 +253,16 @@ export function PurchaseReturns() {
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={`Reverse ${name}`}
+                  aria-label={t`Reverse ${name}`}
                   onClick={() => { if (confirmReversal()) act(document, 'reverse'); }}
                 >
-                  Reverse
+                  {t`Reverse`}
                 </button>
               )}
               {document.lines.length > 0 && (
                 <table className="lines">
                   <thead>
-                    <tr><th>Item</th><th>Goes back</th><th>Credit per unit</th></tr>
+                    <tr><th>{t`Item`}</th><th>{t`Goes back`}</th><th>{t`Credit per unit`}</th></tr>
                   </thead>
                   <tbody>
                     {document.lines.map(({ receiptLineId, receiptNumber, sku, name: item, qty, creditPrice }) => (
@@ -290,7 +281,7 @@ export function PurchaseReturns() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>

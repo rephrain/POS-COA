@@ -19,23 +19,15 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { loadAccounts, Messages, text } from './accounting-setup.tsx';
+import { AMOUNT_PATTERN, AMOUNT_TITLE, showAmount, showDate, toAmount, toPrice, today, trimAmount } from './amounts.ts';
 import { api } from './api.ts';
-import {
-  AMOUNT_PATTERN,
-  AMOUNT_TITLE,
-  confirmReversal,
-  expenseAccounts,
-  showAmount,
-  showDate,
-  toAmount,
-  today,
-  trimAmount,
-} from './entries.tsx';
+import { confirmReversal, expenseAccounts } from './entries.tsx';
 import { useAction } from './form.tsx';
+import { noteText, t } from './language.ts';
 import { SupplierSelect } from './purchasing.tsx';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
-import { AddItem, showCost, WarehouseSelect } from './stock-documents.tsx';
+import { AddItem, WarehouseSelect } from './stock-documents.tsx';
 
 const billList = listResponseSchema(supplierBillSchema);
 const taxCodeList = listResponseSchema(taxCodeSchema);
@@ -81,12 +73,12 @@ function AddReceipt(props: {
   if (error) return <p role="alert">{error}</p>;
   if (!goods) return null;
   const open = goods.filter(({ receiptLineId }) => !used.has(receiptLineId));
-  if (goods.length === 0) return <p>Everything received from this supplier is billed.</p>;
+  if (goods.length === 0) return <p>{t`Everything received from this supplier is billed.`}</p>;
   return (
-    <div className="row" role="group" aria-label="Received, not billed yet">
+    <div className="row" role="group" aria-label={t`Received, not billed yet`}>
       {[...Map.groupBy(open, ({ receiptNumber }) => receiptNumber)].map(([number, lines]) => (
         <button key={number} type="button" onClick={() => { onAdd(lines); }}>
-          Add {number} of {showDate(lines[0]?.receivedOn ?? '')}
+          {t`Add ${number} of ${showDate(lines[0]?.receivedOn ?? '')}`}
         </button>
       ))}
     </div>
@@ -122,7 +114,7 @@ function BillForm(props: {
       ...line,
       key: String(index),
       qty: trimAmount(line.qty),
-      price: showCost(line.price),
+      price: trimAmount(line.price),
     })) ?? [],
   );
   const [methodId, setMethodId] = useState(draft?.methodId ?? '');
@@ -151,7 +143,7 @@ function BillForm(props: {
             itemId: receiptLineId ? null : itemId,
             accountId,
             qty: toAmount(qty),
-            price: toAmount(price),
+            price: toPrice(price),
             taxCodeId,
           })),
         });
@@ -167,15 +159,15 @@ function BillForm(props: {
           }}
         />
         <label>
-          Number on their bill
+          {t`Number on their bill`}
           <input name="supplierRef" maxLength={100} defaultValue={draft?.supplierRef ?? ''} />
         </label>
         <label>
-          Date
+          {t`Date`}
           <input name="docDate" type="date" defaultValue={draft?.docDate ?? today()} required />
         </label>
         <label>
-          Payment
+          {t`Payment`}
           <select
             value={methodId}
             onChange={(event) => {
@@ -185,28 +177,28 @@ function BillForm(props: {
               setMethodId(next);
             }}
           >
-            <option value="">Pay later</option>
+            <option value="">{t`Pay later`}</option>
             {methods
               .filter(({ id, active, kind }) => kind !== 'clearing' && (active || id === methodId))
-              .map(({ id, name }) => <option key={id} value={id}>Paid now: {name}</option>)}
+              .map(({ id, name }) => <option key={id} value={id}>{t`Paid now: ${name}`}</option>)}
           </select>
         </label>
         {!methodId && (
           <label>
-            Due date (empty: usual terms)
+            {t`Due date (empty: usual terms)`}
             <input name="dueDate" type="date" defaultValue={draft?.dueDate ?? ''} />
           </label>
         )}
         {hasStock && (
           <WarehouseSelect
-            label="Goods arrive in"
+            label={t`Goods arrive in`}
             name="warehouse"
             warehouses={warehouses}
             selected={draft?.warehouseId ?? undefined}
           />
         )}
         <label>
-          Note
+          {t`Note`}
           <input name="note" maxLength={500} defaultValue={draft?.note ?? ''} />
         </label>
       </div>
@@ -216,7 +208,7 @@ function BillForm(props: {
           type="checkbox"
           defaultChecked={draft?.taxCreditable ?? true}
         />
-        We can claim the PPN back (only while registered for PPN; otherwise it is part of the cost)
+        {t`We can claim the PPN back (only while registered for PPN; otherwise it is part of the cost)`}
       </label>
       {supplierId && !methodId && (
         <AddReceipt
@@ -232,7 +224,7 @@ function BillForm(props: {
                 kind: 'stock',
                 accountId: null,
                 qty: trimAmount(openQty),
-                price: showCost(cost),
+                price: trimAmount(cost),
               })),
             ]);
           }}
@@ -262,8 +254,7 @@ function BillForm(props: {
       />
       {!methodId && (
         <small>
-          Search here for services and other things you do not keep in stock. Goods for your stock
-          come from a receipt, unless you pay now.
+          {t`Search here for services and other things you do not keep in stock. Goods for your stock come from a receipt, unless you pay now.`}
         </small>
       )}
       {lines.length > 0 && (
@@ -271,24 +262,24 @@ function BillForm(props: {
           <table className="lines wide">
             <thead>
               <tr>
-                <th>Item</th>
-                <th>Quantity</th>
-                <th>Unit price before tax</th>
-                <th>Tax</th>
-                {showAccounts && <th>Expense account</th>}
+                <th>{t`Item`}</th>
+                <th>{t`Quantity`}</th>
+                <th>{t`Unit price before tax`}</th>
+                <th>{t`Tax`}</th>
+                {showAccounts && <th>{t`Expense account`}</th>}
                 <td />
               </tr>
             </thead>
             <tbody>
               {lines.map(({ key, kind, receiptNumber, accountId, sku, name, taxCodeId, ...entered }) => {
-                const of = receiptNumber ? `${name} on ${receiptNumber}` : name;
+                const of = receiptNumber ? t`${name} on ${receiptNumber}` : name;
                 return (
                   <tr key={key}>
                     <td>{sku} {name} <small>{receiptNumber}</small></td>
-                    {([['qty', 'Quantity'], ['price', 'Unit price']] as const).map(([field, label]) => (
+                    {([['qty', t`Quantity`], ['price', t`Unit price`]] as const).map(([field, label]) => (
                       <td key={field}>
                         <input
-                          aria-label={`${label} of ${of}`}
+                          aria-label={t`${label} of ${of}`}
                           inputMode="decimal"
                           pattern={AMOUNT_PATTERN}
                           title={AMOUNT_TITLE}
@@ -300,7 +291,7 @@ function BillForm(props: {
                     ))}
                     <td>
                       <select
-                        aria-label={`Tax of ${of}`}
+                        aria-label={t`Tax of ${of}`}
                         value={taxCodeId}
                         onChange={({ target }) => { edit(key, { taxCodeId: target.value }); }}
                       >
@@ -313,11 +304,11 @@ function BillForm(props: {
                       <td>
                         {kind !== 'stock' && (
                           <select
-                            aria-label={`Expense account of ${of}`}
+                            aria-label={t`Expense account of ${of}`}
                             value={accountId ?? ''}
                             onChange={({ target }) => { edit(key, { accountId: target.value || null }); }}
                           >
-                            <option value="">Operating Expenses</option>
+                            <option value="">{t`Operating Expenses`}</option>
                             {accounts
                               .filter(({ role }) => role !== 'OPEX')
                               .map((account) => (
@@ -332,12 +323,12 @@ function BillForm(props: {
                     <td>
                       <button
                         type="button"
-                        aria-label={`Remove ${of}`}
+                        aria-label={t`Remove ${of}`}
                         onClick={() => {
                           setLines(lines.filter((line) => line.key !== key));
                         }}
                       >
-                        Remove
+                        {t`Remove`}
                       </button>
                     </td>
                   </tr>
@@ -348,8 +339,8 @@ function BillForm(props: {
         </div>
       )}
       <div className="row">
-        <button disabled={busy || lines.length === 0}>Save draft</button>
-        {draft && <button type="button" onClick={onCancel}>Cancel editing</button>}
+        <button disabled={busy || lines.length === 0}>{t`Save draft`}</button>
+        {draft && <button type="button" onClick={onCancel}>{t`Cancel editing`}</button>}
       </div>
     </form>
   );
@@ -360,7 +351,7 @@ function BillLines({ bill: { lines, total, taxCreditable } }: { bill: SupplierBi
   return (
     <table className="lines">
       <thead>
-        <tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Before tax</th></tr>
+        <tr><th>{t`Item`}</th><th>{t`Quantity`}</th><th>{t`Unit price`}</th><th>{t`Before tax`}</th></tr>
       </thead>
       <tbody>
         {lines.map(({ receiptNumber, sku, name, qty, price, netAmount }, index) => (
@@ -375,11 +366,11 @@ function BillLines({ bill: { lines, total, taxCreditable } }: { bill: SupplierBi
       <tfoot>
         {new Decimal(tax).gt(0) && (
           <tr>
-            <th colSpan={3}>{taxCreditable ? 'Tax, claimed back' : 'Tax, part of the cost'}</th>
+            <th colSpan={3}>{taxCreditable ? t`Tax, claimed back` : t`Tax, part of the cost`}</th>
             <td>{showAmount(tax)}</td>
           </tr>
         )}
-        <tr><th colSpan={3}>Total</th><td>{showAmount(total)}</td></tr>
+        <tr><th colSpan={3}>{t`Total`}</th><td>{showAmount(total)}</td></tr>
       </tfoot>
     </table>
   );
@@ -387,13 +378,13 @@ function BillLines({ bill: { lines, total, taxCreditable } }: { bill: SupplierBi
 
 function describeOpen(bill: SupplierBill): string {
   const { status, reversesId, methodId, dueDate, total, openAmount } = bill;
-  if (status === 'reversed') return ', reversed';
+  if (status === 'reversed') return t`, reversed`;
   if (reversesId) return '';
-  if (methodId) return status === 'posted' ? ', paid' : ', paid when posted';
+  if (methodId) return status === 'posted' ? t`, paid` : t`, paid when posted`;
   const open = new Decimal(openAmount);
-  if (status === 'posted' && open.isZero()) return ', settled';
-  const due = `, due ${showDate(dueDate)}`;
-  return status === 'posted' && open.lt(total) ? `${due}, ${showAmount(openAmount)} open` : due;
+  if (status === 'posted' && open.isZero()) return t`, settled`;
+  const due = t`, due ${showDate(dueDate)}`;
+  return status === 'posted' && open.lt(total) ? t`${due}, ${showAmount(openAmount)} open` : due;
 }
 
 export function SupplierBills() {
@@ -432,22 +423,20 @@ export function SupplierBills() {
         body: action === 'post' ? { version } : {},
         idempotencyKey: `${action}-${id}-${version}`,
       });
-      return `Posted ${number ?? ''}`;
+      return t`Posted ${number ?? ''}`;
     }, startOver);
   };
 
   return (
     <>
-      <h1>Supplier bills</h1>
-      <p><Link to="/purchase-returns">Purchase returns</Link></p>
+      <h1>{t`Supplier bills`}</h1>
+      <p><Link to="/purchase-returns">{t`Purchase returns`}</Link></p>
       {canEdit && data && (
         <>
           <p>
-            Choose the supplier, then add the receipts on their bill. If a price differs from the
-            receipt, the cost of your stock is corrected. For something you paid at once, such as at
-            the market, choose how under Payment; no receipt is needed.
+            {t`Choose the supplier, then add the receipts on their bill. If a price differs from the receipt, the cost of your stock is corrected. For something you paid at once, such as at the market, choose how under Payment; no receipt is needed.`}
           </p>
-          <h2>{draft ? 'Edit the draft' : 'New supplier bill'}</h2>
+          <h2>{draft ? t`Edit the draft` : t`New supplier bill`}</h2>
           <BillForm
             key={`${draft?.id ?? 'new'} ${draft?.version ?? 0} ${saves}`}
             taxCodes={data.taxCodes}
@@ -465,7 +454,7 @@ export function SupplierBills() {
                       body: { ...body, version: draft.version },
                     })
                   : api('/supplier-bills', supplierBillSchema, { method: 'POST', body }));
-                return `Draft saved. Check that the bill also says ${showAmount(total)}, then post it`;
+                return t`Draft saved. Check that the bill also says ${showAmount(total)}, then post it`;
               }, startOver);
             }}
           />
@@ -482,24 +471,24 @@ export function SupplierBills() {
         }}
       >
         <label>
-          Find by number, supplier or note
+          {t`Find by number, supplier or note`}
           <input name="q" type="search" />
         </label>
-        <button>Find</button>
+        <button>{t`Find`}</button>
       </form>
       {data?.items.length === 0 && (
-        <p>{q ? `Nothing found for “${q}”.` : 'There are no supplier bills yet.'}</p>
+        <p>{q ? t`Nothing found for “${q}”.` : t`There are no supplier bills yet.`}</p>
       )}
       <ul className="records" aria-busy={!data}>
         {data?.items.map((bill) => {
           const { id, number, status, docDate, supplierName, supplierRef, note } = bill;
-          const name = number ?? `draft for ${supplierName}`;
+          const name = number ?? t`draft for ${supplierName}`;
           const mayAct = canPay || !bill.methodId;
           return (
             <li key={id}>
               <span className="grow">
-                <strong>{number ?? 'Draft'}</strong>{' '}
-                {[supplierName, supplierRef, note].filter(Boolean).join(', ')}
+                <strong>{number ?? t`Draft`}</strong>{' '}
+                {[supplierName, supplierRef, noteText(note)].filter(Boolean).join(', ')}
               </span>
               <small>
                 {showDate(docDate)}
@@ -511,36 +500,36 @@ export function SupplierBills() {
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Edit ${name}`}
+                    aria-label={t`Edit ${name}`}
                     onClick={() => { setDraft(bill); }}
                   >
-                    Edit
+                    {t`Edit`}
                   </button>
                   <button
                     type="button"
                     disabled={busy || !mayAct}
-                    aria-label={`Post ${name}`}
-                    title={mayAct ? undefined : 'Someone who may pay suppliers has to post this'}
+                    aria-label={t`Post ${name}`}
+                    title={mayAct ? undefined : t`Someone who may pay suppliers has to post this`}
                     onClick={() => { act(bill, 'post'); }}
                   >
-                    Post
+                    {t`Post`}
                   </button>
                 </>
               )}
               {canEdit && status === 'posted' && !bill.reversesId && (
                 <>
                   {bill.lines.some(({ receiptLineId }) => receiptLineId) && (
-                    <Link to={`/purchase-returns?bill=${id}`} aria-label={`Return goods of ${name}`}>
-                      Return goods
+                    <Link to={`/purchase-returns?bill=${id}`} aria-label={t`Return goods of ${name}`}>
+                      {t`Return goods`}
                     </Link>
                   )}
                   <button
                     type="button"
                     disabled={busy || !mayAct}
-                    aria-label={`Reverse ${name}`}
+                    aria-label={t`Reverse ${name}`}
                     onClick={() => { if (confirmReversal()) act(bill, 'reverse'); }}
                   >
-                    Reverse
+                    {t`Reverse`}
                   </button>
                 </>
               )}
@@ -551,7 +540,7 @@ export function SupplierBills() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>

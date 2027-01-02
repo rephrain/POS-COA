@@ -2,8 +2,9 @@ import { can, companySettingsSchema, Decimal, listResponseSchema, saleSchema, ty
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Messages, text } from './accounting-setup.tsx';
+import { showAmount, showDate } from './amounts.ts';
 import { api } from './api.ts';
-import { showAmount, showDate } from './entries.tsx';
+import { noteText, t } from './language.ts';
 import { PrintReceipt } from './receipt.tsx';
 import { loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
@@ -32,7 +33,7 @@ export function Sales() {
   const { busy, error, notice, data, change } = useRecords(load);
   return (
     <>
-      <h1>Sales</h1>
+      <h1>{t`Sales`}</h1>
       <form
         className="row"
         role="search"
@@ -43,55 +44,55 @@ export function Sales() {
         }}
       >
         <label>
-          Find by number or note
+          {t`Find by number or note`}
           <input name="q" type="search" />
         </label>
-        <button>Find</button>
+        <button>{t`Find`}</button>
       </form>
       <Messages notice={notice} error={error} />
-      {data?.items.length === 0 && <p>{q ? `Nothing found for “${q}”.` : 'There are no sales yet.'}</p>}
+      {data?.items.length === 0 && <p>{q ? t`Nothing found for “${q}”.` : t`There are no sales yet.`}</p>}
       <ul className="records" aria-busy={!data}>
         {data?.items.map((sale) => (
           <li key={sale.id}>
             <span className="grow">
-              <strong>{sale.number}</strong> {sale.reversesId ? sale.note : sale.lines.map(({ name }) => name).join(', ')}
-              {sale.customerName && <small> for {sale.customerName}</small>}
+              <strong>{sale.number}</strong> {sale.reversesId ? noteText(sale.note) : sale.lines.map(({ name }) => name).join(', ')}
+              {sale.customerName && <small> {t`for ${sale.customerName}`}</small>}
             </span>
-            <small>{showDate(sale.docDate)}, {sale.registerName}{sale.status === 'reversed' && ', voided'}</small>
+            <small>{showDate(sale.docDate)}, {sale.registerName}{sale.status === 'reversed' && t`, voided`}</small>
             <span>{showAmount(sale.total)}</span>
             {sale.status === 'posted' && !sale.reversesId && (
               <button
                 type="button"
                 aria-expanded={opened === sale.id}
-                aria-label={`Receipt of ${sale.number ?? ''}`}
+                aria-label={t`Receipt of ${sale.number ?? ''}`}
                 onClick={() => { setOpened(opened === sale.id ? null : sale.id); }}
               >
-                {opened === sale.id ? 'Close' : 'Receipt'}
+                {opened === sale.id ? t`Close` : t`Receipt`}
               </button>
             )}
             {sale.status === 'posted' && !sale.reversesId && can(tenant.role, 'sell') && (
-              <Link to={`/sales-returns?sale=${sale.id}`} aria-label={`Return of ${sale.number ?? ''}`}>
-                Return
+              <Link to={`/sales-returns?sale=${sale.id}`} aria-label={t`Return of ${sale.number ?? ''}`}>
+                {t`Return`}
               </Link>
             )}
             {sale.status === 'posted' && !sale.reversesId && sale.shiftOpen && can(tenant.role, 'approve_reversals') && (
               <button
                 type="button"
                 disabled={busy}
-                aria-label={`Void ${sale.number ?? ''}`}
+                aria-label={t`Void ${sale.number ?? ''}`}
                 onClick={() => {
-                  const question = `Void ${sale.number ?? ''} and give back ${showAmount(paidAtOnce(sale))}? This cannot be undone.`;
+                  const question = t`Void ${sale.number ?? ''} and give back ${showAmount(paidAtOnce(sale))}? This cannot be undone.`;
                   if (!window.confirm(question)) return;
                   change(async () => {
                     const { number } = await api(`/sales/${sale.id}/void`, saleSchema, {
                       method: 'POST',
                       idempotencyKey: `void-${sale.id}`,
                     });
-                    return `Voided ${sale.number ?? ''} with ${number ?? ''}`;
+                    return t`Voided ${sale.number ?? ''} with ${number ?? ''}`;
                   }, () => { setOpened(null); });
                 }}
               >
-                Void
+                {t`Void`}
               </button>
             )}
             {opened === sale.id && (
@@ -104,7 +105,7 @@ export function Sales() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>

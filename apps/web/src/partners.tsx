@@ -1,6 +1,7 @@
 import {
   can,
   customerSchema,
+  Decimal,
   listResponseSchema,
   supplierSchema,
   type Customer,
@@ -8,8 +9,9 @@ import {
 } from '@pos/shared';
 import { useMemo, useState } from 'react';
 import { Messages, text } from './accounting-setup.tsx';
+import { AMOUNT_PATTERN, AMOUNT_TITLE, showAmount, toAmount, trimAmount } from './amounts.ts';
 import { api } from './api.ts';
-import { AMOUNT_PATTERN, AMOUNT_TITLE, showAmount, toAmount, trimAmount } from './entries.tsx';
+import { t, term } from './language.ts';
 import { loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 
@@ -18,8 +20,8 @@ type Partner = Supplier & { creditLimit?: Customer['creditLimit'] };
 type PartnerBody = { name: string } & Record<string, unknown>;
 
 const KINDS = {
-  customers: { title: 'Customers', label: 'customer', schema: customerSchema },
-  suppliers: { title: 'Suppliers', label: 'supplier', schema: supplierSchema },
+  customers: { title: t`Customers`, label: t`customer`, schema: customerSchema },
+  suppliers: { title: t`Suppliers`, label: t`supplier`, schema: supplierSchema },
 };
 type Kind = keyof typeof KINDS;
 const lists = {
@@ -29,10 +31,10 @@ const lists = {
 const PAGE = 50;
 
 const showTerms = (days: number) =>
-  days === 0 ? 'pays at once' : `${days} ${days === 1 ? 'day' : 'days'} to pay`;
+  days === 0 ? t`pays at once` : t`${days} ${days === 1 ? t`day` : t`days`} to pay`;
 function showLimit(limit: string | null): string {
-  if (limit === null) return 'no credit limit';
-  return /[1-9]/.test(limit) ? `credit up to ${showAmount(limit)}` : 'no credit';
+  if (limit === null) return t`no credit limit`;
+  return /[1-9]/.test(limit) ? t`credit up to ${showAmount(limit)}` : t`no credit`;
 }
 
 function PartnerForm(props: {
@@ -67,40 +69,40 @@ function PartnerForm(props: {
       }}
     >
       <label>
-        Code
-        <input name="code" maxLength={20} pattern="\s*[!-~]+\s*" title="No spaces" defaultValue={partner?.code} required />
+        {t`Code`}
+        <input name="code" maxLength={20} pattern="\s*[!-~]+\s*" title={t`No spaces`} defaultValue={partner?.code} required />
       </label>
       <label>
-        Name
+        {t`Name`}
         <input name="name" maxLength={100} defaultValue={partner?.name} required />
       </label>
       <label>
-        Phone
+        {t`Phone`}
         <input
           name="phone"
           type="tel"
           maxLength={30}
           pattern="\s*\+?[0-9][0-9 \(\).\-]{2,28}\s*"
-          title="Use digits, with an optional + in front"
+          title={t`Use digits, with an optional + in front`}
           defaultValue={partner?.phone ?? ''}
         />
       </label>
       <label>
-        Email
+        {t`Email`}
         <input name="email" type="email" maxLength={254} defaultValue={partner?.email ?? ''} />
       </label>
       <label>
-        Tax number (NPWP)
+        {t`Tax number (NPWP)`}
         <input
           name="taxNumber"
           maxLength={40}
           pattern="\s*[A-Za-z0-9][A-Za-z0-9 .\/\-]*\s*"
-          title="Use letters, digits, dots, dashes or slashes"
+          title={t`Use letters, digits, dots, dashes or slashes`}
           defaultValue={partner?.taxNumber ?? ''}
         />
       </label>
       <label>
-        Days to pay
+        {t`Days to pay`}
         <input
           name="paymentTermsDays"
           type="number"
@@ -112,7 +114,7 @@ function PartnerForm(props: {
       </label>
       {kind === 'customers' && (
         <label>
-          Credit limit
+          {t`Credit limit`}
           <input
             name="creditLimit"
             inputMode="decimal"
@@ -123,10 +125,10 @@ function PartnerForm(props: {
           />
         </label>
       )}
-      <button disabled={busy}>{partner ? `Save ${label}` : `Add ${label}`}</button>
-      {partner && <button type="button" onClick={onCancel}>Cancel editing</button>}
+      <button disabled={busy}>{partner ? t`Save ${label}` : t`Add ${label}`}</button>
+      {partner && <button type="button" onClick={onCancel}>{t`Cancel editing`}</button>}
       {kind === 'customers' && (
-        <small id="limit-rule">Leave the credit limit empty for no limit. Enter 0 for no credit.</small>
+        <small id="limit-rule">{t`Leave the credit limit empty for no limit. Enter 0 for no credit.`}</small>
       )}
     </form>
   );
@@ -155,7 +157,7 @@ function Partners({ kind }: { kind: Kind }) {
       await (partner
         ? api(`/${kind}/${partner.id}`, schema, { method: 'PATCH', body })
         : api(`/${kind}`, schema, { method: 'POST', body }));
-      return `Saved ${body.name}`;
+      return t`Saved ${body.name}`;
     }, onSuccess);
   };
 
@@ -164,7 +166,7 @@ function Partners({ kind }: { kind: Kind }) {
       <h1>{title}</h1>
       {canEdit && (
         <>
-          <h2>{editing ? `Edit ${editing.name}` : `New ${label}`}</h2>
+          <h2>{editing ? t`Edit ${editing.name}` : t`New ${label}`}</h2>
           <PartnerForm
             key={`${editing?.id ?? 'new'} ${editing?.version ?? 0} ${saves}`}
             kind={kind}
@@ -186,12 +188,12 @@ function Partners({ kind }: { kind: Kind }) {
         }}
       >
         <label>
-          Find by code, name, phone or email
+          {t`Find by code, name, phone or email`}
           <input name="q" type="search" />
         </label>
-        <button>Find</button>
+        <button>{t`Find`}</button>
       </form>
-      {data?.items.length === 0 && <p>{q ? `Nothing found for “${q}”.` : `There are no ${kind} yet.`}</p>}
+      {data?.items.length === 0 && <p>{q ? t`Nothing found for “${q}”.` : t`There are no ${term(kind)} yet.`}</p>}
       <ul className="records" aria-busy={!data}>
         {data?.items.map((partner) => {
           const { id, version, active, ...fields } = partner;
@@ -201,7 +203,7 @@ function Partners({ kind }: { kind: Kind }) {
             email,
             showTerms(paymentTermsDays),
             creditLimit !== undefined && showLimit(creditLimit),
-            !active && 'inactive',
+            !active && term('inactive'),
           ];
           return (
             <li key={id}>
@@ -212,27 +214,27 @@ function Partners({ kind }: { kind: Kind }) {
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Edit ${name}`}
+                    aria-label={t`Edit ${name}`}
                     onClick={() => { setEditing(partner); }}
                   >
-                    Edit
+                    {t`Edit`}
                   </button>
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`${active ? 'Deactivate' : 'Activate'} ${name}`}
+                    aria-label={active ? t`Deactivate ${name}` : t`Activate ${name}`}
                     onClick={() => {
                       const body = {
                         ...fields,
                         // Without trailing zeros, which count as more decimals than the company uses.
-                        ...(creditLimit && { creditLimit: trimAmount(creditLimit) }),
+                        ...(creditLimit && { creditLimit: new Decimal(creditLimit).toFixed() }),
                         active: !active,
                         version,
                       };
                       save(partner, body, () => { if (editing?.id === id) startOver(); });
                     }}
                   >
-                    {active ? 'Deactivate' : 'Activate'}
+                    {active ? t`Deactivate` : t`Activate`}
                   </button>
                 </>
               )}
@@ -242,7 +244,7 @@ function Partners({ kind }: { kind: Kind }) {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>

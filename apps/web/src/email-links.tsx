@@ -4,21 +4,22 @@ import { Link, useLocation } from 'react-router';
 import { z } from 'zod';
 import { api, ApiRequestError } from './api.ts';
 import { Page, useAction } from './form.tsx';
+import { locale, t } from './language.ts';
 
 // Pages opened from an email. The token is in the URL fragment, which browsers never send.
 const useLinkToken = () => useLocation().hash.slice(1);
 const noContent = z.undefined();
 
 /** Asks for an email address and sends a link to it. */
-function RequestLink(props: { title: string; path: string; intro?: string; sent: string }) {
+function RequestLink(props: { title: string; path: string; intro?: string; sent: (email: string) => string }) {
   const { title, path, intro, sent } = props;
   const { busy, error, run } = useAction();
   const [sentTo, setSentTo] = useState<string | null>(null);
   if (sentTo) {
     return (
-      <Page title="Check your email" error={null}>
-        <p>{sent.replace('{email}', sentTo)}</p>
-        <Link to="/">Back to sign in</Link>
+      <Page title={t`Check your email`} error={null}>
+        <p>{sent(sentTo)}</p>
+        <Link to="/">{t`Back to sign in`}</Link>
       </Page>
     );
   }
@@ -36,30 +37,30 @@ function RequestLink(props: { title: string; path: string; intro?: string; sent:
         }}
       >
         <label>
-          Email
+          {t`Email`}
           <input name="email" type="email" autoComplete="username" required autoFocus />
         </label>
-        <button disabled={busy}>Send link</button>
+        <button disabled={busy}>{t`Send link`}</button>
       </form>
-      <Link to="/">Back to sign in</Link>
+      <Link to="/">{t`Back to sign in`}</Link>
     </Page>
   );
 }
 
 export const ForgotPassword = () => (
   <RequestLink
-    title="Reset your password"
+    title={t`Reset your password`}
     path="/password-reset"
-    sent="If {email} has an account, a link to reset the password is on its way."
+    sent={(email) => t`If ${email} has an account, a link to reset the password is on its way.`}
   />
 );
 
 export const SignUp = () => (
   <RequestLink
-    title="Create a company"
+    title={t`Create a company`}
     path="/signup"
-    intro="First we check your email address."
-    sent="Open the link we sent to {email} to continue."
+    intro={t`First we check your email address.`}
+    sent={(email) => t`Open the link we sent to ${email} to continue.`}
   />
 );
 
@@ -67,7 +68,7 @@ function PasswordField() {
   return (
     <>
       <label>
-        New password
+        {t`New password`}
         <input
           name="password"
           type="password"
@@ -78,7 +79,7 @@ function PasswordField() {
           required
         />
       </label>
-      <small id="password-rule">At least 12 characters</small>
+      <small id="password-rule">{t`At least 12 characters`}</small>
     </>
   );
 }
@@ -107,9 +108,9 @@ export function ResetPassword() {
   const [done, setDone] = useState(false);
   if (done) {
     return (
-      <Page title="Password changed" error={null}>
-        <p>You are signed out on all devices.</p>
-        <Link to="/">Sign in</Link>
+      <Page title={t`Password changed`} error={null}>
+        <p>{t`You are signed out on all devices.`}</p>
+        <Link to="/">{t`Sign in`}</Link>
       </Page>
     );
   }
@@ -120,9 +121,9 @@ export function ResetPassword() {
       setDone(true);
     });
   return (
-    <Page title="Choose a new password" error={error}>
-      <NewPassword label="Change password" busy={busy} onSubmit={submit} />
-      <Link to="/forgot-password">Send a new link</Link>
+    <Page title={t`Choose a new password`} error={error}>
+      <NewPassword label={t`Change password`} busy={busy} onSubmit={submit} />
+      <Link to="/forgot-password">{t`Send a new link`}</Link>
     </Page>
   );
 }
@@ -135,7 +136,7 @@ function useLinkDetails<T extends z.ZodType>(path: string, schema: T, invalid: s
   useEffect(() => {
     api(path, schema, { method: 'POST', body: { token } }).then(setDetails, (cause: unknown) => {
       const isInvalid = cause instanceof ApiRequestError && cause.error.code === 'invalid_link';
-      setProblem(isInvalid ? invalid : 'Cannot open the link. Reload to try again.');
+      setProblem(isInvalid ? invalid : t`Cannot open the link. Reload to try again.`);
     });
   }, [path, schema, token, invalid]);
   return { token, details, problem };
@@ -145,18 +146,18 @@ export function AcceptInvitation() {
   const { token, details, problem } = useLinkDetails(
     '/invitations/lookup',
     invitationDetailsSchema,
-    'This invitation has expired or was already used. Ask for a new one.',
+    t`This invitation has expired or was already used. Ask for a new one.`,
   );
   const { busy, error, run } = useAction();
   const [done, setDone] = useState(false);
 
-  if (problem) return <Page title="Invitation" error={problem}><Link to="/">Sign in</Link></Page>;
+  if (problem) return <Page title={t`Invitation`} error={problem}><Link to="/">{t`Sign in`}</Link></Page>;
   if (!details) return <main aria-busy="true" />;
   const { company, email, needsPassword } = details;
   if (done) {
     return (
-      <Page title={`You joined ${company}`} error={null}>
-        <Link to="/">Sign in as {email}</Link>
+      <Page title={t`You joined ${company}`} error={null}>
+        <Link to="/">{t`Sign in as ${email}`}</Link>
       </Page>
     );
   }
@@ -167,16 +168,16 @@ export function AcceptInvitation() {
       setDone(true);
     });
   return (
-    <Page title={`Join ${company}`} error={error}>
+    <Page title={t`Join ${company}`} error={error}>
       {needsPassword ? (
         <>
-          <p>Choose a password for {email}.</p>
-          <NewPassword label="Join" busy={busy} onSubmit={accept} />
+          <p>{t`Choose a password for ${email}.`}</p>
+          <NewPassword label={t`Join`} busy={busy} onSubmit={accept} />
         </>
       ) : (
         <>
-          <p>You will join with your existing account, {email}.</p>
-          <button type="button" disabled={busy} onClick={() => { accept(); }}>Join</button>
+          <p>{t`You will join with your existing account, ${email}.`}</p>
+          <button type="button" disabled={busy} onClick={() => { accept(); }}>{t`Join`}</button>
         </>
       )}
     </Page>
@@ -187,7 +188,7 @@ const CURRENCIES = Intl.supportedValuesOf('currency');
 const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 // Some browsers leave their own zone, such as UTC, out of the list.
 const TIME_ZONES = [...new Set([HERE, ...Intl.supportedValuesOf('timeZone')])].sort();
-const currencyNames = new Intl.DisplayNames('en', { type: 'currency' });
+const currencyNames = new Intl.DisplayNames(locale, { type: 'currency' });
 
 /** The usual decimals of a currency. The standard gives rupiah two, but nobody uses them. */
 function usualDecimals(currency: string): number {
@@ -200,7 +201,7 @@ export function CreateCompany() {
   const { token, details, problem } = useLinkDetails(
     '/signup/lookup',
     signupDetailsSchema,
-    'This link has expired or was already used.',
+    t`This link has expired or was already used.`,
   );
   const { busy, error, run } = useAction();
   const [currency, setCurrency] = useState('IDR');
@@ -209,8 +210,8 @@ export function CreateCompany() {
 
   if (problem) {
     return (
-      <Page title="Create a company" error={problem}>
-        <Link to="/signup">Send a new link</Link>
+      <Page title={t`Create a company`} error={problem}>
+        <Link to="/signup">{t`Send a new link`}</Link>
       </Page>
     );
   }
@@ -218,15 +219,15 @@ export function CreateCompany() {
   const { email, needsPassword } = details;
   if (created) {
     return (
-      <Page title={`${created} is ready`} error={null}>
-        <p>Owners sign in with a second step. Have an authenticator app ready on your phone.</p>
-        <Link to="/">Sign in as {email}</Link>
+      <Page title={t`${created} is ready`} error={null}>
+        <p>{t`Owners sign in with a second step. Have an authenticator app ready on your phone.`}</p>
+        <Link to="/">{t`Sign in as ${email}`}</Link>
       </Page>
     );
   }
   return (
-    <Page title="Create a company" error={error}>
-      <p>You will be the owner, as {email}.</p>
+    <Page title={t`Create a company`} error={error}>
+      <p>{t`You will be the owner, as ${email}.`}</p>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -242,17 +243,17 @@ export function CreateCompany() {
         }}
       >
         <label>
-          Company name
+          {t`Company name`}
           <input name="name" autoComplete="organization" maxLength={100} required autoFocus />
         </label>
         <label>
-          Time zone
+          {t`Time zone`}
           <select name="timezone" defaultValue={HERE}>
             {TIME_ZONES.map((zone) => <option key={zone}>{zone}</option>)}
           </select>
         </label>
         <label>
-          Currency
+          {t`Currency`}
           <select
             value={currency}
             onChange={({ target }) => {
@@ -266,16 +267,16 @@ export function CreateCompany() {
           </select>
         </label>
         <label>
-          Amounts look like
+          {t`Amounts look like`}
           <select value={decimals} onChange={({ target }) => { setDecimals(Number(target.value)); }}>
             {[0, 2, 3, 4].map((digits) => (
-              <option key={digits} value={digits}>{(1000).toFixed(digits)}</option>
+              <option key={digits} value={digits}>{(1000).toLocaleString(locale, { minimumFractionDigits: digits })}</option>
             ))}
           </select>
         </label>
-        <small>Time zone, currency and decimals cannot be changed later.</small>
+        <small>{t`Time zone, currency and decimals cannot be changed later.`}</small>
         {needsPassword && <PasswordField />}
-        <button disabled={busy}>Create company</button>
+        <button disabled={busy}>{t`Create company`}</button>
       </form>
     </Page>
   );

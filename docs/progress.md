@@ -65,6 +65,14 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T38 Monitoring, load and security tests
 - [ ] T39 User guide, runbook, pilot tenant
 
+## Phase 8: Indonesia
+
+- [x] T40 Language and numbers
+- [ ] T41 Receipts
+- [ ] T42 Emails and accounts
+- [ ] T43 Excel files
+- [ ] T44 Guide and rehearsal
+
 ## Notes
 
 - **T03**: CI passes on GitHub. Still open: make the `check` and `image` jobs required on `main`. Until then nothing blocks a merge.
@@ -320,6 +328,15 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T39**: the runbook now holds everything about the server that was in `README.md`. Replacing every secret and resetting a lost authenticator were tried on throwaway copies.
 - **T39**: the user guide is in English and Indonesian. The app itself is in English, so both use its English button names. Change both files together.
 - **T39, open**: only someone with access to the database can help an owner who lost both phone and recovery codes, and the app does not record it. Decide if platform administrators should get a button for it.
+- **T40**: write every text on a screen as t`…` (or rich`…` with links in it), and its Indonesian in `apps/web/src/indonesian.ts`. The English text is the key. `language.test.tsx` fails if one is missing, also for messages in `apps/api` and `packages/shared`.
+- **T40**: the server keeps writing English. The screen finds the translation by pattern (`serverText`), so changing a message means changing its pattern too. Names, notes and accounts that people wrote are never translated; use `noteText` for notes, because the server writes some of them.
+- **T40**: the language is kept in the browser, not in the account. Switching loads the page again, because many texts are made once at the start.
+- **T40, fixed**: a quantity typed as `1.000` was read as 1. Now each language takes only its own separators: in Indonesian a point groups thousands and a comma starts decimals, and `12.5` is refused. In English `1.000` is refused. `amounts.ts` is the only place that reads what people type; use `toPrice` for unit prices.
+- **T40, for T41**: a receipt follows the language of the device and still says `Total IDR`.
+- **T40, for T42**: emails and the names a new company starts with (accounts, Cash, Main warehouse, No tax) are still English. They are left out of the test by name, in `NOT_SHOWN` and `EMAIL`.
+- **T40, for T43**: downloads still have English headings and decimal points, and imports read only a point as decimals.
+- **T40, for T44**: both guides still name the buttons in English.
+- **T40, open**: the accountant must check the Indonesian terms before the pilot, such as Penyelesaian PPN, Pencairan, Balik, Liabilitas and Prive.
 - **Scripts in `deploy`**: Docker on a Mac hides who owns a file. On Linux, a container that runs as root leaves files the caller cannot remove, and one that runs as `node` cannot read the folder with secrets. Because of this the image scan passed on a Mac and failed in CI, and the load test would have.
 - **Random tests**: a test that expects every kind of step to happen needs a fixed example with all of them. Random steps miss one now and then.
 - **Web tests**: what an effect or the router changes (focus, `setParams`) can come a moment after the text a test waited for, when the computer is busy. Wait for it with `waitFor`. Two tests in `pos.test.tsx` and `sales-returns.test.tsx` did not.

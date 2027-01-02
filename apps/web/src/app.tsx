@@ -14,11 +14,13 @@ import {
 } from './email-links.tsx';
 import { TaxSettlements, YearEnd } from './closing.tsx';
 import { CompanySettings } from './company-settings.tsx';
+import { LanguageSwitch } from './form.tsx';
 import { Import, OpeningBalances } from './opening.tsx';
 import { Customers, Suppliers } from './partners.tsx';
 import { Platform } from './platform.tsx';
 import { BankReconciliation, Settlements } from './banking.tsx';
 import { SupplierBills } from './bills.tsx';
+import { rich, t, term } from './language.ts';
 import { SupplierPayments } from './payments.tsx';
 import { Sell } from './pos.tsx';
 import { GoodsReceipts, PurchaseOrders } from './purchasing.tsx';
@@ -40,65 +42,66 @@ function Layout() {
     <>
       <header>
         <Link to="/" className="brand">{tenant.name}</Link>
-        {can(tenant.role, 'sell') && <Link to="/sell">Sell</Link>}
-        <Link to="/sales">Sales</Link>
-        <Link to="/sales-returns">Sales returns</Link>
-        <Link to="/items">Items</Link>
+        {can(tenant.role, 'sell') && <Link to="/sell">{t`Sell`}</Link>}
+        <Link to="/sales">{t`Sales`}</Link>
+        <Link to="/sales-returns">{t`Sales returns`}</Link>
+        <Link to="/items">{t`Items`}</Link>
         {can(tenant.role, 'view_operations') && (
           <>
-            <Link to="/alerts">Alerts</Link>
-            <Link to="/shifts">Shifts</Link>
-            <Link to="/stock">Stock</Link>
-            <Link to="/customers">Customers</Link>
-            <Link to="/invoices">Invoices</Link>
-            <Link to="/customer-receipts">Customer payments</Link>
-            <Link to="/suppliers">Suppliers</Link>
-            <Link to="/purchase-orders">Purchase orders</Link>
-            <Link to="/supplier-bills">Supplier bills</Link>
-            <Link to="/supplier-payments">Supplier payments</Link>
-            <Link to="/opening-balances">Opening balances</Link>
+            <Link to="/alerts">{t`Alerts`}</Link>
+            <Link to="/shifts">{t`Shifts`}</Link>
+            <Link to="/stock">{t`Stock`}</Link>
+            <Link to="/customers">{t`Customers`}</Link>
+            <Link to="/invoices">{t`Invoices`}</Link>
+            <Link to="/customer-receipts">{t`Customer payments`}</Link>
+            <Link to="/suppliers">{t`Suppliers`}</Link>
+            <Link to="/purchase-orders">{t`Purchase orders`}</Link>
+            <Link to="/supplier-bills">{t`Supplier bills`}</Link>
+            <Link to="/supplier-payments">{t`Supplier payments`}</Link>
+            <Link to="/opening-balances">{t`Opening balances`}</Link>
           </>
         )}
         {can(tenant.role, 'manage_operations') && (
           <>
-            <Link to="/units">Units and categories</Link>
-            <Link to="/warehouses">Warehouses</Link>
-            <Link to="/import">Import</Link>
+            <Link to="/units">{t`Units and categories`}</Link>
+            <Link to="/warehouses">{t`Warehouses`}</Link>
+            <Link to="/import">{t`Import`}</Link>
           </>
         )}
         {can(tenant.role, 'manage_accounting') && (
           <>
-            <Link to="/settlements">Settlements</Link>
-            <Link to="/bank-reconciliation">Bank reconciliation</Link>
-            <Link to="/money-entries">Money entries</Link>
-            <Link to="/journals">Journals</Link>
-            <Link to="/tax-settlements">Tax settlements</Link>
-            <Link to="/periods">Periods</Link>
-            <Link to="/year-end">Year-end</Link>
-            <Link to="/accounts">Accounts</Link>
-            <Link to="/tax-codes">Tax codes</Link>
-            <Link to="/payment-methods">Payment methods</Link>
+            <Link to="/settlements">{t`Settlements`}</Link>
+            <Link to="/bank-reconciliation">{t`Bank reconciliation`}</Link>
+            <Link to="/money-entries">{t`Money entries`}</Link>
+            <Link to="/journals">{t`Journals`}</Link>
+            <Link to="/tax-settlements">{t`Tax settlements`}</Link>
+            <Link to="/periods">{t`Periods`}</Link>
+            <Link to="/year-end">{t`Year-end`}</Link>
+            <Link to="/accounts">{t`Accounts`}</Link>
+            <Link to="/tax-codes">{t`Tax codes`}</Link>
+            <Link to="/payment-methods">{t`Payment methods`}</Link>
           </>
         )}
-        {can(tenant.role, 'view_reports') && <Link to="/reports/profit-and-loss">Reports</Link>}
+        {can(tenant.role, 'view_reports') && <Link to="/reports/profit-and-loss">{t`Reports`}</Link>}
         {can(tenant.role, 'administer') && (
           <>
-            <Link to="/company-settings">Company settings</Link>
-            <Link to="/users">Users</Link>
+            <Link to="/company-settings">{t`Company settings`}</Link>
+            <Link to="/users">{t`Users`}</Link>
           </>
         )}
-        {platformAdmin && <Link to="/platform">Platform</Link>}
+        {platformAdmin && <Link to="/platform">{t`Platform`}</Link>}
         <span>{email}</span>
+        <LanguageSwitch />
         <button type="button" onClick={() => { signOut().catch(() => { setFailed(true); }); }}>
-          Sign out
+          {t`Sign out`}
         </button>
       </header>
-      {failed && <p role="alert">Could not sign out. Try again.</p>}
+      {failed && <p role="alert">{t`Could not sign out. Try again.`}</p>}
       {tenant.suspended && (
         <p className="notice">
-          This company is suspended. You can look at everything, but nothing can be changed.
+          {t`This company is suspended. You can look at everything, but nothing can be changed.`}
           {can(tenant.role, 'administer') && (
-            <> <Link to="/company-settings">Download all data</Link> to keep it.</>
+            <> {rich`${<Link to="/company-settings">{t`Download all data`}</Link>} to keep it.`}</>
           )}
         </p>
       )}
@@ -114,7 +117,7 @@ function Home() {
   return (
     <>
       <h1>{tenant.name}</h1>
-      <p>You are signed in as {tenant.role}.</p>
+      <p>{t`You are signed in as ${term(tenant.role)}.`}</p>
     </>
   );
 }
@@ -122,8 +125,8 @@ function Home() {
 function NotFound() {
   return (
     <>
-      <h1>Page not found</h1>
-      <Link to="/">Go to the start page</Link>
+      <h1>{t`Page not found`}</h1>
+      <Link to="/">{t`Go to the start page`}</Link>
     </>
   );
 }

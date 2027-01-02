@@ -11,18 +11,11 @@ import {
 } from '@pos/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { Messages, text } from './accounting-setup.tsx';
+import { AMOUNT_PATTERN, AMOUNT_TITLE, isAmount, showAmount, showDate, toAmount, today, trimAmount } from './amounts.ts';
 import { api } from './api.ts';
-import {
-  AMOUNT_PATTERN,
-  AMOUNT_TITLE,
-  confirmReversal,
-  showAmount,
-  showDate,
-  toAmount,
-  today,
-  trimAmount,
-} from './entries.tsx';
+import { confirmReversal } from './entries.tsx';
 import { useAction } from './form.tsx';
+import { noteText, t } from './language.ts';
 import { SupplierSelect } from './purchasing.tsx';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
@@ -34,7 +27,7 @@ const PAGE = 50;
 /** Adds up what is typed. Null while something is not an amount yet. */
 function addUp(typed: string[]): Decimal | null {
   const amounts = typed.map(toAmount).filter(Boolean);
-  if (amounts.some((amount) => !new RegExp(`^${AMOUNT_PATTERN}$`).test(amount))) return null;
+  if (amounts.some((amount) => !isAmount(amount))) return null;
   return Decimal.sum(0, ...amounts);
 }
 
@@ -114,14 +107,14 @@ function PaymentForm(props: {
           }}
         />
         <label>
-          Date
+          {t`Date`}
           <input name="docDate" type="date" defaultValue={draft?.docDate ?? today()} required />
         </label>
         {!(total?.gt(0) && money?.isZero()) && (
           <label>
-            Paid from
+            {t`Paid from`}
             <select name="method" defaultValue={draft?.methodId ?? ''} required>
-              <option value="">Choose a payment method</option>
+              <option value="">{t`Choose a payment method`}</option>
               {methods
                 .filter(({ id, active, kind }) =>
                   kind !== 'clearing' && (active || id === draft?.methodId))
@@ -130,27 +123,27 @@ function PaymentForm(props: {
           </label>
         )}
         <label>
-          Note
+          {t`Note`}
           <input name="note" maxLength={500} defaultValue={draft?.note ?? ''} />
         </label>
       </div>
       {error && <p role="alert">{error}</p>}
-      {payable?.bills.length === 0 && <p>Nothing is open at this supplier.</p>}
+      {payable?.bills.length === 0 && <p>{t`Nothing is open at this supplier.`}</p>}
       {payable && payable.bills.length > 0 && (
         <table className="lines">
           <thead>
-            <tr><th>Bill</th><th>Open</th><th>Pay</th><td /></tr>
+            <tr><th>{t`Bill`}</th><th>{t`Open`}</th><th>{t`Pay`}</th><td /></tr>
           </thead>
           <tbody>
             {payable.bills.map(({ id, number, supplierRef, dueDate, openAmount }) => (
               <tr key={id}>
                 <td>
-                  {number} {supplierRef} <small>due {showDate(dueDate)}</small>
+                  {number} {supplierRef} <small>{t`due ${showDate(dueDate)}`}</small>
                 </td>
                 <td>{showAmount(openAmount)}</td>
                 <td>
                   <AmountInput
-                    label={`Pay for ${number}`}
+                    label={t`Pay for ${number}`}
                     value={paid[id] ?? ''}
                     onChange={(value) => { setPaid({ ...paid, [id]: value }); }}
                   />
@@ -158,10 +151,10 @@ function PaymentForm(props: {
                 <td>
                   <button
                     type="button"
-                    aria-label={`Pay ${number} in full`}
+                    aria-label={t`Pay ${number} in full`}
                     onClick={() => { setPaid({ ...paid, [id]: trimAmount(openAmount) }); }}
                   >
-                    In full
+                    {t`In full`}
                   </button>
                 </td>
               </tr>
@@ -170,14 +163,14 @@ function PaymentForm(props: {
           <tfoot>
             {(hasCredit || credit) && (
               <tr>
-                <th>Less supplier credit</th>
+                <th>{t`Less supplier credit`}</th>
                 <td>{showAmount(payable.credit)}</td>
-                <td><AmountInput label="Supplier credit used" value={credit} onChange={setCredit} /></td>
+                <td><AmountInput label={t`Supplier credit used`} value={credit} onChange={setCredit} /></td>
                 <td />
               </tr>
             )}
             <tr>
-              <th>To pay</th>
+              <th>{t`To pay`}</th>
               <td />
               <td>{money ? showAmount(money.toFixed()) : '?'}</td>
               <td />
@@ -186,8 +179,8 @@ function PaymentForm(props: {
         </table>
       )}
       <div className="row">
-        <button disabled={busy || !total?.gt(0) || !money || money.isNegative()}>Save draft</button>
-        {draft && <button type="button" onClick={onCancel}>Cancel editing</button>}
+        <button disabled={busy || !total?.gt(0) || !money || money.isNegative()}>{t`Save draft`}</button>
+        {draft && <button type="button" onClick={onCancel}>{t`Cancel editing`}</button>}
       </div>
     </form>
   );
@@ -224,19 +217,18 @@ export function SupplierPayments() {
         body: action === 'post' ? { version } : {},
         idempotencyKey: `${action}-${id}-${version}`,
       });
-      return `Posted ${number ?? ''}`;
+      return t`Posted ${number ?? ''}`;
     }, startOver);
   };
   return (
     <>
-      <h1>Supplier payments</h1>
+      <h1>{t`Supplier payments`}</h1>
       {canPay && data && (
         <>
           <p>
-            Choose the supplier and what you pay of each bill. This records the payment; it does not
-            move money at your bank. If a supplier pays you back, enter it under Money entries.
+            {t`Choose the supplier and what you pay of each bill. This records the payment; it does not move money at your bank. If a supplier pays you back, enter it under Money entries.`}
           </p>
-          <h2>{draft ? 'Edit the draft' : 'New payment'}</h2>
+          <h2>{draft ? t`Edit the draft` : t`New payment`}</h2>
           <PaymentForm
             key={`${draft?.id ?? 'new'} ${draft?.version ?? 0} ${saves}`}
             methods={data.methods}
@@ -251,44 +243,44 @@ export function SupplierPayments() {
                       body: { ...body, version: draft.version },
                     })
                   : api('/supplier-payments', supplierPaymentSchema, { method: 'POST', body }));
-                return 'Draft saved. Check it below, then post it';
+                return t`Draft saved. Check it below, then post it`;
               }, startOver);
             }}
           />
         </>
       )}
       <Messages notice={notice} error={error} />
-      {data?.items.length === 0 && <p>There are no supplier payments yet.</p>}
+      {data?.items.length === 0 && <p>{t`There are no supplier payments yet.`}</p>}
       <ul className="records" aria-busy={!data}>
         {data?.items.map((payment) => {
           const { id, number, status, docDate, supplierName, methodId, amount, note } = payment;
-          const name = number ?? `draft for ${supplierName}`;
+          const name = number ?? t`draft for ${supplierName}`;
           const credit = creditUsed(payment);
           return (
             <li key={id}>
               <span className="grow">
-                <strong>{number ?? 'Draft'}</strong>{' '}
-                {[supplierName, methodId && names.get(methodId), note].filter(Boolean).join(', ')}
+                <strong>{number ?? t`Draft`}</strong>{' '}
+                {[supplierName, methodId && names.get(methodId), noteText(note)].filter(Boolean).join(', ')}
               </span>
-              <small>{showDate(docDate)}{status === 'reversed' && ', reversed'}</small>
+              <small>{showDate(docDate)}{status === 'reversed' && t`, reversed`}</small>
               <strong>{showAmount(amount)}</strong>
               {canPay && status === 'draft' && (
                 <>
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Edit ${name}`}
+                    aria-label={t`Edit ${name}`}
                     onClick={() => { setDraft(payment); }}
                   >
-                    Edit
+                    {t`Edit`}
                   </button>
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Post ${name}`}
+                    aria-label={t`Post ${name}`}
                     onClick={() => { act(payment, 'post'); }}
                   >
-                    Post
+                    {t`Post`}
                   </button>
                 </>
               )}
@@ -296,10 +288,10 @@ export function SupplierPayments() {
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={`Reverse ${name}`}
+                  aria-label={t`Reverse ${name}`}
                   onClick={() => { if (confirmReversal()) act(payment, 'reverse'); }}
                 >
-                  Reverse
+                  {t`Reverse`}
                 </button>
               )}
               {payment.allocations.length > 0 && (
@@ -313,7 +305,7 @@ export function SupplierPayments() {
                     ))}
                     {credit.gt(0) && (
                       <tr>
-                        <td>Supplier credit used</td>
+                        <td>{t`Supplier credit used`}</td>
                         <td>-{showAmount(credit.toFixed())}</td>
                       </tr>
                     )}
@@ -326,7 +318,7 @@ export function SupplierPayments() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>

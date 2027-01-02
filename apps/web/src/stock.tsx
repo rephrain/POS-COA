@@ -1,8 +1,9 @@
 import { listResponseSchema, stockMovementSchema, stockSchema, type Stock } from '@pos/shared';
 import { useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
-import { capitalize, Messages, text } from './accounting-setup.tsx';
-import { showAmount, showDate } from './entries.tsx';
+import { eventName, Messages, text } from './accounting-setup.tsx';
+import { showAmount, showDate } from './amounts.ts';
+import { t, term } from './language.ts';
 import { loadFirst, useRecords } from './records.ts';
 
 const stockList = listResponseSchema(stockSchema);
@@ -14,9 +15,9 @@ const showQuantity = (quantity: string, unit: string | null) =>
 
 function summary({ quantity, value, unit, averageCost, active }: Stock): string {
   const parts = averageCost
-    ? [showQuantity(quantity, unit), `worth ${showAmount(value)}`, `average cost ${showAmount(averageCost)}`]
-    : ['none in stock'];
-  return [...parts, ...(active ? [] : ['inactive'])].join(', ');
+    ? [showQuantity(quantity, unit), t`worth ${showAmount(value)}`, t`average cost ${showAmount(averageCost)}`]
+    : [t`none in stock`];
+  return [...parts, ...(active ? [] : [term('inactive')])].join(', ');
 }
 
 export function StockList() {
@@ -29,10 +30,10 @@ export function StockList() {
   const { busy, error, notice, data } = useRecords(load);
   return (
     <>
-      <h1>Stock</h1>
+      <h1>{t`Stock`}</h1>
       <p className="row">
-        <Link to="/stock-counts">Stock counts</Link>
-        <Link to="/transfers">Transfers</Link>
+        <Link to="/stock-counts">{t`Stock counts`}</Link>
+        <Link to="/transfers">{t`Transfers`}</Link>
       </p>
       <Messages notice={notice} error={error} />
       <form
@@ -45,13 +46,13 @@ export function StockList() {
         }}
       >
         <label>
-          Find by SKU, barcode or name
+          {t`Find by SKU, barcode or name`}
           <input name="q" type="search" />
         </label>
-        <button>Find</button>
+        <button>{t`Find`}</button>
       </form>
       {data?.items.length === 0 && (
-        <p>{q ? `Nothing found for “${q}”.` : 'There are no stock items yet.'}</p>
+        <p>{q ? t`Nothing found for “${q}”.` : t`There are no stock items yet.`}</p>
       )}
       <ul className="records" aria-busy={!data}>
         {data?.items.map((item) => (
@@ -61,14 +62,14 @@ export function StockList() {
             <Link
               to={`/stock/${item.itemId}`}
               state={{ name: item.name }}
-              aria-label={`Stock card of ${item.name}`}
+              aria-label={t`Stock card of ${item.name}`}
             >
-              Stock card
+              {t`Stock card`}
             </Link>
             {item.warehouses.length > 1 && (
               <table className="lines">
                 <thead>
-                  <tr><th>Warehouse</th><th>Quantity</th><th>Value</th></tr>
+                  <tr><th>{t`Warehouse`}</th><th>{t`Quantity`}</th><th>{t`Value`}</th></tr>
                 </thead>
                 <tbody>
                   {item.warehouses.map(({ id, name, quantity, value }) => (
@@ -86,7 +87,7 @@ export function StockList() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>
@@ -105,29 +106,29 @@ export function StockCard() {
   const { busy, error, notice, data } = useRecords(load);
   return (
     <>
-      <h1>{state?.name ? `Stock card of ${state.name}` : 'Stock card'}</h1>
-      <p><Link to="/stock">Back to stock</Link></p>
+      <h1>{state?.name ? t`Stock card of ${state.name}` : t`Stock card`}</h1>
+      <p><Link to="/stock">{t`Back to stock`}</Link></p>
       <Messages notice={notice} error={error} />
-      {data?.items.length === 0 && <p>This item has not moved yet.</p>}
+      {data?.items.length === 0 && <p>{t`This item has not moved yet.`}</p>}
       {data && data.items.length > 0 && (
         <div className="scroll">
           <table className="lines card">
             <thead>
               <tr>
-                <th>Date</th>
-                <th>Event</th>
-                <th>Warehouse</th>
-                <th>Quantity</th>
-                <th>Value</th>
-                <th>Quantity left</th>
-                <th>Value left</th>
+                <th>{t`Date`}</th>
+                <th>{t`Event`}</th>
+                <th>{t`Warehouse`}</th>
+                <th>{t`Quantity`}</th>
+                <th>{t`Value`}</th>
+                <th>{t`Quantity left`}</th>
+                <th>{t`Value left`}</th>
               </tr>
             </thead>
             <tbody>
               {data.items.map((movement) => (
                 <tr key={movement.id}>
                   <td>{showDate(movement.date)}</td>
-                  <td>{capitalize(movement.sourceType.replaceAll('_', ' '))}</td>
+                  <td>{eventName(movement.sourceType)}</td>
                   <td>{movement.warehouse}</td>
                   <td>{showAmount(movement.quantity)}</td>
                   <td>{showAmount(movement.value)}</td>
@@ -141,7 +142,7 @@ export function StockCard() {
       )}
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>

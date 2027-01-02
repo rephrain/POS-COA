@@ -1,5 +1,6 @@
 import {
   can,
+  Decimal,
   itemKindSchema,
   itemSchema,
   listResponseSchema,
@@ -15,8 +16,9 @@ import {
 } from '@pos/shared';
 import { useMemo, useState } from 'react';
 import { Messages, Row, rowKey, text } from './accounting-setup.tsx';
+import { AMOUNT_PATTERN, AMOUNT_TITLE, showAmount, toAmount, trimAmount } from './amounts.ts';
 import { api } from './api.ts';
-import { AMOUNT_PATTERN, AMOUNT_TITLE, showAmount, toAmount, trimAmount } from './entries.tsx';
+import { t, term } from './language.ts';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 
@@ -51,15 +53,15 @@ function NamedRecords(props: {
           const name = text(new FormData(currentTarget), 'name');
           change(async () => {
             await api(`/${path}`, namedSchema, { method: 'POST', body: { name } });
-            return `Added ${name}`;
+            return t`Added ${name}`;
           }, () => { currentTarget.reset(); });
         }}
       >
         <label>
-          New {label}
+          {t`New ${label}`}
           <input name="name" maxLength={100} required />
         </label>
-        <button disabled={busy}>Add {label}</button>
+        <button disabled={busy}>{t`Add ${label}`}</button>
       </form>
       <ul className="records">
         {records.map((record) => (
@@ -72,7 +74,7 @@ function NamedRecords(props: {
               const body = { name: text(form, 'name'), active, version: record.version };
               change(async () => {
                 await api(`/${path}/${record.id}`, namedSchema, { method: 'PATCH', body });
-                return `Saved ${body.name}`;
+                return t`Saved ${body.name}`;
               });
             }}
           />
@@ -94,22 +96,22 @@ export function UnitsAndCategories() {
   const { busy, error, notice, data, change } = useRecords(loadGroups);
   return (
     <>
-      <h1>Units and categories</h1>
+      <h1>{t`Units and categories`}</h1>
       <Messages notice={notice} error={error} />
       {data && (
         <>
           <NamedRecords
             path="units"
-            title="Units"
-            label="unit"
+            title={t`Units`}
+            label={t`unit`}
             records={data.units}
             busy={busy}
             change={change}
           />
           <NamedRecords
             path="categories"
-            title="Categories"
-            label="category"
+            title={t`Categories`}
+            label={t`category`}
             records={data.categories}
             busy={busy}
             change={change}
@@ -143,25 +145,25 @@ export function Warehouses() {
     const body = { name, warehouseId: text(form, 'warehouseId'), active, version };
     change(async () => {
       await api(`/registers/${id}`, registerSchema, { method: 'PATCH', body });
-      return `Saved ${name}`;
+      return t`Saved ${name}`;
     });
   };
   return (
     <>
-      <h1>Warehouses and registers</h1>
-      <p>Sales at a register take stock from its warehouse.</p>
+      <h1>{t`Warehouses and registers`}</h1>
+      <p>{t`Sales at a register take stock from its warehouse.`}</p>
       <Messages notice={notice} error={error} />
       {data && (
         <>
           <NamedRecords
             path="warehouses"
-            title="Warehouses"
-            label="warehouse"
+            title={t`Warehouses`}
+            label={t`warehouse`}
             records={data.warehouses}
             busy={busy}
             change={change}
           />
-          <h2>Registers</h2>
+          <h2>{t`Registers`}</h2>
           <form
             className="row"
             onSubmit={(event) => {
@@ -171,21 +173,21 @@ export function Warehouses() {
               const body = { name: text(form, 'name'), warehouseId: text(form, 'warehouseId') };
               change(async () => {
                 await api('/registers', registerSchema, { method: 'POST', body });
-                return `Added ${body.name}`;
+                return t`Added ${body.name}`;
               }, () => { currentTarget.reset(); });
             }}
           >
             <label>
-              New register
+              {t`New register`}
               <input name="name" maxLength={100} required />
             </label>
             <label>
-              Warehouse
+              {t`Warehouse`}
               <select name="warehouseId" required>
                 <NameOptions records={choices(data.warehouses)} />
               </select>
             </label>
-            <button disabled={busy}>Add register</button>
+            <button disabled={busy}>{t`Add register`}</button>
           </form>
           <ul className="records">
             {data.registers.map((register) => (
@@ -197,7 +199,7 @@ export function Warehouses() {
                 before={
                   <select
                     name="warehouseId"
-                    aria-label={`Warehouse of ${register.name}`}
+                    aria-label={t`Warehouse of ${register.name}`}
                     defaultValue={register.warehouseId}
                   >
                     <NameOptions records={choices(data.warehouses, register.warehouseId)} />
@@ -217,14 +219,14 @@ export function Warehouses() {
 
 const PAGE = 50;
 const KIND: Record<ItemKind, string> = {
-  stock: 'Stock, counted in the warehouse',
-  service: 'Service',
-  non_stock: 'Not counted in stock',
+  stock: t`Stock, counted in the warehouse`,
+  service: t`Service`,
+  non_stock: t`Not counted in stock`,
 };
 const KIND_SHORT: Record<ItemKind, string> = {
-  stock: 'Stock',
-  service: 'Service',
-  non_stock: 'Not in stock',
+  stock: t`Stock`,
+  service: t`Service`,
+  non_stock: t`Not in stock`,
 };
 
 async function loadItems(q: string, count: number, canEdit: boolean) {
@@ -251,7 +253,7 @@ const editable = (item: Item) => ({
   unitId: item.unitId,
   categoryId: item.categoryId,
   // Without trailing zeros, which count as more decimals than the company uses.
-  price: trimAmount(item.price),
+  price: new Decimal(item.price).toFixed(),
   taxCodeId: item.taxCodeId,
   reorderPoint: item.reorderPoint,
   reorderQty: item.reorderQty,
@@ -301,28 +303,28 @@ function ItemForm(props: {
       }}
     >
       <label>
-        SKU
-        <input name="sku" maxLength={40} pattern="\s*[!-~]+\s*" title="No spaces" defaultValue={item?.sku} required />
+        {t`SKU`}
+        <input name="sku" maxLength={40} pattern="\s*[!-~]+\s*" title={t`No spaces`} defaultValue={item?.sku} required />
       </label>
       <label>
-        Barcode
+        {t`Barcode`}
         <input
           name="barcode"
           maxLength={64}
           pattern="\s*[!-~]*\s*"
-          title="No spaces"
+          title={t`No spaces`}
           defaultValue={item?.barcode ?? ''}
           // Scanners press Enter after a code, which would save the form too early.
           onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }}
         />
       </label>
       <label>
-        Name
+        {t`Name`}
         <input name="name" maxLength={100} defaultValue={item?.name} required />
       </label>
       {!item && (
         <label>
-          Kind
+          {t`Kind`}
           <select value={kind} onChange={(event) => { setKind(itemKindSchema.parse(event.target.value)); }}>
             {itemKindSchema.options.map((option) => (
               <option key={option} value={option}>{KIND[option]}</option>
@@ -331,40 +333,40 @@ function ItemForm(props: {
         </label>
       )}
       <label>
-        Price
+        {t`Price`}
         <input name="price" {...quantity} defaultValue={item ? trimAmount(item.price) : ''} required />
       </label>
       <label>
-        Tax code
+        {t`Tax code`}
         <select name="taxCodeId" defaultValue={item?.taxCodeId} required>
           <NameOptions records={choices(taxCodes, item?.taxCodeId)} />
         </select>
       </label>
       <label>
-        Unit
+        {t`Unit`}
         <select name="unitId" defaultValue={item?.unitId ?? ''}>
-          <option value="">None</option>
+          <option value="">{t`None`}</option>
           <NameOptions records={choices(units, item?.unitId)} />
         </select>
       </label>
       <label>
-        Category
+        {t`Category`}
         <select name="categoryId" defaultValue={item?.categoryId ?? ''}>
-          <option value="">None</option>
+          <option value="">{t`None`}</option>
           <NameOptions records={choices(categories, item?.categoryId)} />
         </select>
       </label>
       <label>
-        Preferred supplier
+        {t`Preferred supplier`}
         <select name="preferredSupplierId" defaultValue={item?.preferredSupplierId ?? ''}>
-          <option value="">None</option>
+          <option value="">{t`None`}</option>
           <NameOptions records={choices(suppliers, item?.preferredSupplierId)} />
         </select>
       </label>
       {kind === 'stock' && (
         <>
           <label>
-            Reorder at
+            {t`Reorder at`}
             <input
               name="reorderPoint"
               {...quantity}
@@ -372,7 +374,7 @@ function ItemForm(props: {
             />
           </label>
           <label>
-            Quantity to order
+            {t`Quantity to order`}
             <input
               name="reorderQty"
               {...quantity}
@@ -381,8 +383,8 @@ function ItemForm(props: {
           </label>
         </>
       )}
-      <button disabled={busy}>{item ? 'Save item' : 'Add item'}</button>
-      {item && <button type="button" onClick={onCancel}>Cancel editing</button>}
+      <button disabled={busy}>{item ? t`Save item` : t`Add item`}</button>
+      {item && <button type="button" onClick={onCancel}>{t`Cancel editing`}</button>}
     </form>
   );
 }
@@ -409,16 +411,16 @@ export function Items() {
       await (item
         ? api(`/items/${item.id}`, itemSchema, { method: 'PATCH', body })
         : api('/items', itemSchema, { method: 'POST', body }));
-      return `Saved ${body.name}`;
+      return t`Saved ${body.name}`;
     }, onSuccess);
   };
 
   return (
     <>
-      <h1>Items</h1>
+      <h1>{t`Items`}</h1>
       {canEdit && data && (
         <>
-          <h2>{editing ? `Edit ${editing.name}` : 'New item'}</h2>
+          <h2>{editing ? t`Edit ${editing.name}` : t`New item`}</h2>
           <ItemForm
             key={`${editing?.id ?? 'new'} ${editing?.version ?? 0} ${saves}`}
             item={editing}
@@ -443,12 +445,12 @@ export function Items() {
         }}
       >
         <label>
-          Find by name, SKU or barcode
+          {t`Find by name, SKU or barcode`}
           <input name="q" type="search" />
         </label>
-        <button>Find</button>
+        <button>{t`Find`}</button>
       </form>
-      {data?.items.length === 0 && <p>{q ? `Nothing found for “${q}”.` : 'There are no items yet.'}</p>}
+      {data?.items.length === 0 && <p>{q ? t`Nothing found for “${q}”.` : t`There are no items yet.`}</p>}
       <ul className="records" aria-busy={!data}>
         {data?.items.map((item) => {
           const { id, sku, barcode, name, kind, price, active } = item;
@@ -457,7 +459,7 @@ export function Items() {
             nameIn(data.categories, item.categoryId),
             nameIn(data.taxCodes, item.taxCodeId),
             barcode,
-            !active && 'inactive',
+            !active && term('inactive'),
           ];
           const unit = nameIn(data.units, item.unitId);
           return (
@@ -470,22 +472,22 @@ export function Items() {
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Edit ${name}`}
+                    aria-label={t`Edit ${name}`}
                     onClick={() => { setEditing(item); }}
                   >
-                    Edit
+                    {t`Edit`}
                   </button>
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`${active ? 'Deactivate' : 'Activate'} ${name}`}
+                    aria-label={active ? t`Deactivate ${name}` : t`Activate ${name}`}
                     onClick={() => {
                       save(item, { ...editable(item), active: !active }, () => {
                         if (editing?.id === id) startOver();
                       });
                     }}
                   >
-                    {active ? 'Deactivate' : 'Activate'}
+                    {active ? t`Deactivate` : t`Activate`}
                   </button>
                 </>
               )}
@@ -495,7 +497,7 @@ export function Items() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>

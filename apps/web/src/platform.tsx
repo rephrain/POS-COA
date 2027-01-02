@@ -4,17 +4,19 @@ import { Link } from 'react-router';
 import { z } from 'zod';
 import { Messages, text } from './accounting-setup.tsx';
 import { api } from './api.ts';
+import { LanguageSwitch } from './form.tsx';
+import { locale, t } from './language.ts';
 import { loadAll, useRecords } from './records.ts';
 
 const load = () => loadAll('/platform/tenants', listResponseSchema(platformTenantSchema));
-const day = (time: string) => new Date(time).toLocaleDateString();
+const day = (time: string) => new Date(time).toLocaleDateString(locale);
 
 function describe({ createdAt, suspendedAt, exportedAt, askedAt, deletableFrom }: PlatformTenant): string {
   return [
-    suspendedAt ? `Suspended on ${day(suspendedAt)}` : `Active since ${day(createdAt)}`,
-    askedAt && `owners asked to download on ${day(askedAt)}`,
-    exportedAt ? `last downloaded on ${day(exportedAt)}` : suspendedAt && 'data never downloaded',
-    deletableFrom && `can be deleted from ${day(deletableFrom)}`,
+    suspendedAt ? t`Suspended on ${day(suspendedAt)}` : t`Active since ${day(createdAt)}`,
+    askedAt && t`owners asked to download on ${day(askedAt)}`,
+    exportedAt ? t`last downloaded on ${day(exportedAt)}` : suspendedAt && t`data never downloaded`,
+    deletableFrom && t`can be deleted from ${day(deletableFrom)}`,
   ].filter(Boolean).join(', ');
 }
 
@@ -30,17 +32,18 @@ export function Platform({ email, platformAdmin, signOut }: Props) {
   return (
     <>
       <header>
-        <Link to="/platform" className="brand">Platform</Link>
-        <Link to="/">My company</Link>
+        <Link to="/platform" className="brand">{t`Platform`}</Link>
+        <Link to="/">{t`My company`}</Link>
         <span>{email}</span>
+        <LanguageSwitch />
         <button type="button" onClick={() => { signOut().catch(() => { setFailed(true); }); }}>
-          Sign out
+          {t`Sign out`}
         </button>
       </header>
-      {failed && <p role="alert">Could not sign out. Try again.</p>}
+      {failed && <p role="alert">{t`Could not sign out. Try again.`}</p>}
       <main>
-        <h1>Companies</h1>
-        {platformAdmin ? <Companies /> : <p>Only platform administrators can manage companies.</p>}
+        <h1>{t`Companies`}</h1>
+        {platformAdmin ? <Companies /> : <p>{t`Only platform administrators can manage companies.`}</p>}
       </main>
     </>
   );
@@ -60,10 +63,10 @@ function Companies() {
     });
   };
   const ask = ({ id, name, owners }: PlatformTenant) => {
-    if (!window.confirm(`Send an email to ${owners.join(', ') || 'nobody, because it has no owner'}?`)) return;
+    if (!window.confirm(t`Send an email to ${owners.join(', ') || t`nobody, because it has no owner`}?`)) return;
     change(async () => {
       await api(`/platform/tenants/${id}/export`, platformTenantSchema, { method: 'POST' });
-      return `Asked the owners of ${name} to download their data`;
+      return t`Asked the owners of ${name} to download their data`;
     });
   };
   const remove = ({ id, name }: PlatformTenant, form: FormData) => {
@@ -71,7 +74,7 @@ function Companies() {
     change(
       async () => {
         await api(`/platform/tenants/${id}/delete`, z.undefined(), { method: 'POST', body });
-        return `Deleted ${name}`;
+        return t`Deleted ${name}`;
       },
       () => { setDeleting(null); },
     );
@@ -84,11 +87,10 @@ function Companies() {
   return (
     <>
       <p>
-        A suspended company can be read but not changed. It can be deleted 30 days later, once its owners were asked
-        to download their data.
+        {t`A suspended company can be read but not changed. It can be deleted 30 days later, once its owners were asked to download their data.`}
       </p>
       <label>
-        Find by name or owner
+        {t`Find by name or owner`}
         <input type="search" value={filter} onChange={(event) => { setFilter(event.target.value); }} />
       </label>
       <Messages notice={notice} error={error} />
@@ -99,7 +101,7 @@ function Companies() {
           return (
             <li key={id}>
               <span className="grow">
-                <strong>{name}</strong> ({owners.join(', ') || 'no owner'})
+                <strong>{name}</strong> ({owners.join(', ') || t`no owner`})
                 <br />
                 {describe(company)}
               </span>
@@ -107,39 +109,39 @@ function Companies() {
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={`Resume ${name}`}
-                  onClick={() => { act(company, 'resume', `Why can ${name} be used again?`, 'Resumed'); }}
+                  aria-label={t`Resume ${name}`}
+                  onClick={() => { act(company, 'resume', t`Why can ${name} be used again?`, t`Resumed`); }}
                 >
-                  Resume
+                  {t`Resume`}
                 </button>
               ) : (
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={`Suspend ${name}`}
+                  aria-label={t`Suspend ${name}`}
                   onClick={() => {
-                    act(company, 'suspend', `Why suspend ${name}? Nobody can change anything in it then.`, 'Suspended');
+                    act(company, 'suspend', t`Why suspend ${name}? Nobody can change anything in it then.`, t`Suspended`);
                   }}
                 >
-                  Suspend
+                  {t`Suspend`}
                 </button>
               )}
               <button
                 type="button"
                 disabled={busy}
-                aria-label={`Ask the owners of ${name} to download their data`}
+                aria-label={t`Ask the owners of ${name} to download their data`}
                 onClick={() => { ask(company); }}
               >
-                Ask to download data
+                {t`Ask to download data`}
               </button>
               {deletable && deleting !== id && (
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={`Delete ${name}`}
+                  aria-label={t`Delete ${name}`}
                   onClick={() => { setDeleting(id); }}
                 >
-                  Delete
+                  {t`Delete`}
                 </button>
               )}
               {deletable && deleting === id && (
@@ -149,18 +151,18 @@ function Companies() {
                     remove(company, new FormData(event.currentTarget));
                   }}
                 >
-                  <p className="full-row">This deletes {name} and everything in it for good. It cannot be undone.</p>
+                  <p className="full-row">{t`This deletes ${name} and everything in it for good. It cannot be undone.`}</p>
                   <label>
-                    Type the name of the company
+                    {t`Type the name of the company`}
                     <input name="name" autoComplete="off" required />
                   </label>
                   <label>
-                    Reason
+                    {t`Reason`}
                     <input name="reason" autoComplete="off" maxLength={500} required />
                   </label>
                   <div className="row">
-                    <button disabled={busy}>Delete for good</button>
-                    <button type="button" onClick={() => { setDeleting(null); }}>Keep it</button>
+                    <button disabled={busy}>{t`Delete for good`}</button>
+                    <button type="button" onClick={() => { setDeleting(null); }}>{t`Keep it`}</button>
                   </div>
                 </form>
               )}

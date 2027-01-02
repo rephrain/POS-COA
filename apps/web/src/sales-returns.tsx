@@ -9,17 +9,11 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Messages, text } from './accounting-setup.tsx';
+import { AMOUNT_PATTERN, AMOUNT_TITLE, showAmount, showDate, toAmount, trimAmount } from './amounts.ts';
 import { api } from './api.ts';
-import {
-  AMOUNT_PATTERN,
-  AMOUNT_TITLE,
-  confirmReversal,
-  showAmount,
-  showDate,
-  toAmount,
-  trimAmount,
-} from './entries.tsx';
+import { confirmReversal } from './entries.tsx';
 import { useAction } from './form.tsx';
+import { noteText, rich, t } from './language.ts';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 
@@ -68,7 +62,7 @@ function ReturnForm(props: {
     // `run` only reports progress and errors, so it does not decide when to load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saleId]);
-  if (!source) return error ? <p role="alert">{error}</p> : <p>Loading…</p>;
+  if (!source) return error ? <p role="alert">{error}</p> : <p>{t`Loading…`}</p>;
 
   const { sale, shifts } = source;
   const lines = sale.items
@@ -99,15 +93,15 @@ function ReturnForm(props: {
         });
       }}
     >
-      {sale.items.length > 0 && <p>What comes back of <strong>{sale.saleNumber}</strong>?</p>}
-      {sale.items.length === 0 && <p>Everything of {sale.saleNumber} came back already.</p>}
-      {!shift && <p>Open a shift first. The goods and the cash go through its register.</p>}
+      {sale.items.length > 0 && <p>{rich`What comes back of ${<strong>{sale.saleNumber}</strong>}?`}</p>}
+      {sale.items.length === 0 && <p>{t`Everything of ${sale.saleNumber} came back already.`}</p>}
+      {!shift && <p>{t`Open a shift first. The goods and the cash go through its register.`}</p>}
       {sale.items.length > 0 && shift && (
         <>
           <div className="scroll">
             <table className="lines">
               <thead>
-                <tr><th>Item</th><th>Price</th><th>Can come back</th><th>Comes back</th><th>Damaged</th></tr>
+                <tr><th>{t`Item`}</th><th>{t`Price`}</th><th>{t`Can come back`}</th><th>{t`Comes back`}</th><th>{t`Damaged`}</th></tr>
               </thead>
               <tbody>
                 {sale.items.map(({ saleLineId, sku, name, price, openQty, isStock }) => (
@@ -117,7 +111,7 @@ function ReturnForm(props: {
                     <td>{showAmount(openQty)}</td>
                     <td>
                       <input
-                        aria-label={`Return of ${name}`}
+                        aria-label={t`Return of ${name}`}
                         inputMode="decimal"
                         pattern={AMOUNT_PATTERN}
                         title={AMOUNT_TITLE}
@@ -129,7 +123,7 @@ function ReturnForm(props: {
                       {isStock && (
                         <input
                           type="checkbox"
-                          aria-label={`${name} is damaged`}
+                          aria-label={t`${name} is damaged`}
                           checked={entered[saleLineId]?.damaged ?? false}
                           onChange={({ target }) => { enter(saleLineId, { damaged: target.checked }); }}
                         />
@@ -142,7 +136,7 @@ function ReturnForm(props: {
           </div>
           <div className="row">
             <label>
-              Register
+              {t`Register`}
               <select name="shiftId" defaultValue={shift.id}>
                 {shifts.map(({ id, registerName, userEmail }) => (
                   <option key={id} value={id}>{registerName}, {userEmail}</option>
@@ -151,14 +145,14 @@ function ReturnForm(props: {
             </label>
             {sale.methods.length > 1 && (
               <label>
-                Refund first by
+                {t`Refund first by`}
                 <select name="refundMethodId" defaultValue={draft?.refundMethodId ?? ''}>
                   {sale.methods.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
                 </select>
               </label>
             )}
             <label>
-              Note
+              {t`Note`}
               <input name="note" maxLength={500} defaultValue={draft?.note ?? ''} />
             </label>
           </div>
@@ -166,18 +160,18 @@ function ReturnForm(props: {
       )}
       <div className="row">
         {sale.items.length > 0 && shift && (
-          <button disabled={busy || lines.length === 0}>Save draft</button>
+          <button disabled={busy || lines.length === 0}>{t`Save draft`}</button>
         )}
-        <button type="button" onClick={onCancel}>Cancel</button>
+        <button type="button" onClick={onCancel}>{t`Cancel`}</button>
       </div>
     </form>
   );
 }
 const refundText = ({ refunds, appliedAmount }: SalesReturn) => {
-  const applied = /[1-9]/.test(appliedAmount) && `lower the invoice by ${showAmount(appliedAmount)}`;
-  const parts = refunds.map(({ methodName, amount }) => `${showAmount(amount)} by ${methodName}`);
-  const money = parts.length > 0 && `refund ${parts.join(' and ')}`;
-  return [applied, money].filter(Boolean).join(' and ') || 'nothing to refund';
+  const applied = /[1-9]/.test(appliedAmount) && t`lower the invoice by ${showAmount(appliedAmount)}`;
+  const parts = refunds.map(({ methodName, amount }) => t`${showAmount(amount)} by ${methodName}`);
+  const money = parts.length > 0 && t`refund ${parts.join(t` and `)}`;
+  return [applied, money].filter(Boolean).join(t` and `) || t`nothing to refund`;
 };
 
 export function SalesReturns() {
@@ -202,7 +196,7 @@ export function SalesReturns() {
         ...(action === 'post' && { body: { version } }),
         idempotencyKey: `${action}-${id}-${version}`,
       });
-      return `Posted ${number ?? ''}`;
+      return t`Posted ${number ?? ''}`;
     }, startOver);
   };
   const save = (body: Body) => {
@@ -214,19 +208,19 @@ export function SalesReturns() {
           })
         : api('/sales-returns', salesReturnSchema, { method: 'POST', body: { ...body, saleId } }));
       return canApprove
-        ? 'Draft saved. Check it below, then approve it'
-        : 'Draft saved. An owner or manager has to approve it before you refund';
+        ? t`Draft saved. Check it below, then approve it`
+        : t`Draft saved. An owner or manager has to approve it before you refund`;
     }, startOver);
   };
   return (
     <>
-      <h1>Sales returns</h1>
+      <h1>{t`Sales returns`}</h1>
       {canDraft && !saleId && (
-        <p>To take something back, choose “Return” at the sale in <Link to="/sales">Sales</Link>.</p>
+        <p>{rich`To take something back, choose “Return” at the sale in ${<Link to="/sales">{t`Sales`}</Link>}.`}</p>
       )}
       {canDraft && saleId && (
         <>
-          <h2>{draft ? `Edit the draft for ${draft.saleNumber}` : 'New return'}</h2>
+          <h2>{draft ? t`Edit the draft for ${draft.saleNumber}` : t`New return`}</h2>
           <ReturnForm
             key={`${saleId} ${draft?.id ?? ''} ${draft?.version ?? 0}`}
             draft={draft}
@@ -238,60 +232,60 @@ export function SalesReturns() {
         </>
       )}
       <Messages notice={notice} error={error} />
-      {data?.items.length === 0 && <p>There are no sales returns yet.</p>}
+      {data?.items.length === 0 && <p>{t`There are no sales returns yet.`}</p>}
       <ul className="records" aria-busy={!data}>
         {data?.items.map((document) => {
           const { id, number, status, docDate, saleNumber, registerName, shiftOpen, note } = document;
-          const name = number ?? `draft for ${saleNumber}`;
+          const name = number ?? t`draft for ${saleNumber}`;
           return (
             <li key={id}>
               <span className="grow">
-                <strong>{number ?? 'Draft'}</strong> {[`of ${saleNumber}`, note].filter(Boolean).join(', ')}
+                <strong>{number ?? t`Draft`}</strong> {[t`of ${saleNumber}`, noteText(note)].filter(Boolean).join(', ')}
               </span>
-              <small>{showDate(docDate)}, {registerName}{status === 'reversed' && ', reversed'}</small>
+              <small>{showDate(docDate)}, {registerName}{status === 'reversed' && t`, reversed`}</small>
               <strong>{showAmount(document.total)}</strong>
               {canDraft && status === 'draft' && (
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={`Edit ${name}`}
+                  aria-label={t`Edit ${name}`}
                   onClick={() => { setDraft(document); }}
                 >
-                  Edit
+                  {t`Edit`}
                 </button>
               )}
               {canApprove && status === 'draft' && shiftOpen && (
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={`Approve ${name}`}
+                  aria-label={t`Approve ${name}`}
                   onClick={() => {
-                    const question = `Approve this return of ${saleNumber}, ${refundText(document)}?`;
+                    const question = t`Approve this return of ${saleNumber}, ${refundText(document)}?`;
                     if (window.confirm(question)) act(document, 'post');
                   }}
                 >
-                  Approve
+                  {t`Approve`}
                 </button>
               )}
               {canApprove && status === 'posted' && !document.reversesId && shiftOpen && (
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={`Reverse ${name}`}
+                  aria-label={t`Reverse ${name}`}
                   onClick={() => { if (confirmReversal()) act(document, 'reverse'); }}
                 >
-                  Reverse
+                  {t`Reverse`}
                 </button>
               )}
               {status === 'draft' && !shiftOpen && (
-                <small>Its shift is closed. Edit it to choose an open one</small>
+                <small>{t`Its shift is closed. Edit it to choose an open one`}</small>
               )}
               {document.lines.length > 0 && (
                 <div className="opened">
                   {document.lines.map(({ saleLineId, qty, name: item, restock }) => (
-                    <p key={saleLineId}>{showAmount(qty)} × {item}{!restock && ', damaged'}</p>
+                    <p key={saleLineId}>{showAmount(qty)} × {item}{!restock && t`, damaged`}</p>
                   ))}
-                  <p>{status === 'draft' ? 'To approve: ' : 'Done: '}{refundText(document)}</p>
+                  <p>{status === 'draft' ? t`To approve: ` : t`Done: `}{refundText(document)}</p>
                 </div>
               )}
             </li>
@@ -300,7 +294,7 @@ export function SalesReturns() {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>

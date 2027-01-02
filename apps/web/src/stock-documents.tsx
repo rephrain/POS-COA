@@ -17,17 +17,11 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { z } from 'zod';
 import { Messages, text } from './accounting-setup.tsx';
+import { AMOUNT_PATTERN, AMOUNT_TITLE, showAmount, showDate, toAmount, toPrice, trimAmount } from './amounts.ts';
 import { api } from './api.ts';
-import {
-  AMOUNT_PATTERN,
-  AMOUNT_TITLE,
-  confirmReversal,
-  showAmount,
-  showDate,
-  toAmount,
-  trimAmount,
-} from './entries.tsx';
+import { confirmReversal } from './entries.tsx';
 import { useAction } from './form.tsx';
+import { noteText, t } from './language.ts';
 import { loadAll, loadFirst, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 
@@ -48,12 +42,6 @@ export interface Line extends Item {
 }
 export type Entered = Pick<Line, 'itemId' | 'quantity' | 'cost'>;
 type Document = StockCount | Transfer | OpeningStock | GoodsReceipt;
-
-/** Such as 1.1250 for 1.125, which the server refuses because it can also mean 1125. */
-export function showCost(cost: string): string {
-  const trimmed = trimAmount(cost);
-  return /\.\d{3}$/.test(trimmed) ? `${trimmed}0` : trimmed;
-}
 
 const findStock = async (path: string) => (await loadFirst(path, stockList, MATCHES)).items;
 
@@ -87,7 +75,7 @@ export function AddItem<T extends Item>(props: {
     <>
       <div className="row">
         <label>
-          Add an item by SKU, barcode or name
+          {t`Add an item by SKU, barcode or name`}
           <input
             type="search"
             value={q}
@@ -100,18 +88,18 @@ export function AddItem<T extends Item>(props: {
             }}
           />
         </label>
-        <button type="button" disabled={busy} onClick={find}>Add item</button>
+        <button type="button" disabled={busy} onClick={find}>{t`Add item`}</button>
       </div>
       {error && <p role="alert">{error}</p>}
-      {found?.length === 0 && <p role="status">No item found.</p>}
+      {found?.length === 0 && <p role="status">{t`No item found.`}</p>}
       {found && found.length > 0 && (
-        <div className="row" role="group" aria-label="Items found">
+        <div className="row" role="group" aria-label={t`Items found`}>
           {found.map((item) => (
             <button key={item.itemId} type="button" onClick={() => { add(item); }}>
               {item.sku} {item.name}
             </button>
           ))}
-          {found.length === MATCHES && <small>Type more to narrow this down.</small>}
+          {found.length === MATCHES && <small>{t`Type more to narrow this down.`}</small>}
         </div>
       )}
     </>
@@ -132,7 +120,7 @@ export function WarehouseSelect(props: {
     <label>
       {label}
       <select name={name} defaultValue={selected ?? only ?? ''} required>
-        <option value="">Choose a warehouse</option>
+        <option value="">{t`Choose a warehouse`}</option>
         {open.map((warehouse) => (
           <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
         ))}
@@ -171,7 +159,7 @@ export function DocumentForm(props: {
           lines.map(({ itemId, quantity, cost }) => ({
             itemId,
             quantity: toAmount(quantity),
-            cost: toAmount(cost),
+            cost: toPrice(cost),
           })),
         );
       }}
@@ -179,7 +167,7 @@ export function DocumentForm(props: {
       <div className="row">
         {children}
         <label>
-          Note
+          {t`Note`}
           <input name="note" maxLength={500} defaultValue={draft?.note ?? ''} />
         </label>
       </div>
@@ -199,7 +187,7 @@ export function DocumentForm(props: {
         <table className="lines">
           <thead>
             <tr>
-              <th>Item</th>
+              <th>{t`Item`}</th>
               {columns.map(({ label }) => <th key={label}>{label}</th>)}
               <td />
             </tr>
@@ -211,7 +199,7 @@ export function DocumentForm(props: {
                 {columns.map(({ field, label }) => (
                   <td key={field}>
                     <input
-                      aria-label={`${label} of ${name}`}
+                      aria-label={t`${label} of ${name}`}
                       inputMode="decimal"
                       pattern={AMOUNT_PATTERN}
                       title={AMOUNT_TITLE}
@@ -227,10 +215,10 @@ export function DocumentForm(props: {
                 <td>
                   <button
                     type="button"
-                    aria-label={`Remove ${name}`}
+                    aria-label={t`Remove ${name}`}
                     onClick={() => { setLines(lines.filter((line) => line.itemId !== itemId)); }}
                   >
-                    Remove
+                    {t`Remove`}
                   </button>
                 </td>
               </tr>
@@ -239,8 +227,8 @@ export function DocumentForm(props: {
         </table>
       )}
       <div className="row">
-        <button disabled={busy || lines.length === 0}>Save draft</button>
-        {!isNew && <button type="button" onClick={onCancel}>Cancel editing</button>}
+        <button disabled={busy || lines.length === 0}>{t`Save draft`}</button>
+        {!isNew && <button type="button" onClick={onCancel}>{t`Cancel editing`}</button>}
       </div>
     </form>
   );
@@ -305,7 +293,7 @@ export function StockDocuments<T extends Document>(props: {
         body: action === 'post' ? { version } : {},
         idempotencyKey: `${action}-${id}-${version}`,
       });
-      return `Posted ${number ?? ''}`;
+      return t`Posted ${number ?? ''}`;
     }, () => { if (draft?.id === id) startOver(); });
   };
 
@@ -314,7 +302,7 @@ export function StockDocuments<T extends Document>(props: {
       {canEdit && <p>{kind.intro}</p>}
       {canEdit && data && (
         <>
-          <h2>{draft ? 'Edit the draft' : `New ${label}`}</h2>
+          <h2>{draft ? t`Edit the draft` : t`New ${label}`}</h2>
           <DocumentForm
             key={`${shown?.id ?? 'new'} ${shown?.version ?? 0} ${saves}`}
             draft={shown && { note: shown.note, lines: kind.linesOf(shown) }}
@@ -333,7 +321,7 @@ export function StockDocuments<T extends Document>(props: {
                       body: { ...body, version: draft.version },
                     })
                   : api(path, schema, { method: 'POST', body }));
-                return 'Draft saved. Check it below, then post it';
+                return t`Draft saved. Check it below, then post it`;
               }, () => {
                 startOver();
                 onSaved?.();
@@ -349,33 +337,33 @@ export function StockDocuments<T extends Document>(props: {
       <ul className="records" aria-busy={!data}>
         {data?.items.map((document) => {
           const { id, number, status, docDate, note, reversesId } = document;
-          const name = number ?? `draft of ${showDate(docDate)}`;
+          const name = number ?? t`draft of ${showDate(docDate)}`;
           return (
             <li key={id}>
               <span className="grow">
-                <strong>{number ?? 'Draft'}</strong>{' '}
-                {[kind.describe(document, (warehouse) => names.get(warehouse) ?? ''), note]
+                <strong>{number ?? t`Draft`}</strong>{' '}
+                {[kind.describe(document, (warehouse) => names.get(warehouse) ?? ''), noteText(note)]
                   .filter(Boolean)
                   .join(', ')}
               </span>
-              <small>{showDate(docDate)}{status === 'reversed' && ', reversed'}</small>
+              <small>{showDate(docDate)}{status === 'reversed' && t`, reversed`}</small>
               {canEdit && status === 'draft' && (
                 <>
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Edit ${name}`}
+                    aria-label={t`Edit ${name}`}
                     onClick={() => { setDraft(document); }}
                   >
-                    Edit
+                    {t`Edit`}
                   </button>
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Post ${name}`}
+                    aria-label={t`Post ${name}`}
                     onClick={() => { act(document, 'post'); }}
                   >
-                    Post
+                    {t`Post`}
                   </button>
                 </>
               )}
@@ -383,10 +371,10 @@ export function StockDocuments<T extends Document>(props: {
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={`Reverse ${name}`}
+                  aria-label={t`Reverse ${name}`}
                   onClick={() => { if (confirmReversal()) act(document, 'reverse'); }}
                 >
-                  Reverse
+                  {t`Reverse`}
                 </button>
               )}
               {document.lines.length > 0 && kind.table(document)}
@@ -396,7 +384,7 @@ export function StockDocuments<T extends Document>(props: {
       </ul>
       {data?.hasMore && (
         <button type="button" disabled={busy} onClick={() => { setCount(count + PAGE); }}>
-          Show more
+          {t`Show more`}
         </button>
       )}
     </>
@@ -410,7 +398,7 @@ function showDifference(expected: string, counted: string): string {
 
 export const oneWarehouse = (warehouses: Named[], draft: { warehouseId: string } | null) => (
   <WarehouseSelect
-    label="Warehouse"
+    label={t`Warehouse`}
     name="warehouse"
     warehouses={warehouses}
     selected={draft?.warehouseId}
@@ -418,15 +406,15 @@ export const oneWarehouse = (warehouses: Named[], draft: { warehouseId: string }
 );
 
 const COUNTS: StockDocumentKind<StockCount> = {
-  title: 'Stock counts',
+  title: t`Stock counts`,
   intro:
-    'Enter what is really there, for all items or only the ones that are wrong. Save right after counting: the count is compared with the stock at that moment, so later sales are not undone.',
-  label: 'stock count',
+    t`Enter what is really there, for all items or only the ones that are wrong. Save right after counting: the count is compared with the stock at that moment, so later sales are not undone.`,
+  label: t`stock count`,
   path: '/stock-counts',
   schema: stockCountSchema,
   list: listResponseSchema(stockCountSchema),
-  quantityLabel: 'Counted',
-  none: 'There are no stock counts yet.',
+  quantityLabel: t`Counted`,
+  none: t`There are no stock counts yet.`,
   linesOf: ({ lines }) =>
     lines.map(({ itemId, sku, name, countedQty }) => ({
       itemId,
@@ -444,7 +432,7 @@ const COUNTS: StockDocumentKind<StockCount> = {
   table: ({ lines }) => (
     <table className="lines">
       <thead>
-        <tr><th>Item</th><th>Expected</th><th>Counted</th><th>Difference</th></tr>
+        <tr><th>{t`Item`}</th><th>{t`Expected`}</th><th>{t`Counted`}</th><th>{t`Difference`}</th></tr>
       </thead>
       <tbody>
         {lines.map(({ itemId, sku, name, expectedQty, countedQty }) => (
@@ -461,14 +449,14 @@ const COUNTS: StockDocumentKind<StockCount> = {
 };
 
 const TRANSFERS: StockDocumentKind<Transfer> = {
-  title: 'Transfers',
-  intro: 'Move stock from one warehouse to another. It keeps its cost.',
-  label: 'transfer',
+  title: t`Transfers`,
+  intro: t`Move stock from one warehouse to another. It keeps its cost.`,
+  label: t`transfer`,
   path: '/transfers',
   schema: transferSchema,
   list: listResponseSchema(transferSchema),
-  quantityLabel: 'Quantity',
-  none: 'There are no transfers yet.',
+  quantityLabel: t`Quantity`,
+  none: t`There are no transfers yet.`,
   linesOf: ({ lines }) =>
     lines.map(({ itemId, sku, name, qty }) => ({ itemId, sku, name, quantity: trimAmount(qty), cost: '' })),
   toBody: (form, lines) => ({
@@ -479,12 +467,12 @@ const TRANSFERS: StockDocumentKind<Transfer> = {
   fields: (warehouses, draft) => (
     <>
       <WarehouseSelect
-        label="From"
+        label={t`From`}
         name="from"
         warehouses={warehouses}
         selected={draft?.fromWarehouseId}
       />
-      <WarehouseSelect label="To" name="to" warehouses={warehouses} selected={draft?.toWarehouseId} />
+      <WarehouseSelect label={t`To`} name="to" warehouses={warehouses} selected={draft?.toWarehouseId} />
     </>
   ),
   describe: ({ fromWarehouseId, toWarehouseId }, warehouseName) =>
@@ -492,7 +480,7 @@ const TRANSFERS: StockDocumentKind<Transfer> = {
   table: ({ lines }) => (
     <table className="lines">
       <thead>
-        <tr><th>Item</th><th>Quantity</th></tr>
+        <tr><th>{t`Item`}</th><th>{t`Quantity`}</th></tr>
       </thead>
       <tbody>
         {lines.map(({ itemId, sku, name, qty }) => (
@@ -507,22 +495,22 @@ const TRANSFERS: StockDocumentKind<Transfer> = {
 };
 
 const OPENING: StockDocumentKind<OpeningStock> = {
-  title: 'Opening stock',
-  intro: 'Enter what you had on the go-live date and what each unit cost, or import a file.',
-  label: 'opening stock',
+  title: t`Opening stock`,
+  intro: t`Enter what you had on the go-live date and what each unit cost, or import a file.`,
+  label: t`opening stock`,
   path: '/opening-stock',
   schema: openingStockSchema,
   list: listResponseSchema(openingStockSchema),
-  quantityLabel: 'Quantity',
-  costLabel: 'Unit cost',
-  none: 'There is no opening stock yet.',
+  quantityLabel: t`Quantity`,
+  costLabel: t`Unit cost`,
+  none: t`There is no opening stock yet.`,
   linesOf: ({ lines }) =>
     lines.map(({ itemId, sku, name, qty, unitCost }) => ({
       itemId,
       sku,
       name,
       quantity: trimAmount(qty),
-      cost: showCost(unitCost),
+      cost: trimAmount(unitCost),
     })),
   toBody: (form, lines) => ({
     warehouseId: text(form, 'warehouse'),
@@ -533,7 +521,7 @@ const OPENING: StockDocumentKind<OpeningStock> = {
   table: ({ lines }) => (
     <table className="lines">
       <thead>
-        <tr><th>Item</th><th>Quantity</th><th>Unit cost</th></tr>
+        <tr><th>{t`Item`}</th><th>{t`Quantity`}</th><th>{t`Unit cost`}</th></tr>
       </thead>
       <tbody>
         {lines.map(({ itemId, sku, name, qty, unitCost }) => (
@@ -552,7 +540,7 @@ function StockScreen<T extends Document>({ kind }: { kind: StockDocumentKind<T> 
   return (
     <>
       <h1>{kind.title}</h1>
-      <p><Link to="/stock">Back to stock</Link></p>
+      <p><Link to="/stock">{t`Back to stock`}</Link></p>
       <StockDocuments kind={kind} />
     </>
   );

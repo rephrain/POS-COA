@@ -1,7 +1,8 @@
 import { Decimal, roundMoney, type CompanySettings, type Sale } from '@pos/shared';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { showAmount, showDate } from './entries.tsx';
+import { showAmount, showDate } from './amounts.ts';
+import { locale, t } from './language.ts';
 
 /** The paper in millimetres. Printers leave a border, so the text is narrower. */
 const PAPERS = { 58: 48, 80: 72 } as const;
@@ -22,7 +23,7 @@ interface Props {
 
 const show = (amount: Decimal) => showAmount(amount.toFixed());
 const showTime = (time: string, timeZone: string) =>
-  new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(time));
+  new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(time));
 
 /** Splits the tax in what was added to the prices and what they contained already. */
 function amountsOf({ lines, tax }: Sale, decimals: number) {
@@ -50,7 +51,7 @@ function Receipt({ sale, settings, cash }: Props) {
         {sale.number}<br />
         {sale.postedAt && showTime(sale.postedAt, settings.timezone)}<br />
         {sale.registerName}
-        {sale.customerName && <><br />Customer: {sale.customerName}</>}
+        {sale.customerName && <><br />{t`Customer: ${sale.customerName}`}</>}
       </p>
       <dl>
         {lines.map(({ name, qty, price, discount, full }, index) => (
@@ -58,15 +59,15 @@ function Receipt({ sale, settings, cash }: Props) {
             <dt className="name">{name}</dt>
             <dt>{showAmount(qty)} × {showAmount(price)}</dt>
             <dd>{show(full)}</dd>
-            {/[1-9]/.test(discount) && <><dt>Discount</dt><dd>-{showAmount(discount)}</dd></>}
+            {/[1-9]/.test(discount) && <><dt>{t`Discount`}</dt><dd>-{showAmount(discount)}</dd></>}
           </div>
         ))}
       </dl>
       <dl>
-        {(!added.isZero() || !rounding.isZero()) && <><dt>Subtotal</dt><dd>{show(subtotal)}</dd></>}
-        {!added.isZero() && <><dt>Tax</dt><dd>{show(added)}</dd></>}
-        {!rounding.isZero() && <><dt>Rounding</dt><dd>{show(rounding)}</dd></>}
-        <dt className="total">Total {settings.currency}</dt>
+        {(!added.isZero() || !rounding.isZero()) && <><dt>{t`Subtotal`}</dt><dd>{show(subtotal)}</dd></>}
+        {!added.isZero() && <><dt>{t`Tax`}</dt><dd>{show(added)}</dd></>}
+        {!rounding.isZero() && <><dt>{t`Rounding`}</dt><dd>{show(rounding)}</dd></>}
+        <dt className="total">{t`Total ${settings.currency}`}</dt>
         <dd className="total">{showAmount(sale.total)}</dd>
       </dl>
       <dl>
@@ -76,17 +77,17 @@ function Receipt({ sale, settings, cash }: Props) {
           </div>
         ))}
         {/[1-9]/.test(sale.credit) && sale.dueDate && (
-          <><dt>On credit, due {showDate(sale.dueDate)}</dt><dd>{showAmount(sale.credit)}</dd></>
+          <><dt>{t`On credit, due ${showDate(sale.dueDate)}`}</dt><dd>{showAmount(sale.credit)}</dd></>
         )}
         {cash && (
           <>
-            <dt>Cash received</dt><dd>{showAmount(cash.received)}</dd>
-            <dt>Change</dt><dd>{showAmount(cash.change)}</dd>
+            <dt>{t`Cash received`}</dt><dd>{showAmount(cash.received)}</dd>
+            <dt>{t`Change`}</dt><dd>{showAmount(cash.change)}</dd>
           </>
         )}
       </dl>
-      {!included.isZero() && <p>Prices include {show(included)} tax</p>}
-      <p>Thank you</p>
+      {!included.isZero() && <p>{t`Prices include ${show(included)} tax`}</p>}
+      <p>{t`Thank you`}</p>
     </>
   );
 }
@@ -115,7 +116,7 @@ export function PrintReceipt(props: Props & { preview?: boolean; onPrinted?: () 
     <>
       <div className="row">
         <label>
-          Paper
+          {t`Paper`}
           <select
             value={paper}
             onChange={({ target }) => {
@@ -123,14 +124,14 @@ export function PrintReceipt(props: Props & { preview?: boolean; onPrinted?: () 
               setPaper(target.value === '58' ? 58 : 80);
             }}
           >
-            <option value="58">58 mm</option>
-            <option value="80">80 mm</option>
+            <option value="58">{t`58 mm`}</option>
+            <option value="80">{t`80 mm`}</option>
           </select>
         </label>
-        <button type="button" onClick={print}>Print receipt</button>
+        <button type="button" onClick={print}>{t`Print receipt`}</button>
       </div>
       {preview && (
-        <div className="receipt" style={style} role="region" aria-label={`Receipt ${receipt.sale.number ?? ''}`}>
+        <div className="receipt" style={style} role="region" aria-label={t`Receipt ${receipt.sale.number ?? ''}`}>
           <Receipt {...receipt} />
         </div>
       )}
