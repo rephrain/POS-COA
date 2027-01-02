@@ -3,6 +3,7 @@ import {
   ledgerSchema,
   profitAndLossSchema,
   reportTableSchema,
+  reportTextIn,
   trialBalanceSchema,
   API_PREFIX,
   type Account,
@@ -15,7 +16,7 @@ import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { eventName, loadAccounts, text } from './accounting-setup.tsx';
 import { showAmount, showDate, today } from './amounts.ts';
 import { api } from './api.ts';
-import { noteText, serverText, t } from './language.ts';
+import { language, noteText, serverText, t } from './language.ts';
 import { useRecords } from './records.ts';
 
 const PAGE = 200;
@@ -94,7 +95,7 @@ function Days(props: { from?: string; to: string; onShow: (form: FormData) => vo
 }
 
 const Export = ({ path }: { path: string }) => (
-  <p><a href={`${API_PREFIX}${path}&format=csv`} download>{t`Download as CSV`}</a></p>
+  <p><a href={`${API_PREFIX}${path}&format=csv&language=${language}`} download>{t`Download as CSV`}</a></p>
 );
 
 /** Loads one report. Key it by its path, so an old report never stands under new dates. */
@@ -322,19 +323,14 @@ function Check({ name, report, ledger }: ReportTable['checks'][number]) {
     );
 }
 
-/** Columns with words of the server in every row, such as what kind of event it was. */
-const WORDS = new Set(['Cash', 'Event']);
-
 function TableRows({ table, from, to }: { table: ReportTable; from: string; to: string }) {
   const { columns, rows } = table;
-  /** Names of customers, items and accounts stay as they are. */
-  const show = (cell: string | null, at: number, kind: ReportTable['rows'][number]['kind']) => {
+  const show = (cell: string | null, at: number, row: ReportTable['rows'][number]) => {
     const { name, type } = columns[at] ?? {};
     if (!cell) return cell;
     if (type === 'number') return showAmount(cell);
     if (type === 'date') return showDate(cell);
-    if (name === 'Memo') return noteText(cell);
-    return kind !== 'line' || WORDS.has(name ?? '') ? serverText(cell) : cell;
+    return reportTextIn(language, name, row, cell);
   };
   return (
     <div className="scroll">
@@ -343,13 +339,13 @@ function TableRows({ table, from, to }: { table: ReportTable; from: string; to: 
           <tr>{columns.map(({ name, type }) => <th key={name} className={type}>{serverText(name)}</th>)}</tr>
         </thead>
         <tbody>
-          {rows.map(({ kind, cells, itemId }, index) => (
-            <tr key={index} className={kind === 'total' ? 'sum' : kind === 'heading' ? 'head' : undefined}>
-              {cells.map((cell, at) => (
+          {rows.map((row, index) => (
+            <tr key={index} className={row.kind === 'total' ? 'sum' : row.kind === 'heading' ? 'head' : undefined}>
+              {row.cells.map((cell, at) => (
                 <td key={at} className={columns[at]?.type}>
-                  {itemId && at === 0 ? (
-                    <Link to={`/reports/stock-card?${new URLSearchParams({ itemId, from, to }).toString()}`}>{cell}</Link>
-                  ) : show(cell, at, kind)}
+                  {row.itemId && at === 0 ? (
+                    <Link to={`/reports/stock-card?${new URLSearchParams({ itemId: row.itemId, from, to }).toString()}`}>{cell}</Link>
+                  ) : show(cell, at, row)}
                 </td>
               ))}
             </tr>

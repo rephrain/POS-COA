@@ -131,7 +131,7 @@ test('one bad row rejects the whole file, and every problem is listed', async ()
     HEADER,
     good('A'),
     ',Tanpa SKU,1000,PPN 12%,,,,,,',
-    'C,Harga,1.000,PPN 12%,,,,,,',
+    'C,Harga,12.5,PPN 12%,,,,,,',
     'D,Harga,murah,PPN 12%,,,,,,',
     'E,Pajak,1000,PPN 11%,,,,,,',
     'F,Satuan,1000,PPN 12%,,,old,,,',
@@ -245,6 +245,55 @@ test('opening stock becomes a draft, and a bad row leaves none', async () => {
       lines: [{ sku: 'KOPI', qty: '2.5000', unitCost: '12500.5000' }],
     },
   ]);
+});
+
+test('a file of Excel with Indonesian settings has Indonesian numbers and columns', async () => {
+  const header = 'SKU;Nama;Harga;Kode pajak;Jenis;Pesan ulang saat sisa;jumlah_pesanan';
+  const csv = [
+    header, 'KOPI;Kopi;25.000;PPN 12%;stok;1.250;12,5', 'TEH;Teh;1.250.000,00;PPN 12%;;;', 'PASANG;Jasa;50000;PPN 12%;Jasa;;',
+    'KANTONG;Kantong;0;PPN 12%;bukan stok;;',
+  ].join('\r\n');
+  expect((await importFile('items', csv)).json()).toEqual({ rows: 4 });
+  const bySku = Object.fromEntries((await list<Item>('/items')).map((item) => [item.sku, item]));
+  expect(bySku).toMatchObject({
+    KOPI: { price: '25000.0000', kind: 'stock', reorderPoint: '1250.0000', reorderQty: '12.5000' },
+    TEH: { price: '1250000.0000', kind: 'stock' },
+    PASANG: { price: '50000.0000', kind: 'service' },
+    KANTONG: { price: '0.0000', kind: 'non_stock' },
+  });
+  expect(await problems('items', `${header}\nA;A;25.000,5;PPN 12%;;;\nB;B;murah;PPN 12%;;12.5;\nC;C;1;PPN 12%;;1.25;1.00.000`)).toEqual([
+    '2 price: Write amounts as whole numbers, without separators',
+    '3 reorder_point: Write decimals with a comma, as in 12,5, because this file uses semicolons',
+    '3 price: Must be a decimal string with up to 4 decimals',
+    '4 reorder_point: Write decimals with a comma, as in 12,5, because this file uses semicolons',
+    '4 reorder_qty: Must be a decimal string with up to 4 decimals',
+  ]);
+  expect(await refusal('items', 'sku;nama;harga\nA;A;1')).toContain('lacks the column tax_code');
+  // The same column in both languages.
+  expect(await refusal('items', 'sku;nama;name;harga;kode_pajak\nA;A;A;1;x')).toContain('appears twice');
+
+  await setGoLive();
+  expect((await importFile('opening_stock', 'sku;jumlah;harga_pokok\nKOPI;1.500;12.500,25\nTEH;1,125;0,5')).json()).toEqual({ rows: 2 });
+  const [draft] = await list<OpeningStock>('/opening-stock');
+  expect(draft?.lines.map(({ sku, qty, unitCost }) => [sku, qty, unitCost])).toEqual([
+    ['KOPI', '1500.0000', '12500.2500'], ['TEH', '1.1250', '0.5000'],
+  ]);
+});
+
+test('another file may group thousands either way, unless that could be a decimal', async () => {
+  const columns = 'sku,name,price,tax_code,reorder_point';
+  // Money of this company has no decimals, so three digits after a separator are always thousands.
+  const csv = `${columns}\nA,A,25.000,PPN 12%,12.5\nB,B,"25,000",PPN 12%,"12,5"\nC,C,"1,250,000.00",PPN 12%,"1,250.5"\nD,D,1.250.000,PPN 12%,0.125`;
+  expect((await importFile('items', csv)).json()).toEqual({ rows: 4 });
+  expect((await list<Item>('/items')).map(({ price, reorderPoint }) => [price, reorderPoint])).toEqual([
+    ['25000.0000', '12.5000'], ['25000.0000', '12.5000'], ['1250000.0000', '1250.5000'], ['1250000.0000', '0.1250'],
+  ]);
+  expect(await problems('items', `${columns}\nE,E,1,PPN 12%,1.250\nF,F,1,PPN 12%,"1,250"`)).toEqual([
+    '2 reorder_point: Write 1250 or 1.2500, because this can mean both',
+    '3 reorder_point: Write 1250 or 1.2500, because this can mean both',
+  ]);
+  await database.owner.query('UPDATE tenants SET decimals = 3 WHERE id = $1', [auth.tenantId]);
+  expect(await problems('items', `${columns}\nG,G,1.250,PPN 12%,`)).toEqual(['2 price: Write 1250 or 1.2500, because this can mean both']);
 });
 
 test('a repeated request imports once', async () => {

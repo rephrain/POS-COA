@@ -11,6 +11,7 @@ import {
   spanQuerySchema,
   stockCardQuerySchema,
   trialBalanceSchema,
+  type Language,
   type ReportTable,
 } from '@pos/shared';
 import type { FastifyInstance, RouteShorthandOptions } from 'fastify';
@@ -40,6 +41,7 @@ interface ReportQuery {
   from?: string;
   to: string;
   format: 'json' | 'csv';
+  language: Language;
 }
 
 export function registerReporting(root: FastifyInstance, db: Database, downloads: Downloads): void {
@@ -74,12 +76,12 @@ export function registerReporting(root: FastifyInstance, db: Database, downloads
             .header('content-type', 'text/csv; charset=utf-8')
             .header('content-disposition', `attachment; filename="${days}.csv"`);
         if ('toTable' in download) {
-          const csv = toCsv(download.toTable(await loadAll()));
+          const csv = toCsv(query.language, download.toTable(await loadAll()));
           return asFile().send(csv);
         }
         const file = await downloads.make(tenantId, (target) =>
           withTenant(db, tenantId, async (tx) => {
-            for await (const part of toLongCsv(tx, await download.whole(tx, query))) await target.appendFile(part);
+            for await (const part of toLongCsv(query.language, tx, await download.whole(tx, query))) await target.appendFile(part);
           }, { snapshot: true }));
         return asFile().send(file.createReadStream({ start: 0 }));
       },

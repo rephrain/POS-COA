@@ -3,7 +3,7 @@ import { Messages, text } from './accounting-setup.tsx';
 import { AMOUNT_PATTERN, AMOUNT_TITLE, showAmount, toAmount, trimAmount } from './amounts.ts';
 import { api } from './api.ts';
 import { LanguageSelect } from './form.tsx';
-import { t } from './language.ts';
+import { language, t } from './language.ts';
 import { useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 
@@ -172,7 +172,7 @@ export function CompanySettings() {
           <p>
             {t`A zip file with every table as CSV, to keep or to take elsewhere. It holds everything about customers, suppliers and users too, so store it safely. It can take a while.`}
           </p>
-          <p><a href={`${API_PREFIX}/export`} download>{t`Download all data`}</a></p>
+          <p><a href={`${API_PREFIX}/export?language=${language}`} download>{t`Download all data`}</a></p>
         </>
       )}
       <Messages notice={notice} error={error} />

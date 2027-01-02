@@ -3,6 +3,7 @@ import { memberships, platformLog, tenants, users } from '@pos/db/platform';
 import {
   API_PREFIX,
   deleteTenantSchema,
+  downloadQuerySchema,
   listResponseSchema,
   pageQuerySchema,
   platformReasonSchema,
@@ -76,11 +77,12 @@ export function registerPlatform(root: FastifyInstance, { db, mailer, publicUrl,
 
   app.get(
     `${API_PREFIX}/export`,
-    { config: { access: 'administer' } },
+    { config: { access: 'administer' }, schema: { querystring: downloadQuerySchema } },
     async (request, reply) => {
       const auth = requireAuth(request);
+      const { language } = request.query;
       exportsPerTenant.hit(auth.tenantId);
-      const file = await downloads.make(auth.tenantId, (target) => exportTenant(db, auth, target));
+      const file = await downloads.make(auth.tenantId, (target) => exportTenant(db, auth, language, target));
       const day = new Date().toISOString().slice(0, 10);
       return reply
         .header('content-type', 'application/zip')

@@ -68,8 +68,8 @@ Purchasing	/purchase-orders, /goods-receipts, /supplier-bills, /supplier-bills/u
 Inventory	/stock, /stock-counts, /transfers, /opening-stock
 Accounting	/accounts, /tax-codes, /tax-registration, /go-live, /company-settings, /payment-methods, /periods, /journals, /money-entries, /bank-reconciliations, /bank-reconciliations/unreconciled, /bank-reconciliations/{id}/undo, /tax-settlements, /tax-settlements/next, /year-closes, /opening-invoices, /opening-bills, /opening-tax
 Alerts	/alerts with state=open or resolved
-Reports	/reports/{name} with format=json or csv: trial-balance, balance-sheet, receivables-aging, payables-aging and stock-valuation at the end of a day (to); profit-and-loss, cash-flow, journal, ledger (accountId), stock-card (itemId), sales-summary, purchase-summary and tax-summary for a span of days (from, to)
-Platform	/platform/tenants with suspend, resume, export and delete actions. Export asks the owners by email to download the data. /export, for owners: all data of the company as a zip file of CSV tables
+Reports	/reports/{name} with format=json or csv, and for csv language=id (semicolons, decimal commas, Indonesian words) or en (the default): trial-balance, balance-sheet, receivables-aging, payables-aging and stock-valuation at the end of a day (to); profit-and-loss, cash-flow, journal, ledger (accountId), stock-card (itemId), sales-summary, purchase-summary and tax-summary for a span of days (from, to)
+Platform	/platform/tenants with suspend, resume, export and delete actions. Export asks the owners by email to download the data. /export, for owners: all data of the company as a zip file of CSV tables, with the same choice of language
 Documents are posted with POST /{resource}/{id}/post and reversed with /reverse. A POS sale posts in one request.
 Screens
 Area	Screens

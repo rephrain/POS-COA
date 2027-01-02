@@ -1,4 +1,4 @@
-import { LOCALES, messageIn, termIn, type Language } from '@pos/shared';
+import { LOCALES, messageIn, noteIn, termIn, type Language } from '@pos/shared';
 import { Fragment, createElement, type ReactNode } from 'react';
 import { INDONESIAN } from './indonesian.ts';
 
@@ -54,6 +54,5 @@ export const term = (word: string): string => termIn(language, word);
 /** A text that the server wrote in English. One without a translation stays as it is. */
 export const serverText = (text: string): string => messageIn(language, text);
 
-const WRITTEN = /^(\S+: )?(Reversal|Void|Cash count) of |^Made automatically, |^Imported$/;
 /** A note that the server wrote, in the language of this device. What people wrote stays as it is. */
-export const noteText = (note: string | null | undefined): string => (note && WRITTEN.test(note) ? serverText(note) : note ?? '');
+export const noteText = (note: string | null | undefined): string => noteIn(language, note ?? '');

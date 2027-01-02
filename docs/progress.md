@@ -70,7 +70,7 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - [x] T40 Language and numbers
 - [x] T41 Receipts
 - [x] T42 Emails and accounts
-- [ ] T43 Excel files
+- [x] T43 Excel files
 - [ ] T44 Guide and rehearsal
 
 ## Notes
@@ -340,7 +340,10 @@ Tick a task only when its "Passes when" condition in plan.md is met.
 - **T42**: changing the language renames nothing. Companies from before T42 became Indonesian and kept every name; an owner who wants English emails and receipts chooses it once.
 - **T42**: emails are written in both languages in `apps/api/src/mail-texts.ts`. The emails to the operator about the server stay English, like the runbook.
 - **T42**: account names, and the translations that the server needs too, are in `packages/shared/src/indonesian.ts`. Posting still finds accounts by role, so names never matter to it.
-- **T40, for T43**: downloads still have English headings and decimal points, and imports read only a point as decimals.
+- **T43, spec changed**: reports as CSV and `/export` take `language`. With `id` a file has semicolons and decimal commas, which Excel needs on a computer with Indonesian settings, and the words of a report are Indonesian. Without it the files are as before. The screens ask for the language of the device.
+- **T43**: in the file with all data, tables and columns keep the names they have in the database.
+- **T43**: an import looks at the file, not at the device. Semicolons mean Indonesian numbers: `25.000` is 25000 and `12.5` is refused. In another file `1.250` can mean two things and is refused, except for money of a company with fewer than 3 decimals, where it can only be 1250.
+- **T43**: imports take column names and kinds of items in both languages (`IMPORT_NAMES`), and the empty file is in the language of the device.
 - **T40, for T44**: both guides still name the buttons in English.
 - **T40, open**: the accountant must check the Indonesian terms before the pilot, such as Penyelesaian PPN, Pencairan, Balik, Liabilitas and Prive.
 - **Scripts in `deploy`**: Docker on a Mac hides who owns a file. On Linux, a container that runs as root leaves files the caller cannot remove, and one that runs as `node` cannot read the folder with secrets. Because of this the image scan passed on a Mac and failed in CI, and the load test would have.

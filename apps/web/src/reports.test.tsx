@@ -169,7 +169,7 @@ test('a table report shows its cells by type, agrees with the ledger, and leads 
   expect(screen.getByText('The same as in the ledger: Inventory 36,000.')).toBeTruthy();
   expect(screen.queryByLabelText('From')).toBeNull();
   expect(screen.getByRole('link', { name: 'Download as CSV' }).getAttribute('href')).toBe(
-    '/api/v1/reports/stock-valuation?to=2026-12-31&format=csv',
+    '/api/v1/reports/stock-valuation?to=2026-12-31&format=csv&language=en',
   );
   fireEvent.click(screen.getByRole('link', { name: 'K-1' }));
   expect(await screen.findByRole('heading', { name: 'K-1 Kopi' })).toBeTruthy();

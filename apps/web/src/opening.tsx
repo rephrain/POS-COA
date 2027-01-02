@@ -3,6 +3,7 @@ import {
   goLiveSchema,
   IMPORT_COLUMNS,
   importErrorsSchema,
+  importNameIn,
   importResultSchema,
   listResponseSchema,
   MAX_ROWS,
@@ -16,7 +17,7 @@ import { Messages, text } from './accounting-setup.tsx';
 import { showDate } from './amounts.ts';
 import { api, ApiRequestError } from './api.ts';
 import { OpeningDebts, OpeningTax } from './closing.tsx';
-import { rich, serverText, t } from './language.ts';
+import { language, rich, serverText, t } from './language.ts';
 import { loadAll, useRecords } from './records.ts';
 import { useSession } from './session.tsx';
 import { OpeningStockDocuments, WarehouseSelect } from './stock-documents.tsx';
@@ -120,8 +121,10 @@ export function Import() {
   // One key for each chosen file. A retry after a lost answer does not import it twice.
   const attempt = useRef<{ body: string; key: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const { required, optional } = IMPORT_COLUMNS[kind];
-  const header = [...required, ...optional].join(',');
+  const inWords = (names: readonly string[]) => names.map((name) => importNameIn(language, name));
+  const [required, optional] = [inWords(IMPORT_COLUMNS[kind].required), inWords(IMPORT_COLUMNS[kind].optional)];
+  // Excel with Indonesian settings puts only semicolons in columns.
+  const header = [...required, ...optional].join(language === 'id' ? ';' : ',');
 
   return (
     <>
@@ -199,7 +202,7 @@ export function Import() {
             </thead>
             <tbody>
               {problems.errors.map(({ line, column, message }) => (
-                <tr key={`${line} ${column}`}><td>{line}</td><td>{column}</td><td>{serverText(message)}</td></tr>
+                <tr key={`${line} ${column}`}><td>{line}</td><td>{importNameIn(language, column)}</td><td>{serverText(message)}</td></tr>
               ))}
             </tbody>
           </table>

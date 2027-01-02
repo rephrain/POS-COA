@@ -393,7 +393,7 @@ export const INDONESIAN: Record<string, string> = {
   suppliers: 'pemasok',
   'Opening stock': 'Stok awal',
   'lines of opening stock': 'baris stok awal',
-  'Kind is stock, service or non_stock. Empty means stock. Units, categories, tax codes and suppliers must exist already.': 'Kind diisi stock (stok), service (jasa), atau non_stock (bukan stok). Kosong berarti stock. Satuan, kategori, kode pajak, dan pemasok harus sudah ada.',
+  'Kind is stock, service or non_stock. Empty means stock. Units, categories, tax codes and suppliers must exist already.': 'Jenis diisi stok, jasa, atau bukan_stok. Kosong berarti stok. Satuan, kategori, kode pajak, dan pemasok harus sudah ada.',
   'An empty credit limit means no limit, and 0 means no credit.': 'Batas kredit kosong berarti tanpa batas, dan 0 berarti tidak boleh kredit.',
   'The items must exist already. The file becomes a draft that you check and post.': 'Barangnya harus sudah ada. Berkasnya menjadi draf yang Anda periksa dan posting.',
   'Import a CSV file of up to {0} rows. If any row has an error, nothing is imported.': 'Impor berkas CSV sampai {0} baris. Jika ada satu baris yang salah, tidak ada yang diimpor.',

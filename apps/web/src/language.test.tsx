@@ -71,10 +71,10 @@ test('every text on the screens has an Indonesian translation', () => {
 });
 
 /**
- * Texts for the people who run the app, emails and first names of a company, which have both
- * languages at their place, and the statements as files (T43), which the screens put together themselves.
+ * Texts for the people who run the app, and the emails and first names of a company, which have both
+ * languages at their place.
  */
-const NOT_SHOWN = /^(main|worker|platform-admin|mail-texts|jobs\/(start|monitoring))\.ts$|template\.ts$|tenancy\/monitoring\.ts$|reporting\/table\.ts$/;
+const NOT_SHOWN = /^(main|worker|platform-admin|mail-texts|jobs\/(start|monitoring))\.ts$|template\.ts$|tenancy\/monitoring\.ts$/;
 /** Put together from parts, so these are tried below as they are in the end. */
 const COMPOSED = [
   '{0}: {1} {2}, but {3} {4}.', 'Trial balance', 'Journal entries',

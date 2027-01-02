@@ -303,8 +303,8 @@ function unzip(archive: Buffer): Record<string, string> {
   }
   return files;
 }
-const download = async (who = shop) => {
-  const response = await send(who, 'GET', '/export');
+const download = async (who = shop, query = '') => {
+  const response = await send(who, 'GET', `/export${query}`);
   expect(response.statusCode, response.body.slice(0, 200)).toBe(200);
   expect(response.headers['content-disposition']).toMatch(/^attachment; filename="company-data-\d{4}-\d\d-\d\d\.zip"$/);
   return unzip(response.rawPayload);
@@ -349,6 +349,21 @@ test('an owner downloads every table of the company, also while it is suspended'
   const audit = await withTenant(database.db, shop.tenantId, (tx) =>
     tx.select().from(auditLog).where(eq(auditLog.action, 'export')));
   expect(audit).toMatchObject([{ entity: 'tenants', userId: shop.userId }]);
+});
+
+test('the tables open in Excel with Indonesian settings if that was asked', async () => {
+  await database.db.update(tenants).set({ cashRoundingStep: '0.5' }).where(eq(tenants.id, shop.tenantId));
+  await withTenant(database.db, shop.tenantId, (tx) =>
+    tx.insert(customers).values({ tenantId: shop.tenantId, createdBy: shop.userId, code: 'C1', name: 'Budi; 1.5', creditLimit: '1250.5' }));
+  const cellsOf = (text: string | undefined, separator: string) => {
+    const [header = '', row = ''] = text?.replace('\uFEFF', '').split('\r\n') ?? [];
+    return (name: string) => row.split(separator)[header.split(separator).indexOf(name)];
+  };
+  const files = await download(shop, '?language=id');
+  expect(cellsOf(files['company.csv'], ';')('cash_rounding_step')).toBe('0,5000');
+  expect(files['customers.csv']).toMatch(/;"Budi; 1\.5";/);
+  expect(files['customers.csv']).toContain(';1250,5000\r\n');
+  expect(cellsOf((await download())['company.csv'], ',')('cash_rounding_step')).toBe('0.5000');
 });
 
 test('only owners download, and not more than 10 times an hour', async () => {

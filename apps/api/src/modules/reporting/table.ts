@@ -1,5 +1,5 @@
 import type { Transaction } from '@pos/db';
-import { Decimal, type BalanceSheet, type Ledger, type ProfitAndLoss, type ReportSection, type ReportTable, type TrialBalance } from '@pos/shared';
+import { Decimal, messageIn, reportTextIn, type BalanceSheet, type Language, type Ledger, type ProfitAndLoss, type ReportSection, type ReportTable, type TrialBalance } from '@pos/shared';
 import type { SQL } from 'drizzle-orm';
 import { readInParts } from '../../downloads.ts';
 
@@ -26,9 +26,17 @@ export const eventName = (sourceType: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+/**
+ * How Excel reads a CSV file depends on the settings of the computer. With Indonesian settings a
+ * comma marks decimals, so it separates cells with semicolons.
+ */
+export const CSV = { id: { separator: ';', mark: ',' }, en: { separator: ',', mark: '.' } } as const satisfies Record<Language, object>;
+/** An exact amount, as a number that Excel can add up. */
+export const csvNumber = (language: Language, amount: string) => amount.replace('.', CSV[language].mark);
+
 /** A spreadsheet runs a cell that starts like this as a formula, so a quote makes it text. */
 export const guard = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
-export const quote = (cell: string) => (/[",\r\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell);
+export const quote = (cell: string) => (/[",;\r\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell);
 
 /** A report with more lines than fit in memory, for a download. */
 export interface LongReport {
@@ -39,27 +47,49 @@ export interface LongReport {
   last: Row[];
 }
 
-const csvLines = (names: Column[], rows: Row[]) =>
-  rows
-    .map(({ cells }) => {
-      const shown = cells.map((cell, index) => {
-        if (!cell) return '';
-        return names[index]?.type === 'number' ? new Decimal(cell).toFixed() : quote(guard(cell));
-      });
-      return `${shown.join(',')}\r\n`;
-    })
-    .join('');
-const csvHeader = (names: Column[]) => `\uFEFF${names.map(({ name }) => quote(name)).join(',')}\r\n`;
+/** Writes a report in a language. The mark at the start tells Excel that it is UTF-8. */
+function csvWriter(language: Language, names: Column[]) {
+  const { separator } = CSV[language];
+  // A journal has the same few words on each of its many lines.
+  const words = new Map<string, string>();
+  const textOf = (row: Row, index: number, cell: string) => {
+    const column = names[index]?.name;
+    if (column !== 'Event') return reportTextIn(language, column, row, cell);
+    const word = words.get(cell) ?? reportTextIn(language, column, row, cell);
+    words.set(cell, word);
+    return word;
+  };
+  return {
+    header: `\uFEFF${names.map(({ name }) => quote(messageIn(language, name))).join(separator)}\r\n`,
+    lines: (rows: Row[]) =>
+      rows
+        .map((row) => {
+          const shown = row.cells.map((cell, index) => {
+            if (!cell) return '';
+            return names[index]?.type === 'number'
+              ? csvNumber(language, new Decimal(cell).toFixed())
+              : quote(guard(textOf(row, index, cell)));
+          });
+          return `${shown.join(separator)}\r\n`;
+        })
+        .join(''),
+  };
+}
 
-/** With commas and decimal points. The mark at the start tells Excel that it is UTF-8. */
-export function toCsv({ columns: names, rows }: ReportTable): string {
-  return csvHeader(names) + csvLines(names, rows);
+export function toCsv(language: Language, { columns: names, rows }: ReportTable): string {
+  const { header, lines } = csvWriter(language, names);
+  return header + lines(rows);
 }
 /** The same for a long report, in parts. */
-export async function* toLongCsv(tx: Transaction, { columns: names, first, query, toRow, last }: LongReport): AsyncGenerator<string> {
-  yield csvHeader(names) + csvLines(names, first);
-  for await (const rows of readInParts(tx, query)) yield csvLines(names, rows.map(toRow));
-  yield csvLines(names, last);
+export async function* toLongCsv(
+  language: Language,
+  tx: Transaction,
+  { columns: names, first, query, toRow, last }: LongReport,
+): AsyncGenerator<string> {
+  const { header, lines } = csvWriter(language, names);
+  yield header + lines(first);
+  for await (const rows of readInParts(tx, query)) yield lines(rows.map(toRow));
+  yield lines(last);
 }
 
 // --- The statements as tables

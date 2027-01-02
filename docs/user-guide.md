@@ -114,7 +114,7 @@ Do this once, in this order. Your accountant can help with steps 2, 3 and 6.
 2. **Tax.** If the company is PKP, enter the date under **Registered from** on **Tax codes** and choose **Save registration**. Then check the tax codes. A rate cannot be changed once added. If the rate is wrong, add a new code and deactivate the old one. Tick **Prices include this tax** if your shelf prices already hold the tax.
 3. **Company settings.** Choose if cash totals are rounded, such as to 100. Under **Receipts**, enter the address, phone number, NPWP and closing line that customers see. Changing the **Language** here changes new emails and receipts, not the names of accounts.
 4. **Shop.** Add **Units and categories**, then **Warehouses** and registers. Check the **Payment methods**.
-5. **Items, customers, suppliers.** Add them by hand, or many at once under **Import**. Choose what to import, download the empty file, fill it in and save it as CSV. If one row has an error, nothing is imported. Import only adds; it does not change what is there.
+5. **Items, customers, suppliers.** Add them by hand, or many at once under **Import**. Choose what to import, download the empty file, fill it in and save it as CSV UTF-8. Write numbers as your Excel does. If a number can mean two things, such as 1.250, the app asks you to write it in full. If one row has an error, nothing is imported. Import only adds; it does not change what is there.
 6. **Opening balances.** First save the **Go-live date**, the day you start with the app. Then enter what you had that day:
    - each cash and bank account, as a money entry of the kind **Opening balance**
    - each unpaid customer invoice and supplier bill
@@ -176,7 +176,7 @@ After December, do the same and then choose **Close year** under **Year-end**.
 | How much PPN? | **Tax** |
 | Everything, for the accountant | **Trial balance**, **General ledger**, **Journal** |
 
-Choose an account in a report to see what is behind it. **Download as CSV** is for a spreadsheet.
+Choose an account in a report to see what is behind it. **Download as CSV** is for a spreadsheet. If everything lands in one column, your Excel has other settings than the language of the app: switch the language at the top and download it again.
 
 ## What the app does not do yet
 
